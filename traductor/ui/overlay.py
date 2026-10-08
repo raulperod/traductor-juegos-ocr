@@ -4,29 +4,25 @@
 - Está excluida de la captura de pantalla (WDA_EXCLUDEFROMCAPTURE): tú la ves,
   pero mss no, así que el OCR nunca lee la traducción aunque tape la región.
 - Recibe los diálogos del servidor por WebSocket, como la página web.
+
+El proceso que lo muestra (con el ícono de la bandeja y el menú) es el panel:
+ver traductor/ui/panel.py.
 """
 
 from __future__ import annotations
 
 import ctypes
 import json
-import signal
 
-from PySide6.QtCore import QPointF, QRect, QRectF, Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QAction, QColor, QFont, QFontMetrics, QIcon, QPainter, QPixmap, QPolygonF
-from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget
+from PySide6.QtCore import QPointF, QRect, QRectF, Qt, QThread, Signal
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPixmap, QPolygonF
+from PySide6.QtWidgets import QWidget
 from websockets.exceptions import WebSocketException
 from websockets.sync.client import connect
 
 from traductor.captura import Monitor
-from traductor.configuracion import Configuracion, ConfigOverlay
-from traductor.ui.modelo_overlay import (
-    EstadoOverlay,
-    Rectangulo,
-    Vista,
-    calcular_rectangulo,
-    url_websocket,
-)
+from traductor.configuracion import ConfigOverlay
+from traductor.ui.modelo_overlay import Rectangulo, Vista
 from traductor.ui.pantallas import pantalla_del_monitor
 
 WDA_EXCLUDEFROMCAPTURE = 0x11
@@ -84,8 +80,19 @@ class VentanaOverlay(QWidget):
         self._vista: Vista | None = None
         self.oculto_por_usuario = False
 
+    @property
+    def vista(self) -> Vista | None:
+        return self._vista
+
     def mostrar(self, vista: Vista | None) -> None:
         self._vista = vista
+        self.update()
+
+    def aplicar(self, geometria: QRect, escala: float, config: ConfigOverlay) -> None:
+        """Cambia posición, tamaño y estilo en vivo."""
+        self._config = config
+        self._escala = escala
+        self.setGeometry(geometria)
         self.update()
 
     def alternar(self) -> None:
@@ -93,83 +100,95 @@ class VentanaOverlay(QWidget):
         self.update()
 
     def paintEvent(self, _evento) -> None:  # noqa: N802 (nombre de Qt)
-        vista = self._vista
-        if vista is None or self.oculto_por_usuario:
+        if self._vista is None or self.oculto_por_usuario:
             return  # ventana totalmente transparente
         pintor = QPainter(self)
-        pintor.setRenderHint(QPainter.RenderHint.Antialiasing)
-        pintor.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+        dibujar_overlay(pintor, self.rect(), self._vista, self._config, self._escala)
 
-        fondo = QColor(COLOR_FONDO)
-        fondo.setAlphaF(self._config.opacidad_fondo)
-        pintor.setPen(Qt.PenStyle.NoPen)
-        pintor.setBrush(fondo)
-        pintor.drawRoundedRect(QRectF(self.rect()), 10, 10)
-        pintor.setBrush(COLOR_AMBAR)
-        pintor.drawRect(QRectF(0, 10, 3, self.height() - 20))
 
-        margen = max(12, round(self.height() * 0.08))
-        area = self.rect().adjusted(margen + 6, margen, -margen, -margen)
-        if vista.pendiente:
-            self._dibujar_texto(pintor, area, "…", self._fuente_traduccion(1.0), COLOR_TENUE, self._escala)
-            return
+def dibujar_overlay(
+    pintor: QPainter, area: QRect, vista: Vista, config: ConfigOverlay, escala: float
+) -> None:
+    """Dibuja el overlay (fondo, barra ámbar y texto) dentro de area.
 
-        original = vista.original if self._config.mostrar_original else ""
-        fuente, alto_original = self._ajustar_fuente(area, vista.traduccion, original)
-        alto_traduccion = QFontMetrics(fuente).boundingRect(
-            area, Qt.TextFlag.TextWordWrap, vista.traduccion
-        ).height()
-        separacion = round(alto_traduccion * 0.15) if original else 0
-        arriba = area.top() + (area.height() - alto_traduccion - separacion - alto_original) // 2
-        zona_traduccion = QRect(area.left(), arriba, area.width(), alto_traduccion)
-        self._dibujar_texto(pintor, zona_traduccion, vista.traduccion, fuente, COLOR_TEXTO, self._escala)
+    escala es la de la pantalla (píxeles físicos por lógico), para la sombra.
+    """
+    pintor.setRenderHint(QPainter.RenderHint.Antialiasing)
+    pintor.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+
+    fondo = QColor(COLOR_FONDO)
+    fondo.setAlphaF(config.opacidad_fondo)
+    pintor.setPen(Qt.PenStyle.NoPen)
+    pintor.setBrush(fondo)
+    pintor.drawRoundedRect(QRectF(area), 10, 10)
+    pintor.setBrush(COLOR_AMBAR)
+    pintor.drawRect(QRectF(area.left(), area.top() + 10, 3, area.height() - 20))
+
+    margen = max(12, round(area.height() * 0.08))
+    interior = area.adjusted(margen + 6, margen, -margen, -margen)
+    if vista.pendiente:
+        _dibujar_texto(pintor, interior, "…", _fuente_traduccion(config, 1.0), COLOR_TENUE, escala)
+        return
+
+    original = vista.original if config.mostrar_original else ""
+    fuente, alto_original = _ajustar_fuente(interior, vista.traduccion, original, config)
+    alto_traduccion = QFontMetrics(fuente).boundingRect(
+        interior, Qt.TextFlag.TextWordWrap, vista.traduccion
+    ).height()
+    separacion = round(alto_traduccion * 0.15) if original else 0
+    arriba = interior.top() + (interior.height() - alto_traduccion - separacion - alto_original) // 2
+    zona_traduccion = QRect(interior.left(), arriba, interior.width(), alto_traduccion)
+    _dibujar_texto(pintor, zona_traduccion, vista.traduccion, fuente, COLOR_TEXTO, escala)
+    if original:
+        zona_original = QRect(
+            interior.left(), arriba + alto_traduccion + separacion, interior.width(), alto_original
+        )
+        _dibujar_texto(pintor, zona_original, original, _fuente_original(fuente), COLOR_TENUE, escala)
+
+
+def _ajustar_fuente(
+    area: QRect, traduccion: str, original: str, config: ConfigOverlay
+) -> tuple[QFont, int]:
+    """La fuente más grande (hasta tamano_letra) con la que el texto entra en el área."""
+    escala_letra = 1.0
+    while True:
+        fuente = _fuente_traduccion(config, escala_letra)
+        alto = QFontMetrics(fuente).boundingRect(area, Qt.TextFlag.TextWordWrap, traduccion).height()
+        alto_original = 0
         if original:
-            zona_original = QRect(
-                area.left(), arriba + alto_traduccion + separacion, area.width(), alto_original
-            )
-            self._dibujar_texto(
-                pintor, zona_original, original, self._fuente_original(fuente), COLOR_TENUE, self._escala
-            )
+            alto_original = QFontMetrics(_fuente_original(fuente)).boundingRect(
+                area, Qt.TextFlag.TextWordWrap, original
+            ).height()
+        if alto + alto_original <= area.height() or escala_letra <= ESCALA_MINIMA_LETRA:
+            return fuente, alto_original
+        escala_letra -= 0.05
 
-    def _ajustar_fuente(self, area: QRect, traduccion: str, original: str) -> tuple[QFont, int]:
-        """La fuente más grande (hasta tamano_letra) con la que el texto entra en el área."""
-        escala = 1.0
-        while True:
-            fuente = self._fuente_traduccion(escala)
-            alto = QFontMetrics(fuente).boundingRect(area, Qt.TextFlag.TextWordWrap, traduccion).height()
-            alto_original = 0
-            if original:
-                alto_original = QFontMetrics(self._fuente_original(fuente)).boundingRect(
-                    area, Qt.TextFlag.TextWordWrap, original
-                ).height()
-            if alto + alto_original <= area.height() or escala <= ESCALA_MINIMA_LETRA:
-                return fuente, alto_original
-            escala -= 0.05
 
-    def _fuente_traduccion(self, escala: float) -> QFont:
-        # tamano_letra está en píxeles lógicos: respeta el escalado de Windows.
-        fuente = QFont(FUENTE_TRADUCCION)
-        fuente.setPixelSize(max(8, round(self._config.tamano_letra * escala)))
-        return fuente
+def _fuente_traduccion(config: ConfigOverlay, escala_letra: float) -> QFont:
+    # tamano_letra está en píxeles lógicos: respeta el escalado de Windows.
+    fuente = QFont(FUENTE_TRADUCCION)
+    fuente.setPixelSize(max(8, round(config.tamano_letra * escala_letra)))
+    return fuente
 
-    def _fuente_original(self, fuente_traduccion: QFont) -> QFont:
-        fuente = QFont(FUENTE_ORIGINAL)
-        fuente.setPixelSize(max(8, round(fuente_traduccion.pixelSize() * 0.55)))
-        return fuente
 
-    @staticmethod
-    def _dibujar_texto(
-        pintor: QPainter, zona: QRect, texto: str, fuente: QFont, color: QColor, escala: float
-    ) -> None:
-        opciones = Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
-        pintor.setFont(fuente)
-        # Sombra de 2 píxeles reales (no lógicos: con escalado alto se vería como texto doble)
-        # para que se lea sobre cualquier fondo del juego.
-        desplazamiento = DESPLAZAMIENTO_SOMBRA_PX / escala
-        pintor.setPen(QColor(0, 0, 0, 170))
-        pintor.drawText(QRectF(zona).translated(desplazamiento, desplazamiento), opciones, texto)
-        pintor.setPen(color)
-        pintor.drawText(QRectF(zona), opciones, texto)
+def _fuente_original(fuente_traduccion: QFont) -> QFont:
+    fuente = QFont(FUENTE_ORIGINAL)
+    fuente.setPixelSize(max(8, round(fuente_traduccion.pixelSize() * 0.55)))
+    return fuente
+
+
+def _dibujar_texto(
+    pintor: QPainter, zona: QRect, texto: str, fuente: QFont, color: QColor, escala: float
+) -> None:
+    opciones = Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+    pintor.setFont(fuente)
+    # Sombra de 2 píxeles reales (no lógicos: con escalado alto se vería como texto doble)
+    # para que se lea sobre cualquier fondo del juego.
+    desplazamiento = DESPLAZAMIENTO_SOMBRA_PX / escala
+    pintor.setPen(QColor(0, 0, 0, 170))
+    pintor.drawText(QRectF(zona).translated(desplazamiento, desplazamiento), opciones, texto)
+    pintor.setPen(color)
+    pintor.drawText(QRectF(zona), opciones, texto)
 
 
 class ClienteWebSocket(QThread):
@@ -225,79 +244,3 @@ def crear_icono() -> QIcon:
     pintor.drawPolygon(QPolygonF([QPointF(8, 16), QPointF(56, 16), QPointF(32, 54)]))
     pintor.end()
     return QIcon(imagen)
-
-
-def ejecutar_overlay(app: QApplication, config: Configuracion, monitor: Monitor) -> int:
-    """Crea el overlay, el ícono de la bandeja y la conexión; corre hasta que se cierre."""
-    rectangulo = calcular_rectangulo(config.captura, monitor, config.overlay)
-    geometria, escala = rectangulo_logico(rectangulo, monitor)
-    ventana = VentanaOverlay(geometria, escala, config.overlay)
-    ventana.show()
-    if not excluir_de_captura(ventana) and config.overlay.posicion == "sobre_region":
-        print(
-            "Error: Windows no permitió excluir el overlay de la captura (requiere Windows 10 "
-            "2004 o posterior). Sobre la región, el OCR leería la traducción. Usa "
-            '[overlay].posicion = "encima_de_region" o "debajo_de_region".'
-        )
-        return 1
-
-    estado = EstadoOverlay()
-    url = url_websocket(config.servidor)
-    cliente = ClienteWebSocket(url)
-    icono = QSystemTrayIcon(crear_icono())
-
-    def actualizar_tooltip() -> None:
-        conexion = "conectado" if estado.conectado else "sin conexión con el servidor"
-        oculto = " (oculto)" if ventana.oculto_por_usuario else ""
-        icono.setToolTip(f"Traductor: overlay {conexion}{oculto}")
-
-    def al_recibir(mensaje: dict) -> None:
-        estado.procesar(mensaje)
-        ventana.mostrar(estado.vista)
-
-    def al_cambiar_conexion(conectado: bool) -> None:
-        estado.cambiar_conexion(conectado)
-        ventana.mostrar(estado.vista)
-        actualizar_tooltip()
-
-    accion_alternar = QAction("Ocultar overlay")
-
-    def alternar() -> None:
-        ventana.alternar()
-        accion_alternar.setText("Mostrar overlay" if ventana.oculto_por_usuario else "Ocultar overlay")
-        actualizar_tooltip()
-
-    accion_alternar.triggered.connect(alternar)
-    accion_salir = QAction("Salir")
-    accion_salir.triggered.connect(app.quit)
-    menu = QMenu()
-    menu.addAction(accion_alternar)
-    menu.addSeparator()
-    menu.addAction(accion_salir)
-    icono.setContextMenu(menu)
-    icono.activated.connect(
-        lambda motivo: alternar() if motivo == QSystemTrayIcon.ActivationReason.Trigger else None
-    )
-    actualizar_tooltip()
-    icono.show()
-
-    cliente.mensaje.connect(al_recibir)
-    cliente.conexion.connect(al_cambiar_conexion)
-    cliente.start()
-
-    # Qt no deja que Python procese Ctrl+C mientras corre su bucle: un temporizador
-    # le devuelve el control cada tanto.
-    signal.signal(signal.SIGINT, lambda *_: app.quit())
-    despertador = QTimer()
-    despertador.timeout.connect(lambda: None)
-    despertador.start(200)
-
-    print(
-        f"Overlay activo, conectándose a {url}. Clic en el ícono de la bandeja para "
-        "ocultarlo o mostrarlo; clic derecho → Salir (o Ctrl+C) para cerrarlo."
-    )
-    try:
-        return app.exec()
-    finally:
-        cliente.detener()
-        icono.hide()

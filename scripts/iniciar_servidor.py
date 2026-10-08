@@ -5,13 +5,16 @@ captura y que el puerto esté libre, para avisar de cualquier problema con un
 mensaje claro. Con el motor Ollama, si no está listo solo avisa (se traduce
 con Argos mientras tanto) y, si lo está, carga el modelo en segundo plano.
 
+También abre el panel: el ícono ▼ en la bandeja con el menú de ajustes y el
+overlay (ver scripts/iniciar_panel.py).
+
 Mientras corre, los cambios en config.toml se aplican en vivo (salvo los de
 [servidor], que requieren reiniciar).
 
 Uso:
     python scripts/iniciar_servidor.py
     python scripts/iniciar_servidor.py --no-abrir      no abre el navegador
-    python scripts/iniciar_servidor.py --overlay       inicia también el overlay
+    python scripts/iniciar_servidor.py --sin-panel     sin el panel (ícono, menú y overlay)
 Detener con Ctrl+C.
 """
 
@@ -74,9 +77,9 @@ def leer_argumentos() -> argparse.Namespace:
         "--no-abrir", action="store_true", help="no abre la página en el navegador"
     )
     analizador.add_argument(
-        "--overlay",
+        "--sin-panel",
         action="store_true",
-        help="inicia también el overlay con la traducción encima del juego",
+        help="no abre el panel (ícono en la bandeja, menú de ajustes y overlay)",
     )
     return analizador.parse_args()
 
@@ -108,23 +111,23 @@ async def servir(
     servidor: uvicorn.Server,
     direccion: str,
     abrir_navegador: bool,
-    comando_overlay: list[str] | None,
+    comando_panel: list[str] | None,
 ) -> None:
     tarea = asyncio.create_task(servidor.serve())
     while not servidor.started and not tarea.done():
         await asyncio.sleep(0.05)
-    overlay = None
+    panel = None
     if servidor.started:
         print(f"Traductor en marcha: {direccion}   (Ctrl+C para detener)")
         if abrir_navegador:
             await asyncio.to_thread(webbrowser.open, direccion)
-        if comando_overlay is not None:
-            overlay = subprocess.Popen(comando_overlay)
+        if comando_panel is not None:
+            panel = subprocess.Popen(comando_panel)
     try:
         await tarea
     finally:
-        if overlay is not None and overlay.poll() is None:
-            overlay.terminate()
+        if panel is not None and panel.poll() is None:
+            panel.terminate()
 
 
 def main() -> int:
@@ -167,13 +170,13 @@ def main() -> int:
         )
     )
     abrir = config.servidor.abrir_navegador and not argumentos.no_abrir
-    comando_overlay = None
-    if argumentos.overlay:
-        script = RAIZ / "scripts" / "iniciar_overlay.py"
-        comando_overlay = [sys.executable, str(script), "--config", str(argumentos.config)]
+    comando_panel = None
+    if not argumentos.sin_panel:
+        script = RAIZ / "scripts" / "iniciar_panel.py"
+        comando_panel = [sys.executable, str(script), "--config", str(argumentos.config)]
     try:
         asyncio.run(
-            servir(servidor, config.servidor.direccion() + "/", abrir, comando_overlay)
+            servir(servidor, config.servidor.direccion() + "/", abrir, comando_panel)
         )
     except KeyboardInterrupt:
         pass

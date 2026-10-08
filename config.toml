@@ -97,9 +97,9 @@ historial = 50
 abrir_navegador = true
 
 [overlay]
-# Traducción encima del juego: python scripts\iniciar_overlay.py
-# (o python scripts\iniciar_servidor.py --overlay). Requiere el juego en
-# ventana sin bordes; el overlay no recibe clics y el OCR no lo ve.
+# Traducción encima del juego. Lo muestra el panel (ícono ▼ en la bandeja),
+# que abre iniciar_servidor.py. Requiere el juego en ventana sin bordes; el
+# overlay no recibe clics y el OCR no lo ve.
 # false = no se muestra (la página web sigue funcionando).
 activo = true
 # "sobre_region": tapa el texto en inglés del juego con la traducción.

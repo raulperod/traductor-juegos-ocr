@@ -4,16 +4,17 @@ Abren ventanas durante menos de un segundo. Solo en Windows.
 """
 
 import sys
+from dataclasses import replace
 
 import numpy as np
 import pytest
 
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="solo en Windows")
 
-from PySide6.QtCore import QEventLoop, QPoint, QRect, QTimer  # noqa: E402
+from PySide6.QtCore import QPoint, QRect  # noqa: E402
 from PySide6.QtGui import QColor  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
 
+from tests.conftest import procesar_eventos  # noqa: E402
 from traductor.configuracion import ConfigOverlay  # noqa: E402
 from traductor.ui.modelo_overlay import Vista  # noqa: E402
 from traductor.ui.overlay import VentanaOverlay, excluir_de_captura  # noqa: E402
@@ -31,18 +32,6 @@ CONFIG = ConfigOverlay(
     mostrar_original=True,
 )
 VISTA = Vista(traduccion="¡Bienvenido, viajero!", original="Welcome, traveler!", pendiente=False)
-
-
-@pytest.fixture(scope="module")
-def app():
-    # QApplication va antes que mss: Qt fija la conciencia de DPI del proceso.
-    return QApplication.instance() or QApplication([])
-
-
-def procesar_eventos(milisegundos: int) -> None:
-    bucle = QEventLoop()
-    QTimer.singleShot(milisegundos, bucle.quit)
-    bucle.exec()
 
 
 def capturar_centro(ventana) -> np.ndarray:
@@ -88,6 +77,18 @@ def test_el_overlay_excluido_no_aparece_en_la_captura(app):
         assert excluir_de_captura(ventana)
         procesar_eventos(400)
         assert not tiene_fondo_del_overlay(capturar_centro(ventana))
+    finally:
+        ventana.close()
+
+
+def test_aplicar_cambia_geometria_y_estilo(app):
+    ventana = crear_overlay(VISTA)
+    try:
+        nueva = replace(CONFIG, opacidad_fondo=0.0)
+        ventana.aplicar(QRect(200, 200, 500, 120), 1.0, nueva)
+        procesar_eventos(300)
+        assert ventana.geometry() == QRect(200, 200, 500, 120)
+        assert not tiene_fondo_del_overlay(capturar_centro(ventana))  # sin fondo
     finally:
         ventana.close()
 

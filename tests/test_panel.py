@@ -1,0 +1,100 @@
+"""Pruebas del panel (bandeja, overlay en vivo y vigilancia), con ventanas Qt reales."""
+
+import sys
+from dataclasses import replace
+
+import pytest
+
+pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="solo en Windows")
+
+from tests.ayudantes import CONFIG_VALIDA, escribir_config  # noqa: E402
+from tests.conftest import esperar_qt, procesar_eventos  # noqa: E402
+from traductor.captura import buscar_monitor  # noqa: E402
+from traductor.configuracion import cargar_configuracion, guardar_valores  # noqa: E402
+from traductor.ui.modelo_overlay import Rectangulo  # noqa: E402
+from traductor.ui.overlay import rectangulo_logico  # noqa: E402
+from traductor.ui.panel import AppPanel, bloquear_instancia_unica  # noqa: E402
+
+
+@pytest.fixture
+def ruta(tmp_path):
+    return escribir_config(tmp_path, CONFIG_VALIDA)
+
+
+@pytest.fixture
+def panel(app, ruta):
+    panel = AppPanel(app, ruta, cargar_configuracion(ruta), conectar=False)
+    yield panel
+    panel.cerrar()
+
+
+def con_overlay(config, **campos):
+    return replace(config, overlay=replace(config.overlay, **campos))
+
+
+def test_aplicar_mueve_el_overlay(panel):
+    antes = panel.overlay.geometry()
+    nueva = con_overlay(
+        panel.config, posicion="personalizada", izquierda=600, arriba=900, ancho=1200, alto=300
+    )
+    panel.aplicar_configuracion(nueva)
+    esperado, _ = rectangulo_logico(Rectangulo(600, 900, 1200, 300), buscar_monitor(1))
+    assert panel.overlay.geometry() == esperado
+    assert panel.overlay.geometry() != antes
+    assert panel.config == nueva
+
+
+def test_overlay_inactivo_se_oculta(panel):
+    assert panel.overlay.isVisible()
+    panel.aplicar_configuracion(con_overlay(panel.config, activo=False))
+    assert not panel.overlay.isVisible()
+    panel.aplicar_configuracion(con_overlay(panel.config, activo=True))
+    assert panel.overlay.isVisible()
+
+
+def test_cambio_externo_se_aplica_por_vigilancia(panel, ruta):
+    recibidas = []
+    panel.configuracion_cambiada.connect(recibidas.append)
+    guardar_valores(ruta, {"overlay": {"tamano_letra": 40}})
+    esperar_qt(lambda: recibidas, milisegundos=1500)
+    assert recibidas[-1].overlay.tamano_letra == 40
+    assert panel.config.overlay.tamano_letra == 40
+
+
+def test_la_version_al_abrir_no_cuenta_como_cambio(panel):
+    recibidas = []
+    panel.configuracion_cambiada.connect(recibidas.append)
+    procesar_eventos(700)
+    assert recibidas == []
+
+
+def test_error_de_configuracion_se_guarda_y_conserva_la_anterior(panel, ruta):
+    escribir_config(ruta.parent, CONFIG_VALIDA.replace("intervalo_ms = 200", "intervalo_ms = 10"))
+    esperar_qt(lambda: panel.ultimo_error_config is not None, milisegundos=1500)
+    assert "intervalo_ms" in panel.ultimo_error_config
+    assert panel.config.bucle.intervalo_ms == 200
+
+
+def test_mensajes_del_servidor_llegan_al_overlay_y_a_las_senales(panel):
+    estados, conexiones = [], []
+    panel.estado_servidor.connect(estados.append)
+    panel.conexion_servidor.connect(conexiones.append)
+    panel.cambiar_conexion(True)
+    panel.recibir_mensaje({"tipo": "estado", "dialogo_visible": False, "motor": "argos"})
+    panel.recibir_mensaje(
+        {"tipo": "dialogo", "id": 1, "original": "Hello", "traduccion": None, "error": None,
+         "hora": "12:00:00", "reemplaza": None}
+    )
+    assert conexiones == [True]
+    assert estados == [{"tipo": "estado", "dialogo_visible": False, "motor": "argos"}]
+    assert panel.overlay.vista is not None
+    assert panel.overlay.vista.original == "Hello"
+
+
+def test_segunda_instancia_se_niega(tmp_path):
+    ruta_candado = str(tmp_path / "panel.lock")
+    primero = bloquear_instancia_unica(ruta_candado)
+    assert primero is not None
+    assert bloquear_instancia_unica(ruta_candado) is None
+    primero.unlock()
+    assert bloquear_instancia_unica(ruta_candado) is not None
