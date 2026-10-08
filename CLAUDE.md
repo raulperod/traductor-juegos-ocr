@@ -110,8 +110,12 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
 - **Servidor**: la captura y la traducción son tareas separadas unidas por una
   cola de ids; la captura nunca espera a la traducción. Un fallo en cualquiera
   de las dos se informa en el canal (estado o entrada con `error`) y el
-  servidor sigue en pie. Los registros de uvicorn se silencian (`warning`); los
-  scripts muestran sus propios mensajes en español.
+  servidor sigue en pie. Al cerrar tareas propias dentro de una conexión, esperar
+  con `asyncio.wait` (`_cerrar_tareas`), nunca con `gather`: si llega la cancelación
+  de anyio mientras se espera, `gather` la recrea sin su mensaje y anyio la deja
+  escapar (fallaba de vez en cuando una prueba con `TestClient`). Los registros
+  de uvicorn se silencian (`warning`); los scripts muestran sus propios mensajes
+  en español.
 - **Configuración en vivo**: `config.toml` es la única fuente de verdad. El
   servidor lo revisa cada 0.5 s (`VigilanteConfiguracion`, por hash) y aplica
   **por secciones** (`secciones_cambiadas`): `[captura]`/`[preprocesado]`/

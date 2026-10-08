@@ -114,9 +114,7 @@ def crear_app(
             await asyncio.wait({envio, recepcion}, return_when=asyncio.FIRST_COMPLETED)
         finally:
             canal.desuscribir(cola)
-            for tarea in (envio, recepcion):
-                tarea.cancel()
-            await asyncio.gather(envio, recepcion, return_exceptions=True)
+            await _cerrar_tareas(envio, recepcion)
 
     # Se monta al final para que /ws tenga prioridad.
     app.mount("/", StaticFiles(directory=CARPETA_WEB, html=True), name="web")
@@ -256,6 +254,26 @@ async def _aplicar_configuracion(
         config_error=None,
         config_aviso=AVISO_SERVIDOR if nueva.servidor != config_arranque.servidor else None,
     )
+
+
+async def _cerrar_tareas(*tareas: asyncio.Task) -> None:
+    """Cancela las tareas de una conexión y espera a que terminen.
+
+    Con asyncio.wait y no gather: si mientras se espera llega una cancelación de
+    afuera (anyio, al cerrarse la conexión), gather la vuelve a crear a partir de la
+    última tarea, que puede haber terminado sin cancelarse, y se pierde el mensaje
+    con que anyio la reconoce como suya; entonces anyio la deja escapar.
+    """
+    for tarea in tareas:
+        tarea.cancel()
+        tarea.add_done_callback(_consultar_excepcion)
+    await asyncio.wait(tareas)
+
+
+def _consultar_excepcion(tarea: asyncio.Task) -> None:
+    # Consultada, asyncio no informa la excepción como "nunca recuperada" (gather lo hacía).
+    if not tarea.cancelled():
+        tarea.exception()
 
 
 async def _enviar_mensajes(websocket: WebSocket, cola: asyncio.Queue[Mensaje]) -> None:

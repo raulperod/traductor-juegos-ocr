@@ -4,6 +4,7 @@ import asyncio
 import queue
 import time
 
+import anyio
 import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
@@ -15,6 +16,7 @@ from traductor.configuracion import cargar_configuracion, guardar_valores, hash_
 from traductor.en_vivo import ReferenciaTraductor
 from traductor.estabilizador import Dialogo, FinDialogo
 from traductor.servidor import (
+    _cerrar_tareas,
     AVISO_SERVIDOR,
     NOMBRES_LOCALES,
     Recarga,
@@ -405,3 +407,31 @@ def test_captura_detenida_no_se_reanuda_por_cambios_ajenos_a_la_captura(ruta):
         esperar(lambda: canal.estado["config_aplicada"] == nuevo_hash)
         assert fuente.inicios == 1
         assert canal.estado["capturando"] is False
+
+
+def test_cerrar_tareas_no_esconde_la_cancelacion_de_anyio():
+    # Al desconectarse un cliente, /ws cancela el envío y espera a que termine. Si en
+    # ese momento llega la cancelación de anyio (TestClient cierra la sesión enseguida)
+    # y la recepción ya había terminado, la espera no debe convertirla en otra
+    # CancelledError: anyio no la reconocería como suya y la dejaría escapar
+    # (fallaba de vez en cuando test_error_del_traductor_se_informa_y_sigue_traduciendo).
+    async def envio():
+        try:
+            await asyncio.sleep(10)
+        except asyncio.CancelledError:
+            await asyncio.sleep(0.05)  # tarda un poco en terminar tras cancelarla
+            raise
+
+    async def recepcion():
+        return None  # llegó la desconexión
+
+    async def escenario():
+        with anyio.CancelScope() as alcance:
+            tareas = [asyncio.create_task(envio()), asyncio.create_task(recepcion())]
+            await asyncio.wait(tareas, return_when=asyncio.FIRST_COMPLETED)
+            asyncio.get_running_loop().call_later(0.01, alcance.cancel)
+            await _cerrar_tareas(*tareas)
+        return alcance.cancelled_caught
+
+    assert asyncio.run(escenario()) is True
+
