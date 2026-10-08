@@ -146,9 +146,15 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
 - **Panel y menú**: un solo proceso Qt (ícono, menú y overlay); el clic
   izquierdo en el ▼ abre los ajustes. El menú escribe con `EscritorConfig`
   (retardo de 500 ms, sin escribir a cada paso de un control) y previsualiza
-  `[captura]`/`[overlay]` en el overlay en el acto (`vista_previa`). Al volver
-  un cambio por la vigilancia, los controles se recargan solo si no es propio
-  (`es_propio(hash)`) y no hay cambios sin escribir (`hay_pendientes`).
+  `[captura]`/`[overlay]` en el overlay en el acto (`vista_previa`; de esa copia
+  el panel toma solo la región y el overlay: las otras secciones de la pestaña
+  Pantalla pueden estar viejas). Al volver un cambio por la vigilancia, los
+  controles se recargan solo si no es propio (`es_propio(hash)`, que reconoce
+  cada versión propia una sola vez) y no hay cambios sin escribir
+  (`hay_pendientes`); con cambios sin escribir, el overlay sigue mostrando la
+  región y el overlay del menú. Acomodar y Elegir sobre captura recargan solo
+  la pestaña Pantalla y dejan el overlay real oculto mientras duran. El panel
+  lee la lista de monitores una vez (y de nuevo si falta el pedido).
   "Restaurar al abrir" compara con el archivo leído en ese momento, no con
   una copia (la vigilancia llega hasta 0.5 s tarde). "Lo de al abrir" lo fija
   `VentanaAjustes.abrir()` (el ícono ▼) solo si la ventana estaba cerrada:
@@ -178,8 +184,9 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
   respaldo, el detalle dice por qué. Las consultas pedidas mientras otra está
   en curso se juntan en una.
 - **Límites de los valores**: `LIMITES_PREPROCESADO`/`LIMITES_BUCLE`/
-  `LIMITES_OLLAMA` de `configuracion.py` validan el archivo y fijan el rango
-  de los controles.
+  `LIMITES_OVERLAY`/`LIMITES_OLLAMA` de `configuracion.py` validan el archivo
+  y fijan el rango de los controles (también el tamaño mínimo del marco del
+  overlay en Acomodar).
 - **Bucles anidados de Qt**: desde el panel ya hay un bucle en marcha; nunca
   llamar a `app.exec()` desde una acción (vuelve enseguida). Usar un
   `QEventLoop` local, como `seleccionar_region()`.
@@ -200,9 +207,12 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
   reemplaza solo valores línea por línea, conservando comentarios, BOM y
   finales de línea; agrega las claves que faltan al final de su sección; valida
   antes de escribir y escribe de forma atómica (reintenta si el archivo está en
-  uso). Todo problema de lectura o escritura sale como `ErrorConfiguracion`
-  (`ErrorArchivoEnUso` si vale reintentar). Devuelve el hash. `guardar_region()` la usa. No usar un serializador
-  TOML (borraría los comentarios).
+  uso). Reconoce cadenas con `#` adentro y, después de editar, verifica con
+  `tomllib` que cambió solo lo pedido (una cadena de varias líneas puede tener
+  algo parecido a "clave = valor"); si no, no escribe. Todo problema de
+  lectura o escritura sale como `ErrorConfiguracion` (`ErrorArchivoEnUso` si
+  vale reintentar). Devuelve el hash. `guardar_region()` la usa. No usar un
+  serializador TOML (borraría los comentarios).
 - **Seguridad del WebSocket**: `origen_valido()` exige Origin == `http://{Host}`
   y, si se escucha solo en 127.0.0.1, que Host sea un nombre local (evita que
   otros sitios o un DNS rebinding lean los diálogos).
@@ -218,7 +228,9 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
   conciencia de DPI, así que el escalado de Windows no las afecta.
 - **Configuración**: cada sección de `config.toml` se corresponde con una
   dataclass `frozen` en `configuracion.py`, validada al cargar con mensajes
-  claros. Las secciones nuevas se agregan en la fase que las usa. Las rutas
+  claros. Las secciones nuevas se agregan en la fase que las usa. Las claves
+  que se suman a una sección existente llevan un valor por defecto, para que
+  un config.toml anterior siga cargando (`OVERLAY_POR_DEFECTO`). Las rutas
   relativas se resuelven desde la carpeta de `config.toml` (`_LectorSeccion.ruta`).
 - **Errores del usuario** (config inválido, región fuera del monitor, idioma de
   OCR no instalado, modelo faltante) usan excepciones propias
