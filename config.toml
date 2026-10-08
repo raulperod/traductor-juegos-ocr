@@ -71,7 +71,9 @@ hilos = 0
 [ollama]
 url = "http://127.0.0.1:11434"
 # Modelo descargado con: ollama pull <modelo>
-modelo = "qwen2.5:7b"
+# gemma2:9b usa ~6.3 GB de VRAM; si el juego necesita más memoria de video,
+# cambia a "argos" en [traduccion].motor.
+modelo = "gemma2:9b"
 # Variante del español que se pide al modelo.
 variante = "español latinoamericano neutro"
 # Diálogos anteriores (original y traducción) enviados como contexto (0 a 30).

@@ -28,7 +28,7 @@ py -3.12 -m venv .venv
 pip install -r requirements-dev.txt
 python scripts\instalar_modelo_argos.py      # modelo en→es (87.5 MB) en modelos/
 winget install Ollama.Ollama                 # opcional, motor "ollama"
-ollama pull qwen2.5:7b                       # modelo de [ollama].modelo (~4.7 GB)
+ollama pull gemma2:9b                        # modelo de [ollama].modelo (~5.4 GB)
 
 python scripts\iniciar_servidor.py           # todo junto: abre http://127.0.0.1:8765/
 
@@ -150,9 +150,12 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
   defecto de urllib; el instalador usa `ArgosTranslate`.
 - Calidad de Argos: correcta para frases simples, con errores en vocabulario
   menos común (p. ej. "wares" → "guerras").
-- Calidad de qwen2.5:7b: mejor vocabulario y coherencia con contexto, pero
-  irregular (a veces omite "¡", alguna palabra en otro idioma). Probar otro
-  modelo es solo cambiar `[ollama].modelo` y hacer `ollama pull`.
+- Modelo de Ollama: se eligió **gemma2:9b** comparándolo con qwen2.5:7b en una
+  escena de 14 líneas (modismos, trato formal, errores de OCR, hablantes).
+  gemma2: 0 errores graves, ~430 ms/línea, 6.3 GB de VRAM; a veces omite el
+  "Nombre:" del hablante. qwen2.5: 4 errores graves (modismos literales,
+  palabras inventadas, salida cortada con caracteres chinos), ~250 ms, 4.7 GB.
+  Probar otro modelo es solo cambiar `[ollama].modelo` y hacer `ollama pull`.
 - Ollama se actualiza solo y reinicia su servidor; la primera carga tras
   instalar o actualizar tarda ~20 s (luego ~2.5 s). El respaldo lo cubre.
 - Con Ollama apagado, cada reintento tarda ~2 s (Windows tarda en rechazar la
