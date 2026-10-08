@@ -8,11 +8,13 @@ ErrorConfiguracion y un mensaje en español que indica qué corregir.
 from __future__ import annotations
 
 import tomllib
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
 RUTA_PREDETERMINADA = Path(__file__).resolve().parent.parent / "config.toml"
+
+BINARIZACIONES = ("ninguna", "otsu", "umbral")
 
 
 class ErrorConfiguracion(Exception):
@@ -31,8 +33,27 @@ class ConfigCaptura:
 
 
 @dataclass(frozen=True)
+class ConfigPreprocesado:
+    """Pasos aplicados a la captura antes del OCR (ver traductor/preprocesado.py)."""
+
+    escala: float
+    escala_grises: bool
+    contraste: float
+    binarizacion: str
+    umbral: int
+    invertir: bool
+
+
+@dataclass(frozen=True)
+class ConfigOCR:
+    idioma: str
+
+
+@dataclass(frozen=True)
 class Configuracion:
     captura: ConfigCaptura
+    preprocesado: ConfigPreprocesado
+    ocr: ConfigOCR
 
 
 def cargar_configuracion(ruta: Path | str = RUTA_PREDETERMINADA) -> Configuracion:
@@ -46,18 +67,44 @@ def cargar_configuracion(ruta: Path | str = RUTA_PREDETERMINADA) -> Configuracio
     except tomllib.TOMLDecodeError as error:
         raise ErrorConfiguracion(f"Error de sintaxis en {ruta}: {error}") from None
 
-    return Configuracion(captura=_leer_captura(datos))
-
-
-def _leer_captura(datos: dict[str, Any]) -> ConfigCaptura:
-    seccion = _obtener_seccion(datos, "captura")
-    return ConfigCaptura(
-        monitor=_leer_entero(seccion, "captura", "monitor", minimo=1),
-        izquierda=_leer_entero(seccion, "captura", "izquierda", minimo=0),
-        arriba=_leer_entero(seccion, "captura", "arriba", minimo=0),
-        ancho=_leer_entero(seccion, "captura", "ancho", minimo=1),
-        alto=_leer_entero(seccion, "captura", "alto", minimo=1),
+    return Configuracion(
+        captura=_leer_captura(_obtener_seccion(datos, "captura")),
+        preprocesado=_leer_preprocesado(_obtener_seccion(datos, "preprocesado")),
+        ocr=_leer_ocr(_obtener_seccion(datos, "ocr")),
     )
+
+
+def reemplazar_preprocesado(base: ConfigPreprocesado, **cambios: Any) -> ConfigPreprocesado:
+    """Devuelve una copia con los cambios indicados, validados igual que al cargar el archivo."""
+    return _leer_preprocesado(asdict(base) | cambios)
+
+
+def _leer_captura(valores: dict[str, Any]) -> ConfigCaptura:
+    seccion = _LectorSeccion("captura", valores)
+    return ConfigCaptura(
+        monitor=seccion.entero("monitor", minimo=1),
+        izquierda=seccion.entero("izquierda", minimo=0),
+        arriba=seccion.entero("arriba", minimo=0),
+        ancho=seccion.entero("ancho", minimo=1),
+        alto=seccion.entero("alto", minimo=1),
+    )
+
+
+def _leer_preprocesado(valores: dict[str, Any]) -> ConfigPreprocesado:
+    seccion = _LectorSeccion("preprocesado", valores)
+    return ConfigPreprocesado(
+        escala=seccion.decimal("escala", minimo=0.25, maximo=4.0),
+        escala_grises=seccion.booleano("escala_grises"),
+        contraste=seccion.decimal("contraste", minimo=0.1, maximo=5.0),
+        binarizacion=seccion.opcion("binarizacion", BINARIZACIONES),
+        umbral=seccion.entero("umbral", minimo=0, maximo=255),
+        invertir=seccion.booleano("invertir"),
+    )
+
+
+def _leer_ocr(valores: dict[str, Any]) -> ConfigOCR:
+    seccion = _LectorSeccion("ocr", valores)
+    return ConfigOCR(idioma=seccion.texto("idioma"))
 
 
 def _obtener_seccion(datos: dict[str, Any], nombre: str) -> dict[str, Any]:
@@ -67,17 +114,61 @@ def _obtener_seccion(datos: dict[str, Any], nombre: str) -> dict[str, Any]:
     return seccion
 
 
-def _leer_entero(seccion: dict[str, Any], nombre_seccion: str, clave: str, minimo: int) -> int:
-    if clave not in seccion:
-        raise ErrorConfiguracion(f"Falta el valor '{clave}' en la sección [{nombre_seccion}]")
-    valor = seccion[clave]
-    # bool es subclase de int en Python; true/false no son coordenadas válidas.
-    if isinstance(valor, bool) or not isinstance(valor, int):
-        raise ErrorConfiguracion(
-            f"[{nombre_seccion}].{clave} debe ser un número entero (valor recibido: {valor!r})"
+class _LectorSeccion:
+    """Lee valores de una sección validando tipo y rango, con mensajes que dicen dónde está el error."""
+
+    def __init__(self, nombre: str, valores: dict[str, Any]) -> None:
+        self._nombre = nombre
+        self._valores = valores
+
+    def entero(self, clave: str, minimo: int, maximo: int | None = None) -> int:
+        valor = self._obtener(clave)
+        # bool es subclase de int en Python; true/false no son números válidos aquí.
+        if isinstance(valor, bool) or not isinstance(valor, int):
+            raise self._error(clave, "debe ser un número entero", valor)
+        self._validar_rango(clave, valor, minimo, maximo)
+        return valor
+
+    def decimal(self, clave: str, minimo: float, maximo: float) -> float:
+        valor = self._obtener(clave)
+        if isinstance(valor, bool) or not isinstance(valor, (int, float)):
+            raise self._error(clave, "debe ser un número", valor)
+        self._validar_rango(clave, valor, minimo, maximo)
+        return float(valor)
+
+    def booleano(self, clave: str) -> bool:
+        valor = self._obtener(clave)
+        if not isinstance(valor, bool):
+            raise self._error(clave, "debe ser true o false", valor)
+        return valor
+
+    def opcion(self, clave: str, opciones: tuple[str, ...]) -> str:
+        valor = self._obtener(clave)
+        if valor not in opciones:
+            lista = ", ".join(f'"{opcion}"' for opcion in opciones)
+            raise self._error(clave, f"debe ser uno de: {lista}", valor)
+        return valor
+
+    def texto(self, clave: str) -> str:
+        valor = self._obtener(clave)
+        if not isinstance(valor, str) or not valor.strip():
+            raise self._error(clave, "debe ser un texto no vacío", valor)
+        return valor.strip()
+
+    def _obtener(self, clave: str) -> Any:
+        if clave not in self._valores:
+            raise ErrorConfiguracion(f"Falta el valor '{clave}' en la sección [{self._nombre}]")
+        return self._valores[clave]
+
+    def _validar_rango(
+        self, clave: str, valor: float, minimo: float, maximo: float | None
+    ) -> None:
+        if valor < minimo:
+            raise self._error(clave, f"debe ser mayor o igual a {minimo}", valor)
+        if maximo is not None and valor > maximo:
+            raise self._error(clave, f"debe ser menor o igual a {maximo}", valor)
+
+    def _error(self, clave: str, problema: str, valor: Any) -> ErrorConfiguracion:
+        return ErrorConfiguracion(
+            f"[{self._nombre}].{clave} {problema} (valor recibido: {valor!r})"
         )
-    if valor < minimo:
-        raise ErrorConfiguracion(
-            f"[{nombre_seccion}].{clave} debe ser mayor o igual a {minimo} (valor recibido: {valor})"
-        )
-    return valor

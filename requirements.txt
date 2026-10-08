@@ -1,3 +1,12 @@
 mss>=10.0
 numpy>=1.26
 opencv-python>=4.9
+
+# OCR nativo de Windows
+winrt-runtime>=3.2
+winrt-Windows.Foundation>=3.2
+winrt-Windows.Foundation.Collections>=3.2
+winrt-Windows.Globalization>=3.2
+winrt-Windows.Graphics.Imaging>=3.2
+winrt-Windows.Media.Ocr>=3.2
+winrt-Windows.Storage.Streams>=3.2

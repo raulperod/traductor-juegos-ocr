@@ -29,6 +29,8 @@ pip install -r requirements-dev.txt
 
 python scripts\probar_captura.py --listar-monitores
 python scripts\probar_captura.py --retraso 5
+python scripts\diagnosticar_ocr.py --retraso 5
+python scripts\diagnosticar_ocr.py --imagen capturas\region_<fecha>.png --escala 2 --invertir
 pytest
 ```
 
@@ -41,7 +43,9 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
 | `config.toml` | Configuración del usuario. Una sección por componente. |
 | `traductor/configuracion.py` | Lee `config.toml` y lo convierte en dataclasses inmutables validadas. |
 | `traductor/captura.py` | `CapturadorRegion`: captura la región con mss y devuelve un arreglo BGR. |
-| `traductor/imagen.py` | Utilidades de imagen compartidas (`guardar_png`). |
+| `traductor/preprocesado.py` | `preprocesar()`: escala → grises → contraste → binarización → inversión, según `[preprocesado]`. |
+| `traductor/ocr.py` | `OCRWindows` (Windows.Media.Ocr vía winrt): verifica el idioma al crearse y devuelve `ResultadoOCR` con las líneas. `MotorOCR` es la interfaz para otros motores. |
+| `traductor/imagen.py` | Utilidades de imagen compartidas (`leer_imagen`, `guardar_png`). |
 | `scripts/` | Scripts de prueba y diagnóstico, ejecutables directamente. |
 | `tests/` | Pruebas con pytest. |
 | `capturas/` | Salida de los scripts (ignorada por git). |
@@ -51,21 +55,28 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
 - Estilo: `snake_case` para módulos, funciones y variables; `PascalCase` para
   clases; `MAYUSCULAS` para constantes. Anotaciones de tipo en funciones públicas.
 - **Imágenes**: arreglos numpy `uint8` BGR de forma `(alto, ancho, 3)`, el
-  formato de OpenCV, en todo el flujo.
+  formato de OpenCV. Después del preprocesado pueden ser grises `(alto, ancho)`;
+  el OCR acepta ambos.
+- **OCR asíncrono**: `MotorOCR.reconocer()` es `async` (la API de Windows lo es
+  y el servidor de la fase 5 también). Desde código síncrono usar `asyncio.run`.
+- **Límite de tamaño**: el OCR de Windows acepta como máximo 10 000 px por lado;
+  región × escala no debe superarlo.
 - **Coordenadas**: píxeles físicos relativos al monitor elegido. mss activa la
   conciencia de DPI, así que el escalado de Windows no las afecta.
 - **Configuración**: cada sección de `config.toml` se corresponde con una
   dataclass `frozen` en `configuracion.py`, validada al cargar con mensajes
   claros. Las secciones nuevas se agregan en la fase que las usa.
-- **Errores del usuario** (config inválido, región fuera del monitor) usan
-  excepciones propias (`ErrorConfiguracion`, `ErrorCaptura`). Los scripts las
-  muestran como un mensaje sin traceback.
-- **Guardar imágenes** con `guardar_png`, no con `cv2.imwrite`: este falla en
-  silencio con rutas no ASCII en Windows.
+- **Errores del usuario** (config inválido, región fuera del monitor, idioma de
+  OCR no instalado) usan excepciones propias (`ErrorConfiguracion`,
+  `ErrorCaptura`, `ErrorOCR`). Los scripts las muestran como un mensaje sin traceback.
+- **Leer y guardar imágenes** con `leer_imagen` y `guardar_png`, no con
+  `cv2.imread`/`cv2.imwrite`: estos fallan en silencio con rutas no ASCII en Windows.
 - **Scripts**: agregan la raíz del proyecto a `sys.path` para importar
   `traductor` sin instalarlo.
-- **Pruebas**: cubren la lógica pura (configuración, cálculos, estabilización);
-  la captura de pantalla real y el OCR se verifican con los scripts de diagnóstico.
+- **Pruebas**: cubren la lógica pura (configuración, preprocesado, cálculos,
+  estabilización). El OCR se prueba con texto sintético y el OCR real de Windows
+  (se omite si falta el idioma). La captura de pantalla real se verifica con los
+  scripts de diagnóstico.
 
 ## Notas
 
@@ -75,8 +86,8 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
 ## Fases
 
 1. ✅ Estructura, `CLAUDE.md`, `config.toml` y script de captura de prueba.
-2. OCR (Windows OCR nativo vía winrt; plan B RapidOCR) con preprocesado
-   ajustable y script de diagnóstico. Verificar que el OCR en inglés esté instalado.
+2. ✅ OCR (Windows OCR nativo vía winrt; plan B RapidOCR, aún no implementado)
+   con preprocesado ajustable y script de diagnóstico.
 3. Bucle de captura con detección de cambio y de texto estabilizado (el diálogo
    aparece letra por letra); no reprocesar líneas repetidas.
 4. Interfaz `Traductor`, motor Argos Translate en→es y caché de traducciones.

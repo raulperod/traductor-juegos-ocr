@@ -1,5 +1,5 @@
 # Configuración del traductor de diálogos.
-# Las secciones de OCR, traducción y servidor se agregarán en sus fases.
+# Las secciones de traducción y servidor se agregarán en sus fases.
 
 [captura]
 # Número de monitor (1 = principal). Ver: python scripts\probar_captura.py --listar-monitores
@@ -12,3 +12,23 @@ izquierda = 0
 arriba = 1600
 ancho = 3840
 alto = 520
+
+[preprocesado]
+# Pasos aplicados antes del OCR, en este orden. Para probar combinaciones sin
+# editar este archivo: python scripts\diagnosticar_ocr.py --help
+
+# Factor de tamaño (0.25 a 4.0). Mayor que 1 ayuda con texto pequeño.
+escala = 1.0
+escala_grises = true
+# 1.0 = sin cambio; mayor que 1 aumenta el contraste (0.1 a 5.0).
+contraste = 1.0
+# "ninguna", "otsu" (umbral automático) o "umbral" (usa el valor de abajo).
+# Cualquier binarización convierte la imagen a escala de grises.
+binarizacion = "ninguna"
+umbral = 128
+# Cambia texto claro sobre fondo oscuro por texto oscuro sobre fondo claro.
+invertir = false
+
+[ocr]
+# Idioma del texto del juego. Debe estar instalado como idioma de OCR en Windows.
+idioma = "en-US"

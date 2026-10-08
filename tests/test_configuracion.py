@@ -5,17 +5,31 @@ import pytest
 from traductor.configuracion import (
     RUTA_PREDETERMINADA,
     ConfigCaptura,
+    ConfigOCR,
+    ConfigPreprocesado,
     ErrorConfiguracion,
     cargar_configuracion,
+    reemplazar_preprocesado,
 )
 
-CAPTURA_VALIDA = """
+CONFIG_VALIDA = """
 [captura]
 monitor = 1
 izquierda = 10
 arriba = 20
 ancho = 300
 alto = 400
+
+[preprocesado]
+escala = 2
+escala_grises = true
+contraste = 1.5
+binarizacion = "otsu"
+umbral = 128
+invertir = false
+
+[ocr]
+idioma = "en-US"
 """
 
 
@@ -25,14 +39,33 @@ def escribir_config(carpeta: Path, contenido: str) -> Path:
     return ruta
 
 
-def test_carga_seccion_captura(tmp_path):
-    config = cargar_configuracion(escribir_config(tmp_path, CAPTURA_VALIDA))
+def cargar_con_cambio(carpeta: Path, original: str, nuevo: str):
+    assert original in CONFIG_VALIDA
+    return cargar_configuracion(escribir_config(carpeta, CONFIG_VALIDA.replace(original, nuevo)))
+
+
+def test_carga_todas_las_secciones(tmp_path):
+    config = cargar_configuracion(escribir_config(tmp_path, CONFIG_VALIDA))
     assert config.captura == ConfigCaptura(monitor=1, izquierda=10, arriba=20, ancho=300, alto=400)
+    assert config.preprocesado == ConfigPreprocesado(
+        escala=2.0,
+        escala_grises=True,
+        contraste=1.5,
+        binarizacion="otsu",
+        umbral=128,
+        invertir=False,
+    )
+    assert config.ocr == ConfigOCR(idioma="en-US")
+
+
+def test_escala_entera_se_convierte_a_decimal(tmp_path):
+    escala = cargar_configuracion(escribir_config(tmp_path, CONFIG_VALIDA)).preprocesado.escala
+    assert isinstance(escala, float)
 
 
 def test_acepta_archivo_con_bom(tmp_path):
     ruta = tmp_path / "config.toml"
-    ruta.write_text(CAPTURA_VALIDA, encoding="utf-8-sig")
+    ruta.write_text(CONFIG_VALIDA, encoding="utf-8-sig")
     assert cargar_configuracion(ruta).captura.monitor == 1
 
 
@@ -50,22 +83,21 @@ def test_sintaxis_invalida(tmp_path):
         cargar_configuracion(escribir_config(tmp_path, "[captura\nmonitor = 1"))
 
 
-def test_falta_seccion(tmp_path):
-    with pytest.raises(ErrorConfiguracion, match=r"Falta la sección \[captura\]"):
-        cargar_configuracion(escribir_config(tmp_path, "[otra]\nvalor = 1\n"))
+@pytest.mark.parametrize("seccion", ["captura", "preprocesado", "ocr"])
+def test_falta_seccion(tmp_path, seccion):
+    with pytest.raises(ErrorConfiguracion, match=rf"Falta la sección \[{seccion}\]"):
+        cargar_con_cambio(tmp_path, f"[{seccion}]", "[otra]")
 
 
 def test_falta_valor(tmp_path):
-    contenido = CAPTURA_VALIDA.replace("alto = 400\n", "")
     with pytest.raises(ErrorConfiguracion, match="Falta el valor 'alto'"):
-        cargar_configuracion(escribir_config(tmp_path, contenido))
+        cargar_con_cambio(tmp_path, "alto = 400\n", "")
 
 
 @pytest.mark.parametrize("valor", ['"100"', "100.5", "true"])
 def test_rechaza_valores_no_enteros(tmp_path, valor):
-    contenido = CAPTURA_VALIDA.replace("ancho = 300", f"ancho = {valor}")
-    with pytest.raises(ErrorConfiguracion, match="debe ser un número entero"):
-        cargar_configuracion(escribir_config(tmp_path, contenido))
+    with pytest.raises(ErrorConfiguracion, match=r"\[captura\]\.ancho debe ser un número entero"):
+        cargar_con_cambio(tmp_path, "ancho = 300", f"ancho = {valor}")
 
 
 @pytest.mark.parametrize(
@@ -76,9 +108,61 @@ def test_rechaza_valores_no_enteros(tmp_path, valor):
         ("arriba = 20", "arriba = -5"),
         ("ancho = 300", "ancho = 0"),
         ("alto = 400", "alto = 0"),
+        ("escala = 2", "escala = 0.1"),
+        ("contraste = 1.5", "contraste = 0"),
+        ("umbral = 128", "umbral = -1"),
     ],
 )
 def test_rechaza_valores_bajo_el_minimo(tmp_path, original, invalido):
-    contenido = CAPTURA_VALIDA.replace(original, invalido)
     with pytest.raises(ErrorConfiguracion, match="debe ser mayor o igual"):
-        cargar_configuracion(escribir_config(tmp_path, contenido))
+        cargar_con_cambio(tmp_path, original, invalido)
+
+
+@pytest.mark.parametrize(
+    "original, invalido",
+    [
+        ("escala = 2", "escala = 5"),
+        ("contraste = 1.5", "contraste = 6"),
+        ("umbral = 128", "umbral = 256"),
+    ],
+)
+def test_rechaza_valores_sobre_el_maximo(tmp_path, original, invalido):
+    with pytest.raises(ErrorConfiguracion, match="debe ser menor o igual"):
+        cargar_con_cambio(tmp_path, original, invalido)
+
+
+@pytest.mark.parametrize("valor", ['"2"', "true"])
+def test_rechaza_decimal_no_numerico(tmp_path, valor):
+    with pytest.raises(ErrorConfiguracion, match=r"\[preprocesado\]\.escala debe ser un número"):
+        cargar_con_cambio(tmp_path, "escala = 2", f"escala = {valor}")
+
+
+@pytest.mark.parametrize("valor", ['"true"', "1"])
+def test_rechaza_booleano_invalido(tmp_path, valor):
+    with pytest.raises(ErrorConfiguracion, match="debe ser true o false"):
+        cargar_con_cambio(tmp_path, "invertir = false", f"invertir = {valor}")
+
+
+def test_rechaza_binarizacion_desconocida(tmp_path):
+    with pytest.raises(ErrorConfiguracion, match='debe ser uno de: "ninguna", "otsu", "umbral"'):
+        cargar_con_cambio(tmp_path, 'binarizacion = "otsu"', 'binarizacion = "adaptativa"')
+
+
+@pytest.mark.parametrize("valor", ['""', '"   "', "1"])
+def test_rechaza_idioma_vacio_o_no_texto(tmp_path, valor):
+    with pytest.raises(ErrorConfiguracion, match="debe ser un texto no vacío"):
+        cargar_con_cambio(tmp_path, 'idioma = "en-US"', f"idioma = {valor}")
+
+
+def test_reemplazar_preprocesado_aplica_cambios(tmp_path):
+    base = cargar_configuracion(escribir_config(tmp_path, CONFIG_VALIDA)).preprocesado
+    nuevo = reemplazar_preprocesado(base, escala=3, invertir=True)
+    assert nuevo.escala == 3.0
+    assert nuevo.invertir is True
+    assert nuevo.binarizacion == base.binarizacion
+
+
+def test_reemplazar_preprocesado_valida_cambios(tmp_path):
+    base = cargar_configuracion(escribir_config(tmp_path, CONFIG_VALIDA)).preprocesado
+    with pytest.raises(ErrorConfiguracion, match="debe ser uno de"):
+        reemplazar_preprocesado(base, binarizacion="adaptativa")
