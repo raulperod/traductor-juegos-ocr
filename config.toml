@@ -100,11 +100,19 @@ abrir_navegador = true
 # Traducción encima del juego: python scripts\iniciar_overlay.py
 # (o python scripts\iniciar_servidor.py --overlay). Requiere el juego en
 # ventana sin bordes; el overlay no recibe clics y el OCR no lo ve.
+# false = no se muestra (la página web sigue funcionando).
+activo = true
 # "sobre_region": tapa el texto en inglés del juego con la traducción.
 # "encima_de_region" / "debajo_de_region": al lado, sin taparlo.
+# "personalizada": donde indiquen izquierda, arriba, ancho y alto (se
+# fija sola al arrastrar el overlay en "Acomodar en pantalla").
 posicion = "sobre_region"
-# Alto en píxeles, solo para encima_de_region y debajo_de_region.
+# Alto en píxeles, para encima_de_region, debajo_de_region y personalizada.
 alto = 260
+# Solo para "personalizada": píxeles físicos, relativos al monitor de [captura].
+izquierda = 0
+arriba = 0
+ancho = 1200
 # Tamaño de la traducción, como el de cualquier texto de Windows (respeta el
 # escalado de pantalla). Se reduce solo si no entra.
 tamano_letra = 28

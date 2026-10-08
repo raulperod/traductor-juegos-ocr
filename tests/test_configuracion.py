@@ -73,12 +73,26 @@ def test_carga_todas_las_secciones(tmp_path):
 def test_carga_overlay(tmp_path):
     config = cargar_configuracion(escribir_config(tmp_path, CONFIG_VALIDA))
     assert config.overlay == ConfigOverlay(
+        activo=True,
         posicion="sobre_region",
         alto=260,
+        izquierda=0,
+        arriba=0,
+        ancho=1200,
         tamano_letra=34,
         opacidad_fondo=0.8,
         mostrar_original=False,
     )
+
+
+def test_acepta_posicion_personalizada(tmp_path):
+    config = cargar_con_cambio(tmp_path, 'posicion = "sobre_region"', 'posicion = "personalizada"')
+    assert config.overlay.posicion == "personalizada"
+
+
+def test_rechaza_ancho_de_overlay_pequeno(tmp_path):
+    with pytest.raises(ErrorConfiguracion, match=r"\[overlay\]\.ancho debe ser mayor o igual a 40"):
+        cargar_con_cambio(tmp_path, "ancho = 1200", "ancho = 10")
 
 
 def test_rechaza_posicion_de_overlay_desconocida(tmp_path):

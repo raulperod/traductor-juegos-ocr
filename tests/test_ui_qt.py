@@ -20,7 +20,15 @@ from traductor.ui.overlay import VentanaOverlay, excluir_de_captura  # noqa: E40
 from traductor.ui.selector_region import SelectorRegion  # noqa: E402
 
 CONFIG = ConfigOverlay(
-    posicion="sobre_region", alto=260, tamano_letra=34, opacidad_fondo=1.0, mostrar_original=True
+    activo=True,
+    posicion="sobre_region",
+    alto=260,
+    izquierda=0,
+    arriba=0,
+    ancho=1200,
+    tamano_letra=34,
+    opacidad_fondo=1.0,
+    mostrar_original=True,
 )
 VISTA = Vista(traduccion="¡Bienvenido, viajero!", original="Welcome, traveler!", pendiente=False)
 

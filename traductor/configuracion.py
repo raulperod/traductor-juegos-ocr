@@ -19,7 +19,7 @@ RUTA_PREDETERMINADA = Path(__file__).resolve().parent.parent / "config.toml"
 
 BINARIZACIONES = ("ninguna", "otsu", "umbral")
 MOTORES_TRADUCCION = ("argos", "ollama")
-POSICIONES_OVERLAY = ("sobre_region", "encima_de_region", "debajo_de_region")
+POSICIONES_OVERLAY = ("sobre_region", "encima_de_region", "debajo_de_region", "personalizada")
 
 Valor = int | float | bool | str
 BOM = "﻿"
@@ -131,9 +131,14 @@ class ConfigServidor:
 
 @dataclass(frozen=True)
 class ConfigOverlay:
+    activo: bool
     posicion: str
     alto: int
-    """Alto en píxeles físicos; solo para encima_de_region y debajo_de_region."""
+    """Alto en píxeles físicos; para encima_de_region, debajo_de_region y personalizada."""
+    izquierda: int
+    """Solo para personalizada: píxeles físicos, relativos al monitor de [captura]."""
+    arriba: int
+    ancho: int
     tamano_letra: int
     """Tamaño de la traducción en píxeles lógicos (respeta el escalado de Windows)."""
     opacidad_fondo: float
@@ -296,8 +301,12 @@ def _leer_ollama(valores: dict[str, Any]) -> ConfigOllama:
 def _leer_overlay(valores: dict[str, Any]) -> ConfigOverlay:
     seccion = _LectorSeccion("overlay", valores)
     return ConfigOverlay(
+        activo=seccion.booleano("activo"),
         posicion=seccion.opcion("posicion", POSICIONES_OVERLAY),
         alto=seccion.entero("alto", minimo=40, maximo=4000),
+        izquierda=seccion.entero("izquierda", minimo=0, maximo=20_000),
+        arriba=seccion.entero("arriba", minimo=0, maximo=20_000),
+        ancho=seccion.entero("ancho", minimo=40, maximo=10_000),
         tamano_letra=seccion.entero("tamano_letra", minimo=10, maximo=200),
         opacidad_fondo=seccion.decimal("opacidad_fondo", minimo=0.0, maximo=1.0),
         mostrar_original=seccion.booleano("mostrar_original"),

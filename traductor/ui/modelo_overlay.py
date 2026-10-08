@@ -41,6 +41,14 @@ def calcular_rectangulo(
     if config.posicion == "sobre_region":
         return Rectangulo(region.izquierda, region.arriba, region.ancho, region.alto)
     alto = min(config.alto, monitor.alto)
+    if config.posicion == "personalizada":
+        ancho = min(config.ancho, monitor.ancho)
+        return Rectangulo(
+            min(config.izquierda, monitor.ancho - ancho),
+            min(config.arriba, monitor.alto - alto),
+            ancho,
+            alto,
+        )
     if config.posicion == "encima_de_region":
         arriba = max(0, region.arriba - alto)
     else:

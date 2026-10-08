@@ -17,9 +17,19 @@ MONITOR = Monitor(numero=1, izquierda=0, arriba=0, ancho=3840, alto=2160)
 REGION = ConfigCaptura(monitor=1, izquierda=200, arriba=1600, ancho=3400, alto=480)
 
 
-def overlay(posicion: str, alto: int = 260) -> ConfigOverlay:
+def overlay(
+    posicion: str, alto: int = 260, izquierda: int = 100, arriba: int = 200, ancho: int = 1200
+) -> ConfigOverlay:
     return ConfigOverlay(
-        posicion=posicion, alto=alto, tamano_letra=34, opacidad_fondo=0.8, mostrar_original=False
+        activo=True,
+        posicion=posicion,
+        alto=alto,
+        izquierda=izquierda,
+        arriba=arriba,
+        ancho=ancho,
+        tamano_letra=34,
+        opacidad_fondo=0.8,
+        mostrar_original=False,
     )
 
 
@@ -49,6 +59,20 @@ def test_encima_sin_salirse_por_arriba():
     region_alta = ConfigCaptura(monitor=1, izquierda=0, arriba=100, ancho=800, alto=200)
     rectangulo = calcular_rectangulo(region_alta, MONITOR, overlay("encima_de_region"))
     assert rectangulo.arriba == 0
+
+
+def test_overlay_personalizado():
+    assert calcular_rectangulo(REGION, MONITOR, overlay("personalizada")) == Rectangulo(
+        100, 200, 1200, 260
+    )
+
+
+def test_overlay_personalizado_se_recorta_al_monitor():
+    rectangulo = calcular_rectangulo(
+        REGION, MONITOR, overlay("personalizada", izquierda=3000, arriba=2100, ancho=1200)
+    )
+    assert (rectangulo.izquierda, rectangulo.arriba) == (2640, 1900)
+    assert (rectangulo.ancho, rectangulo.alto) == (1200, 260)
 
 
 def test_url_websocket():

@@ -54,8 +54,12 @@ historial = 50
 abrir_navegador = true
 
 [overlay]
+activo = true
 posicion = "sobre_region"
 alto = 260
+izquierda = 0
+arriba = 0
+ancho = 1200
 tamano_letra = 34
 opacidad_fondo = 0.8
 mostrar_original = false
