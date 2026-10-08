@@ -34,7 +34,8 @@ python scripts\seleccionar_region.py         # marcar la caja de diálogo con el
 python scripts\iniciar_servidor.py           # todo junto: abre http://127.0.0.1:8765/
                                              # (config.toml se aplica en vivo mientras corre)
 python scripts\iniciar_servidor.py --sin-panel # sin el panel (ícono ▼, menú y overlay)
-python scripts\iniciar_panel.py              # solo el panel (si se cerró con Salir)
+python scripts\iniciar_panel.py              # solo el panel (con un servidor --sin-panel)
+python scripts\crear_acceso_directo.py       # acceso directo sin consola (escritorio e Inicio)
 
 python scripts\probar_captura.py --listar-monitores
 python scripts\probar_captura.py --retraso 5
@@ -70,6 +71,7 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
 | `traductor/canal.py` | `CanalDialogos` (lógica pura): historial con ids, ampliaciones, traducciones pendientes y una cola de mensajes por cliente. Documenta el protocolo JSON. |
 | `traductor/servidor.py` | `crear_app()`: FastAPI con `/` (página) y `/ws`; al arrancar lanza las tareas de captura, traducción (en orden, de a una) y, con una `Recarga`, vigilancia de `config.toml`. |
 | `traductor/en_vivo.py` | `CapturaEnVivo` (captura → OCR → estabilizador, `aplicar(config)` sin cortar), `ReferenciaTraductor` (traductor intercambiable), `secciones_cambiadas`, `lineas_de_contexto`. |
+| `traductor/avisos.py` | `avisar()` y `ejecutar_con_avisos()`: mensajes al usuario en la consola o, sin consola (`pythonw.exe`), en una ventana de aviso. |
 | `traductor/vigilancia.py` | `VigilanteConfiguracion.revisar()`: configuración nueva, error o `None` si el contenido (hash) no cambió. |
 | `traductor/web/` | Página sin frameworks: `index.html`, `estilos.css`, `app.js` (WebSocket con reconexión). |
 | `traductor/ui/modelo_overlay.py` | Lógica sin Qt: `EstadoOverlay` (qué mostrar según los mensajes), geometría del overlay, correspondencia monitor↔pantalla, coordenadas del selector. |
@@ -144,7 +146,9 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
   `dialogo_visible: false` (el overlay se vacía, la página atenúa). Tras un
   cierre, un diálogo igual al anterior se vuelve a emitir (nueva aparición).
 - **Panel y menú**: un solo proceso Qt (ícono, menú y overlay); el clic
-  izquierdo en el ▼ abre los ajustes. El menú escribe con `EscritorConfig`
+  izquierdo en el ▼ abre los ajustes. "Salir" cierra el panel e
+  `iniciar_servidor.py` se detiene al ver que el panel terminó (sin consola,
+  es la única forma de cerrarlo). El menú escribe con `EscritorConfig`
   (retardo de 500 ms, sin escribir a cada paso de un control) y previsualiza
   `[captura]`/`[overlay]` en el overlay en el acto (`vista_previa`; de esa copia
   el panel toma solo la región y el overlay: las otras secciones de la pestaña
@@ -239,7 +243,11 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
 - **Leer y guardar imágenes** con `leer_imagen` y `guardar_png`, no con
   `cv2.imread`/`cv2.imwrite`: estos fallan en silencio con rutas no ASCII en Windows.
 - **Scripts**: agregan la raíz del proyecto a `sys.path` para importar
-  `traductor` sin instalarlo.
+  `traductor` sin instalarlo. Los que el usuario abre (`iniciar_servidor.py`,
+  `iniciar_panel.py`) informan con `avisar()` y corren con
+  `ejecutar_con_avisos()` (`traductor/avisos.py`): el acceso directo usa
+  `pythonw.exe`, sin consola (`sys.stderr` es None), y los errores se muestran
+  en una ventana de aviso en lugar de perderse.
 - **Pruebas**: cubren la lógica pura (configuración, preprocesado, cálculos,
   estabilización). El OCR se prueba con texto sintético y el OCR real de Windows
   (se omite si falta el idioma); la traducción, con el modelo real (se omite si

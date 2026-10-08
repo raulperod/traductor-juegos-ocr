@@ -235,12 +235,20 @@ class ClienteWebSocket(QThread):
 
 def crear_icono() -> QIcon:
     """El "▼" ámbar de la página, dibujado sin archivos externos."""
-    imagen = QPixmap(64, 64)
+    return QIcon(pintar_icono(64))
+
+
+def pintar_icono(lado: int) -> QPixmap:
+    """El "▼" de crear_icono() en un cuadrado de lado×lado píxeles (también para el .ico)."""
+    imagen = QPixmap(lado, lado)
     imagen.fill(Qt.GlobalColor.transparent)
+    escala = lado / 64
     pintor = QPainter(imagen)
     pintor.setRenderHint(QPainter.RenderHint.Antialiasing)
     pintor.setPen(Qt.PenStyle.NoPen)
     pintor.setBrush(COLOR_AMBAR)
-    pintor.drawPolygon(QPolygonF([QPointF(8, 16), QPointF(56, 16), QPointF(32, 54)]))
+    pintor.drawPolygon(
+        QPolygonF([QPointF(8 * escala, 16 * escala), QPointF(56 * escala, 16 * escala), QPointF(32 * escala, 54 * escala)])
+    )
     pintor.end()
-    return QIcon(imagen)
+    return imagen

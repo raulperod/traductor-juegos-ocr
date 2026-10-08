@@ -1,8 +1,8 @@
 """Inicia el panel: ícono ▼ en la bandeja, menú de ajustes y overlay.
 
-iniciar_servidor.py ya lo inicia solo; este script sirve para abrirlo por
-separado (por ejemplo, si se cerró con Salir). Si el panel ya está abierto,
-no abre otro.
+iniciar_servidor.py ya lo inicia solo (y su "Salir" cierra también el
+servidor); este script sirve para abrirlo por separado, por ejemplo junto a
+un servidor iniciado con --sin-panel. Si el panel ya está abierto, no abre otro.
 
 El overlay necesita el juego en ventana sin bordes: sobre la pantalla
 completa exclusiva ninguna ventana puede dibujarse.
@@ -22,6 +22,7 @@ sys.path.insert(0, str(RAIZ))  # permite ejecutar el script sin instalar el paqu
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
+from traductor.avisos import avisar, ejecutar_con_avisos  # noqa: E402
 from traductor.configuracion import RUTA_PREDETERMINADA  # noqa: E402
 from traductor.ui.panel import bloquear_instancia_unica, ejecutar_panel  # noqa: E402
 
@@ -43,7 +44,7 @@ def main() -> int:
     app.setQuitOnLastWindowClosed(False)  # vive en la bandeja del sistema
     candado = bloquear_instancia_unica()
     if candado is None:
-        print("El panel ya está abierto (ícono ▼ en la bandeja).")
+        avisar("El panel ya está abierto (ícono ▼ en la bandeja).")
         return 0
     try:
         return ejecutar_panel(app, argumentos.config)
@@ -52,4 +53,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(ejecutar_con_avisos(main))

@@ -16,6 +16,7 @@ from PySide6.QtCore import QDir, QLockFile, QObject, QRect, QTimer, Signal
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
+from traductor.avisos import avisar
 from traductor.captura import (
     ErrorCaptura,
     Monitor,
@@ -345,7 +346,7 @@ def ejecutar_panel(app: QApplication, ruta_config: Path) -> int:
         config = cargar_configuracion(ruta_config)
         panel = AppPanel(app, ruta_config, config)
     except (ErrorConfiguracion, ErrorCaptura) as error:
-        print(f"Error: {error}")
+        avisar(f"Error: {error}")
         return 1
 
     # Qt no deja que Python procese Ctrl+C mientras corre su bucle: un temporizador

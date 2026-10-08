@@ -6,7 +6,11 @@ mensaje claro. Con el motor Ollama, si no está listo solo avisa (se traduce
 con Argos mientras tanto) y, si lo está, carga el modelo en segundo plano.
 
 También abre el panel: el ícono ▼ en la bandeja con el menú de ajustes y el
-overlay (ver scripts/iniciar_panel.py).
+overlay (ver scripts/iniciar_panel.py). "Salir" en el ícono cierra el panel y,
+con él, el servidor.
+
+Sin consola (el acceso directo de scripts/crear_acceso_directo.py lo abre con
+pythonw.exe), los errores al arrancar se muestran en una ventana de aviso.
 
 Mientras corre, los cambios en config.toml se aplican en vivo (salvo los de
 [servidor], que requieren reiniciar).
@@ -15,7 +19,7 @@ Uso:
     python scripts/iniciar_servidor.py
     python scripts/iniciar_servidor.py --no-abrir      no abre el navegador
     python scripts/iniciar_servidor.py --sin-panel     sin el panel (ícono, menú y overlay)
-Detener con Ctrl+C.
+Detener con "Salir" en el ícono ▼ o con Ctrl+C.
 """
 
 from __future__ import annotations
@@ -33,6 +37,7 @@ sys.path.insert(0, str(RAIZ))  # permite ejecutar el script sin instalar el paqu
 
 import uvicorn  # noqa: E402
 
+from traductor.avisos import avisar, ejecutar_con_avisos  # noqa: E402
 from traductor.canal import CanalDialogos  # noqa: E402
 from traductor.captura import CapturadorRegion, ErrorCaptura  # noqa: E402
 from traductor.configuracion import (  # noqa: E402
@@ -62,6 +67,8 @@ from traductor.traduccion import (  # noqa: E402
 
 # Segundos que se espera a que las conexiones abiertas se cierren al detener.
 ESPERA_CIERRE_S = 3
+# Cada cuánto se revisa si el panel sigue abierto.
+INTERVALO_PANEL_S = 0.5
 
 
 class ErrorServidor(Exception):
@@ -123,11 +130,23 @@ async def servir(
             await asyncio.to_thread(webbrowser.open, direccion)
         if comando_panel is not None:
             panel = subprocess.Popen(comando_panel)
+    vigia = None if panel is None else asyncio.create_task(_detener_al_cerrar(panel, servidor))
     try:
         await tarea
     finally:
+        if vigia is not None:
+            vigia.cancel()
         if panel is not None and panel.poll() is None:
             panel.terminate()
+
+
+async def _detener_al_cerrar(panel: subprocess.Popen, servidor: uvicorn.Server) -> None:
+    """Cuando el panel termina ("Salir" en el ícono ▼), se detiene también el servidor:
+    sin consola no habría otra forma de cerrarlo."""
+    while panel.poll() is None:
+        await asyncio.sleep(INTERVALO_PANEL_S)
+    print("El panel se cerró; deteniendo el traductor...")
+    servidor.should_exit = True
 
 
 def main() -> int:
@@ -140,7 +159,7 @@ def main() -> int:
         CapturadorRegion(config.captura).cerrar()
         verificar_puerto_libre(config.servidor)
     except (ErrorConfiguracion, ErrorOCR, ErrorTraduccion, ErrorCaptura, ErrorServidor) as error:
-        print(f"Error: {error}", file=sys.stderr)
+        avisar(f"Error: {error}")
         return 1
 
     nombres_host = nombres_host_permitidos(config.servidor.host)
@@ -185,4 +204,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(ejecutar_con_avisos(main))
