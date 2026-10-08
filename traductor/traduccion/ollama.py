@@ -6,6 +6,9 @@ usan urllib en otro hilo para no agregar dependencias.
 
 Si el modelo no está en memoria, la carga se hace aparte (ver traducir) y la
 línea falla enseguida para que la traduzca el motor de respaldo.
+
+Los modelos Hy-MT2 (Tencent) usan su propio formato (armar_mensajes_hy_mt) y se
+instalan con instalar_hy_mt2(), que corrige su plantilla.
 """
 
 from __future__ import annotations
@@ -54,6 +57,38 @@ INSTRUCCIONES = (
 ENCABEZADO_CONTEXTO = "Previous lines (context only):"
 ENCABEZADO_LINEA = "Translate this line:"
 
+# Hy-MT2 (Tencent): modelo de traducción liviano. Medido en esta PC frente a gemma2:9b:
+# un tercio de la memoria de video (~2.3 GB), la mitad del tiempo por línea y algo menos
+# de calidad. La plantilla que Ollama saca de su GGUF está rota (no inserta el texto:
+# respondía "onse"), así que instalar_hy_mt2() crea MODELO_HY_MT2 con la oficial y borra
+# el original. El pedido es el oficial de Tencent, en inglés como el de arriba.
+MODELO_HY_MT2 = "hy-mt2:1.8b"
+ORIGEN_HY_MT2 = "hf.co/tencent/Hy-MT2-1.8B-GGUF:Q8_0"
+PEDIDO_HY_MT = (
+    "Translate the following text into {variante} (Spanish). Note that you should only "
+    "output the translated result without any additional explanation:\n\n{texto}"
+)
+# chat_template.jinja de tencent/Hy-MT2-1.8B, en el formato de plantillas de Ollama.
+PLANTILLA_HY_MT = (
+    "<｜hy_begin▁of▁sentence｜>"
+    "{{- range .Messages }}"
+    '{{- if eq .Role "system" }}{{ .Content }}<｜hy_place▁holder▁no▁3｜>'
+    '{{- else if eq .Role "user" }}<｜hy_User｜>{{ .Content }}'
+    '{{- else if eq .Role "assistant" }}<｜hy_Assistant｜>{{ .Content }}<｜hy_place▁holder▁no▁2｜>'
+    "{{- end }}{{- end }}"
+    "<｜hy_Assistant｜>"
+)
+# Los recomendados por Tencent para 1.8B; el traductor manda su propia temperatura.
+PARAMETROS_HY_MT = {
+    "stop": ["<｜hy_place▁holder▁no▁2｜>", "<｜hy_place▁holder▁no▁8｜>"],
+    "temperature": 0.7,
+    "top_p": 0.6,
+    "top_k": 20,
+    "repeat_penalty": 1.05,
+}
+INSTALADOR_HY_MT2 = "python scripts\\instalar_hy_mt2.py"
+ESPERA_INSTALACION_S = 3600  # descarga de 1.9 GB
+
 _BLOQUE_RAZONAMIENTO = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
 _ETIQUETA_INICIAL = re.compile(r"^(traducci[oó]n|translation|español|spanish|es)\s*:\s*", re.IGNORECASE)
 _COMILLAS = {'"': '"', "“": "”", "«": "»", "'": "'"}
@@ -76,6 +111,7 @@ class TraductorOllama:
         self._tiempo_espera_s = tiempo_espera_s
         # Sin proxies: Ollama es local y un proxy del sistema no debe interceptarlo.
         self._abridor = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        self._armar_mensajes = armar_mensajes_hy_mt if usa_formato_hy_mt(modelo) else armar_mensajes
         self._cerrojo = threading.Lock()
         self._carga: threading.Thread | None = None
 
@@ -91,7 +127,7 @@ class TraductorOllama:
             raise ErrorTraduccion(f"Ollama está cargando {self.modelo} en memoria")
         cuerpo = {
             "model": self.modelo,
-            "messages": armar_mensajes(texto, contexto, self._variante),
+            "messages": self._armar_mensajes(texto, contexto, self._variante),
             "stream": False,
             "keep_alive": MANTENER_CARGADO,
             "options": {
@@ -117,7 +153,7 @@ class TraductorOllama:
                 "winget install Ollama.Ollama"
             )
         if not self.modelo_instalado(instalados):
-            return f"Ollama no tiene el modelo {self.modelo}. Descárgalo con: ollama pull {self.modelo}"
+            return f"Ollama no tiene el modelo {self.modelo}. Instálalo con: {comando_para_instalar(self.modelo)}"
         return None
 
     def listar_modelos(self) -> list[str]:
@@ -160,14 +196,17 @@ class TraductorOllama:
         except ErrorTraduccion as error:
             registro.warning("No se pudo cargar %s en Ollama: %s", self.modelo, error)
 
-    def _pedir(self, ruta: str, cuerpo: dict[str, Any] | None, espera_s: float) -> dict[str, Any]:
+    def _pedir(
+        self, ruta: str, cuerpo: dict[str, Any] | None, espera_s: float, metodo: str | None = None
+    ) -> dict[str, Any]:
         datos = None if cuerpo is None else json.dumps(cuerpo).encode("utf-8")
         peticion = urllib.request.Request(
-            self._url + ruta, data=datos, headers={"Content-Type": "application/json"}
+            self._url + ruta, data=datos, headers={"Content-Type": "application/json"}, method=metodo
         )
         try:
             with self._abridor.open(peticion, timeout=espera_s) as respuesta:
-                return json.load(respuesta)
+                contenido = respuesta.read()
+                return json.loads(contenido) if contenido.strip() else {}  # borrar responde vacío
         except urllib.error.HTTPError as error:
             raise ErrorTraduccion(f"Ollama respondió {error.code}: {_detalle_error(error)}") from None
         except (urllib.error.URLError, OSError) as error:
@@ -191,6 +230,57 @@ def armar_mensajes(
         {"role": "system", "content": INSTRUCCIONES.format(variante=variante)},
         {"role": "user", "content": "\n".join(partes)},
     ]
+
+
+def usa_formato_hy_mt(modelo: str) -> bool:
+    """Los modelos Hy-MT2 (por su nombre) llevan su propio formato de mensajes."""
+    return "hy-mt" in modelo.lower()
+
+
+def armar_mensajes_hy_mt(
+    texto: str, contexto: Sequence[LineaContexto], variante: str
+) -> list[dict[str, str]]:
+    """Cada línea con el pedido oficial de Tencent y el contexto como turnos anteriores.
+
+    El contexto como "información de fondo" (el formato oficial) no sirve con el modelo de
+    1.8B: traducía la consigna entera, con el contexto, en lugar de la línea.
+    """
+    mensajes = []
+    for linea in contexto:
+        mensajes.append({"role": "user", "content": PEDIDO_HY_MT.format(variante=variante, texto=linea.original)})
+        mensajes.append({"role": "assistant", "content": linea.traduccion})
+    mensajes.append({"role": "user", "content": PEDIDO_HY_MT.format(variante=variante, texto=texto)})
+    return mensajes
+
+
+def comando_para_instalar(modelo: str) -> str:
+    """Qué ejecutar para tener el modelo ("ollama pull" bajaría Hy-MT2 con la plantilla rota)."""
+    return INSTALADOR_HY_MT2 if usa_formato_hy_mt(modelo) else f"ollama pull {modelo}"
+
+
+def instalar_hy_mt2(url: str, forzar: bool = False) -> bool:
+    """Descarga Hy-MT2-1.8B y lo crea en Ollama como MODELO_HY_MT2 con la plantilla oficial.
+
+    Borra el original (con la plantilla rota) para que el menú no lo ofrezca. Devuelve
+    False si ya estaba instalado. Los errores salen como ErrorTraduccion.
+    """
+    ollama = TraductorOllama(url, MODELO_HY_MT2, "", 0.0, ESPERA_INSTALACION_S)
+    if not forzar and ollama.modelo_instalado(ollama.listar_modelos()):
+        return False
+    ollama._pedir("/api/pull", {"model": ORIGEN_HY_MT2, "stream": False}, ESPERA_INSTALACION_S)
+    ollama._pedir(
+        "/api/create",
+        {
+            "model": MODELO_HY_MT2,
+            "from": ORIGEN_HY_MT2,
+            "template": PLANTILLA_HY_MT,
+            "parameters": PARAMETROS_HY_MT,
+            "stream": False,
+        },
+        ESPERA_PRECARGA_S,
+    )
+    ollama._pedir("/api/delete", {"model": ORIGEN_HY_MT2}, ESPERA_VERIFICACION_S, metodo="DELETE")
+    return True
 
 
 def limpiar_respuesta(contenido: str) -> str:

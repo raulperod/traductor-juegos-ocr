@@ -15,9 +15,16 @@ from traductor.configuracion import cargar_configuracion
 from traductor.traduccion import crear_traductor_ollama
 from traductor.traduccion.base import ErrorTraduccion, LineaContexto
 from traductor.traduccion.ollama import (
+    MODELO_HY_MT2,
+    ORIGEN_HY_MT2,
+    PEDIDO_HY_MT,
+    PLANTILLA_HY_MT,
     TraductorOllama,
     armar_mensajes,
+    armar_mensajes_hy_mt,
+    instalar_hy_mt2,
     limpiar_respuesta,
+    usa_formato_hy_mt,
 )
 
 
@@ -39,6 +46,14 @@ class ServidorOllamaFalso:
                 falso.peticiones.append((self.path, None))
                 nombres = falso.cargados if self.path == "/api/ps" else falso.modelos
                 self._responder({"models": [{"name": nombre} for nombre in nombres]})
+
+            def do_DELETE(self):
+                largo = int(self.headers.get("Content-Length", 0))
+                falso.peticiones.append((self.path, json.loads(self.rfile.read(largo) or b"{}")))
+                # Como el Ollama real: 200 sin cuerpo.
+                self.send_response(200)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
 
             def do_POST(self):
                 largo = int(self.headers.get("Content-Length", 0))
@@ -282,3 +297,121 @@ def test_modelo_instalado_tolera_la_etiqueta_latest(falso):
     traductor = TraductorOllama(falso.url, "qwen2.5", "español", 0.2, 5.0)
     assert traductor.modelo_instalado(["qwen2.5:latest", "gemma2:9b"])
     assert not traductor.modelo_instalado(["gemma2:9b"])
+
+
+# --- Hy-MT2 ---
+
+
+def test_mensajes_hy_mt_sin_contexto():
+    assert armar_mensajes_hy_mt("Run!", [], "español latinoamericano neutro") == [
+        {
+            "role": "user",
+            "content": "Translate the following text into español latinoamericano neutro (Spanish). "
+            "Note that you should only output the translated result without any additional "
+            "explanation:\n\nRun!",
+        }
+    ]
+
+
+def test_mensajes_hy_mt_con_el_contexto_como_turnos_anteriores():
+    # Con el contexto como "información de fondo" (el formato oficial), el modelo de 1.8B
+    # traducía la consigna entera en lugar de la línea; como conversación previa, no.
+    contexto = [LineaContexto("Hi, Mara.", "Hola, Mara."), LineaContexto("Ready?", "¿Lista?")]
+    mensajes = armar_mensajes_hy_mt("Let's go.", contexto, "español")
+    assert [m["role"] for m in mensajes] == ["user", "assistant", "user", "assistant", "user"]
+    assert [m["content"] for m in mensajes[0::2]] == [
+        PEDIDO_HY_MT.format(variante="español", texto=texto) for texto in ("Hi, Mara.", "Ready?", "Let's go.")
+    ]
+    assert [m["content"] for m in mensajes[1::2]] == ["Hola, Mara.", "¿Lista?"]
+
+
+@pytest.mark.parametrize(
+    "modelo, esperado",
+    [
+        ("hy-mt2:1.8b", True),
+        ("HY-MT2-7B", True),
+        ("hf.co/tencent/Hy-MT2-1.8B-GGUF:Q8_0", True),
+        ("gemma2:9b", False),
+        ("qwen2.5:7b", False),
+    ],
+)
+def test_el_formato_se_elige_por_el_nombre_del_modelo(modelo, esperado):
+    assert usa_formato_hy_mt(modelo) is esperado
+
+
+def test_con_hy_mt2_el_traductor_envia_su_formato(falso):
+    falso.modelos = falso.cargados = [MODELO_HY_MT2]
+    traductor = TraductorOllama(falso.url, MODELO_HY_MT2, "español latinoamericano neutro", 0.0, 5.0)
+    contexto = [LineaContexto("Hi.", "Hola.")]
+    traducir(traductor, "Run!", contexto)
+    _, cuerpo = next(peticion for peticion in falso.peticiones if peticion[0] == "/api/chat")
+    assert cuerpo["messages"] == armar_mensajes_hy_mt("Run!", contexto, "español latinoamericano neutro")
+
+
+def test_los_demas_modelos_siguen_con_las_instrucciones_de_siempre(falso):
+    traducir(crear(falso.url), "Run!")
+    _, cuerpo = next(peticion for peticion in falso.peticiones if peticion[0] == "/api/chat")
+    assert cuerpo["messages"] == armar_mensajes("Run!", [], "español latinoamericano neutro")
+
+
+def test_instalar_hy_mt2_descarga_crea_con_la_plantilla_y_borra_el_original(falso):
+    # La plantilla que Ollama saca del GGUF no inserta el texto (el modelo respondía "onse").
+    assert instalar_hy_mt2(falso.url) is True
+    assert [ruta for ruta, _ in falso.peticiones] == ["/api/tags", "/api/pull", "/api/create", "/api/delete"]
+    _, descarga = falso.peticiones[1]
+    _, creacion = falso.peticiones[2]
+    _, borrado = falso.peticiones[3]
+    assert descarga["model"] == ORIGEN_HY_MT2
+    assert creacion["model"] == MODELO_HY_MT2 == "hy-mt2:1.8b"
+    assert creacion["from"] == ORIGEN_HY_MT2
+    assert creacion["template"] == PLANTILLA_HY_MT
+    assert creacion["parameters"]["stop"] == ["<｜hy_place▁holder▁no▁2｜>", "<｜hy_place▁holder▁no▁8｜>"]
+    assert borrado["model"] == ORIGEN_HY_MT2
+
+
+def test_instalar_hy_mt2_ya_instalado_no_descarga(falso):
+    falso.modelos = [MODELO_HY_MT2]
+    assert instalar_hy_mt2(falso.url) is False
+    assert [ruta for ruta, _ in falso.peticiones] == ["/api/tags"]
+
+
+def test_la_plantilla_es_la_oficial():
+    # chat_template.jinja de tencent/Hy-MT2-1.8B, en el formato de plantillas de Ollama.
+    assert PLANTILLA_HY_MT.startswith("<｜hy_begin▁of▁sentence｜>")
+    assert '{{ .Content }}<｜hy_place▁holder▁no▁3｜>' in PLANTILLA_HY_MT  # sistema
+    assert "<｜hy_User｜>{{ .Content }}" in PLANTILLA_HY_MT
+    assert "<｜hy_Assistant｜>{{ .Content }}<｜hy_place▁holder▁no▁2｜>" in PLANTILLA_HY_MT
+    assert PLANTILLA_HY_MT.endswith("<｜hy_Assistant｜>")  # turno para la respuesta
+
+
+@pytest.fixture(scope="module")
+def hy_mt2_real():
+    traductor = TraductorOllama(
+        cargar_configuracion().ollama.url, MODELO_HY_MT2, "español latinoamericano neutro", 0.0, 60.0
+    )
+    aviso = traductor.verificar()
+    if aviso is not None:
+        pytest.skip(f"Hy-MT2 real no disponible: {aviso}")
+    traductor.precargar()
+    return traductor
+
+
+def test_hy_mt2_real_traduce_con_contexto_sin_repetirlo(hy_mt2_real):
+    contexto = [
+        LineaContexto(
+            "KING ALDRIC: So, you are the one they call the Wanderer.",
+            "Rey Aldric: Entonces, tú eres aquel a quien llaman el Viajero.",
+        )
+    ]
+    traduccion = traducir(hy_mt2_real, "Yes, Your Majesty. I came as soon as I heard.", contexto)
+    assert "Majestad" in traduccion
+    assert "Aldric" not in traduccion and "Viajero" not in traduccion  # no repite el contexto
+
+
+
+def test_sin_hy_mt2_el_aviso_indica_el_instalador(falso):
+    # "ollama pull" bajaría el modelo con la plantilla rota.
+    traductor = TraductorOllama(falso.url, MODELO_HY_MT2, "español", 0.0, 5.0)
+    aviso = traductor.verificar()
+    assert "instalar_hy_mt2.py" in aviso
+    assert "ollama pull" not in aviso

@@ -28,7 +28,8 @@ py -3.12 -m venv .venv
 pip install -r requirements-dev.txt
 python scripts\instalar_modelo_argos.py      # modelo en→es (87.5 MB) en modelos/
 winget install Ollama.Ollama                 # opcional, motor "ollama"
-ollama pull gemma2:9b                        # modelo de [ollama].modelo (~5.4 GB)
+python scripts\instalar_hy_mt2.py           # modelo de [ollama].modelo: hy-mt2:1.8b (1.9 GB)
+ollama pull gemma2:9b                        # opcional, más calidad y más VRAM (~5.4 GB)
 
 python scripts\seleccionar_region.py         # marcar la caja de diálogo con el mouse
 python scripts\iniciar_servidor.py           # todo junto: abre http://127.0.0.1:8765/
@@ -63,7 +64,7 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
 | `traductor/bucle.py` | `BucleCaptura`: une captura → cambio → preprocesado → OCR → estabilizador; `ejecutar()` es un generador async con un `ResultadoCiclo` por vuelta. |
 | `traductor/imagen.py` | Utilidades de imagen compartidas (`leer_imagen`, `guardar_png`). |
 | `traductor/traduccion/base.py` | Interfaz `Traductor` (`async traducir(texto, contexto)`), `LineaContexto(original, traduccion)` y `ErrorTraduccion`. |
-| `traductor/traduccion/ollama.py` | `TraductorOllama`: API `/api/chat` de Ollama con urllib; prompt con contexto, limpieza de la respuesta, verificación, lista de modelos (`listar_modelos`), precarga y carga en segundo plano. |
+| `traductor/traduccion/ollama.py` | `TraductorOllama`: API `/api/chat` de Ollama con urllib; prompt con contexto, limpieza de la respuesta, verificación, lista de modelos (`listar_modelos`), precarga y carga en segundo plano. Formato propio de Hy-MT2 (`armar_mensajes_hy_mt`) e instalación con la plantilla corregida (`instalar_hy_mt2`). |
 | `traductor/traduccion/respaldo.py` | `TraductorConRespaldo`: principal (Ollama) y, si falla, respaldo (Argos); pausa el principal `reintento_s` tras un fallo. Su `nombre` indica el motor activo. |
 | `traductor/traduccion/argos.py` | `TraductorArgos`: modelo de Argos con CTranslate2 + SentencePiece (sin el paquete `argostranslate`, que arrastra torch). Divide en oraciones y traduce en lote. Instalación y verificación del modelo. |
 | `traductor/traduccion/cache.py` | `TraductorConCache`: envuelve cualquier `Traductor`; caché SQLite con clave (motor, texto). |
@@ -145,6 +146,14 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
     es un dato para el modelo, no código ni interfaz; medido con qwen2.5:7b, en
     español cometía errores de concordancia y de sentido que en inglés no.
   - urllib sin proxies (`ProxyHandler({})`): Ollama es local.
+  - **Hy-MT2** (`hy-mt2:1.8b`, el modelo por defecto): la plantilla que Ollama
+    saca de su GGUF está rota (no inserta el texto; respondía "onse"), así que
+    `instalar_hy_mt2()` lo descarga, lo crea con la oficial (`PLANTILLA_HY_MT`)
+    y borra el original; por eso los avisos dicen `comando_para_instalar()` y no
+    `ollama pull`. El formato se elige por el nombre (`usa_formato_hy_mt`): el
+    pedido oficial de Tencent por línea y el contexto como **turnos anteriores**
+    (usuario pide, asistente responde). Con el contexto como información de fondo
+    (el formato oficial), el modelo de 1.8B traducía la consigna entera.
 - **Fin de diálogo**: cuando la región lleva `tiempo_estable_ms` sin texto, el
   estabilizador emite `FinDialogo` y el canal difunde `estado` con
   `dialogo_visible: false` (el overlay se vacía, la página atenúa). Tras un
@@ -280,6 +289,12 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
   "Nombre:" del hablante. qwen2.5: 4 errores graves (modismos literales,
   palabras inventadas, salida cortada con caracteres chinos), ~250 ms, 4.7 GB.
   Probar otro modelo es solo cambiar `[ollama].modelo` y hacer `ollama pull`.
+- Para juegos pesados se pasó a **Hy-MT2-1.8B** (Q8_0), comparado con gemma2:9b y
+  translategemma:4b en 20 líneas (RTX 4070, 12 GB): VRAM +2.3 GB (gemma2 +6.8,
+  translategemma +3.8), 147 ms/línea (315 y 182), 2 errores graves (dejó en inglés
+  "bIacksmith" y "nightshade") y 5 leves frente a 1 y 3 de gemma2;
+  translategemma, 3 graves ("Press E" → "Mantenga presionada", "vial" → "jeringa").
+  gemma2:9b sigue instalado para juegos livianos: se cambia desde el menú.
 - Ollama se actualiza solo y reinicia su servidor; la primera carga tras
   instalar o actualizar tarda ~20 s (luego ~2.5 s). El respaldo lo cubre.
 - Con Ollama apagado, cada reintento tarda ~2 s (Windows tarda en rechazar la

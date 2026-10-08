@@ -9,10 +9,10 @@ monitor = 1
 # Región donde aparece el diálogo, en píxeles físicos relativos al monitor.
 # Con escalado de Windows (125 %, 150 %...) usa la resolución real del monitor,
 # no la escalada. Valores iniciales: franja inferior de un monitor 3840x2160.
-izquierda = 0
-arriba = 1600
-ancho = 3840
-alto = 520
+izquierda = 976
+arriba = 1739
+ancho = 1863
+alto = 420
 
 [preprocesado]
 # Pasos aplicados antes del OCR, en este orden. Para probar combinaciones sin
@@ -71,18 +71,21 @@ hilos = 0
 
 [ollama]
 url = "http://127.0.0.1:11434"
-# Modelo descargado con: ollama pull <modelo>
-# gemma2:9b usa ~6.3 GB de VRAM; si el juego necesita más memoria de video,
-# cambia a "argos" en [traduccion].motor.
-modelo = "gemma2:9b"
+# "hy-mt2:1.8b": liviano (~2.3 GB de VRAM), para juegos pesados. Se instala con:
+#   python scripts\instalar_hy_mt2.py
+# "gemma2:9b": traduce algo mejor pero usa ~6.8 GB de VRAM. Se instala con:
+#   ollama pull gemma2:9b
+# Se puede cambiar en vivo desde el menú (pestaña Traducción). Si el juego
+# necesita aún más memoria de video, cambia a "argos" en [traduccion].motor.
+modelo = "hy-mt2:1.8b"
 # Variante del español que se pide al modelo.
 variante = "español latinoamericano neutro"
 # Diálogos anteriores (original y traducción) enviados como contexto (0 a 30).
-contexto = 6
+contexto = 3
 # Si Ollama tarda más que esto, esa línea se traduce con Argos.
-tiempo_espera_s = 20
+tiempo_espera_s = 10.0
 # Tras un fallo, segundos que se usa solo Argos antes de volver a probar Ollama.
-reintento_s = 30
+reintento_s = 15.0
 # 0 = traducciones más fieles y estables; valores altos = más variadas.
 temperatura = 0
 
@@ -106,7 +109,7 @@ activo = true
 # "encima_de_region" / "debajo_de_region": al lado, sin taparlo.
 # "personalizada": donde indiquen izquierda, arriba, ancho y alto (se
 # fija sola al arrastrar el overlay en "Acomodar en pantalla").
-posicion = "sobre_region"
+posicion = "encima_de_region"
 # Alto en píxeles, para encima_de_region, debajo_de_region y personalizada.
 alto = 260
 # Solo para "personalizada": píxeles físicos, relativos al monitor de [captura].
@@ -115,7 +118,7 @@ arriba = 0
 ancho = 1200
 # Tamaño de la traducción, como el de cualquier texto de Windows (respeta el
 # escalado de pantalla). Se reduce solo si no entra.
-tamano_letra = 28
+tamano_letra = 20
 # 0 = sin fondo, 1 = fondo opaco.
 opacidad_fondo = 0.8
 mostrar_original = false

@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (
 
 from traductor.configuracion import LIMITES_OLLAMA, Configuracion, ConfigOllama, Valor
 from traductor.traduccion import ErrorTraduccion, Traductor, crear_traductor, crear_traductor_ollama
-from traductor.traduccion.ollama import TraductorOllama
+from traductor.traduccion.ollama import TraductorOllama, comando_para_instalar
 from traductor.ui.menu.controles import (
     DesplazableVertical,
     cambiar_tono,
@@ -64,7 +64,7 @@ def consultar_ollama(traductor: TraductorOllama) -> EstadoOllama:
     try:
         modelos = tuple(traductor.listar_modelos())
         if not traductor.modelo_instalado(modelos):
-            texto = f"disponible · falta el modelo: ollama pull {traductor.modelo}"
+            texto = f"disponible · falta el modelo: {comando_para_instalar(traductor.modelo)}"
             return EstadoOllama(modelos, texto, "aviso")
         cargado = traductor.modelo_cargado()
     except ErrorTraduccion as error:
