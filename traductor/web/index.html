@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Traductor de diálogos</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 4h12L8 13z' fill='%23f0a43a'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="estilos.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="barra">
+    <div class="marca">
+      <span class="marca-signo" aria-hidden="true">▼</span>
+      <span>Traductor</span>
+      <span class="marca-idiomas">EN → ES</span>
+    </div>
+
+    <div class="estado" id="estado" data-estado="conectando" role="status" aria-live="polite">
+      <span class="estado-luz" aria-hidden="true"></span>
+      <span id="estado-texto">Conectando…</span>
+    </div>
+
+    <div class="controles" role="group" aria-label="Opciones de lectura">
+      <button type="button" id="boton-menos" title="Letra más pequeña (tecla −)" aria-label="Letra más pequeña">A−</button>
+      <button type="button" id="boton-mas" title="Letra más grande (tecla +)" aria-label="Letra más grande">A+</button>
+      <button type="button" id="boton-original" title="Mostrar u ocultar el texto en inglés (tecla O)" aria-pressed="true">Original</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="escenario" aria-label="Diálogo actual">
+      <article class="caja" id="actual" data-vacio>
+        <p class="caja-hora" id="actual-hora"></p>
+        <p class="traduccion" id="actual-traduccion" aria-live="polite">Esperando el primer diálogo…</p>
+        <p class="original" id="actual-original" lang="en"></p>
+        <span class="siguiente" aria-hidden="true">▼</span>
+      </article>
+    </section>
+
+    <section class="historial" aria-labelledby="titulo-historial">
+      <h2 id="titulo-historial">Anteriores <span class="contador" id="contador"></span></h2>
+      <ol class="lista" id="lista"></ol>
+      <p class="historial-vacio" id="historial-vacio">Aquí aparecerán los diálogos anteriores.</p>
+    </section>
+  </main>
+
+  <noscript><p class="sin-js">Esta página necesita JavaScript para recibir los diálogos.</p></noscript>
+</body>
+</html>

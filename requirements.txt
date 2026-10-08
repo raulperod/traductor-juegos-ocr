@@ -14,3 +14,8 @@ winrt-Windows.Storage.Streams>=3.2
 # Traducción con modelos de Argos Translate
 ctranslate2>=4.0,<5
 sentencepiece>=0.2,<0.3
+
+# Servidor web local
+fastapi>=0.115
+uvicorn>=0.30
+websockets>=13

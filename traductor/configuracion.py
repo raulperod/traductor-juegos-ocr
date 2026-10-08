@@ -78,6 +78,15 @@ class ConfigArgos:
 
 
 @dataclass(frozen=True)
+class ConfigServidor:
+    host: str
+    puerto: int
+    historial: int
+    """Cantidad de diálogos que guarda el servidor y muestra la página."""
+    abrir_navegador: bool
+
+
+@dataclass(frozen=True)
 class Configuracion:
     captura: ConfigCaptura
     preprocesado: ConfigPreprocesado
@@ -85,6 +94,7 @@ class Configuracion:
     bucle: ConfigBucle
     traduccion: ConfigTraduccion
     argos: ConfigArgos
+    servidor: ConfigServidor
 
 
 def cargar_configuracion(ruta: Path | str = RUTA_PREDETERMINADA) -> Configuracion:
@@ -105,6 +115,7 @@ def cargar_configuracion(ruta: Path | str = RUTA_PREDETERMINADA) -> Configuracio
         bucle=_leer_bucle(_obtener_seccion(datos, "bucle")),
         traduccion=_leer_traduccion(_obtener_seccion(datos, "traduccion"), ruta.parent),
         argos=_leer_argos(_obtener_seccion(datos, "argos"), ruta.parent),
+        servidor=_leer_servidor(_obtener_seccion(datos, "servidor")),
     )
 
 
@@ -166,6 +177,16 @@ def _leer_argos(valores: dict[str, Any], carpeta_base: Path) -> ConfigArgos:
     return ConfigArgos(
         ruta_modelo=seccion.ruta("ruta_modelo", carpeta_base),
         hilos=seccion.entero("hilos", minimo=0, maximo=64),
+    )
+
+
+def _leer_servidor(valores: dict[str, Any]) -> ConfigServidor:
+    seccion = _LectorSeccion("servidor", valores)
+    return ConfigServidor(
+        host=seccion.texto("host"),
+        puerto=seccion.entero("puerto", minimo=1024, maximo=65535),
+        historial=seccion.entero("historial", minimo=1, maximo=1000),
+        abrir_navegador=seccion.booleano("abrir_navegador"),
     )
 
 

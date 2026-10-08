@@ -1,5 +1,4 @@
 # Configuración del traductor de diálogos.
-# La sección del servidor se agregará en su fase.
 # Las rutas relativas se toman desde la carpeta de este archivo.
 
 [captura]
@@ -65,3 +64,13 @@ ruta_cache = "cache/traducciones.sqlite"
 ruta_modelo = "modelos/argos-en_es"
 # Hilos de CPU para traducir; 0 = automático.
 hilos = 0
+
+[servidor]
+# Página local: python scripts\iniciar_servidor.py
+# "127.0.0.1" = solo esta PC. Con otra dirección (p. ej. "0.0.0.0") otros
+# equipos de la red podrán ver los diálogos.
+host = "127.0.0.1"
+puerto = 8765
+# Diálogos que guarda el servidor y muestra la página.
+historial = 50
+abrir_navegador = true

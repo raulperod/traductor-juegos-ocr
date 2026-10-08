@@ -1,0 +1,113 @@
+"""Canal de diálogos: historial, traducciones y difusión a los clientes conectados.
+
+No sabe nada de red: el servidor solo traslada a cada WebSocket los mensajes
+que el canal deja en la cola de ese cliente. Mensajes (diccionarios JSON):
+
+    {"tipo": "historial", "entradas": [...], "limite": N}    al suscribirse
+    {"tipo": "estado", "capturando": bool, "motor": str|None, "error": str|None}
+    {"tipo": "dialogo", "id", "original", "traduccion", "error", "hora", "reemplaza": id|None}
+    {"tipo": "traduccion", "id", "traduccion", "error"}
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections import deque
+from collections.abc import Callable
+from dataclasses import asdict, dataclass
+from datetime import datetime
+from typing import Any
+
+Mensaje = dict[str, Any]
+
+
+def hora_actual() -> str:
+    return datetime.now().strftime("%H:%M:%S")
+
+
+@dataclass
+class Entrada:
+    id: int
+    original: str
+    hora: str
+    traduccion: str | None = None
+    error: str | None = None
+    """Motivo por el que no se pudo traducir, si falló."""
+
+
+class CanalDialogos:
+    def __init__(self, limite: int, obtener_hora: Callable[[], str] = hora_actual) -> None:
+        self.limite = limite
+        self._obtener_hora = obtener_hora
+        self._entradas: deque[Entrada] = deque(maxlen=limite)
+        self._siguiente_id = 1
+        self._clientes: set[asyncio.Queue[Mensaje]] = set()
+        self._estado: Mensaje = {"tipo": "estado", "capturando": False, "motor": None, "error": None}
+
+    @property
+    def entradas(self) -> list[Entrada]:
+        return list(self._entradas)
+
+    @property
+    def cantidad_clientes(self) -> int:
+        return len(self._clientes)
+
+    def suscribir(self) -> asyncio.Queue[Mensaje]:
+        """Registra un cliente; su cola empieza con el estado y el historial actuales."""
+        cola: asyncio.Queue[Mensaje] = asyncio.Queue()
+        cola.put_nowait(dict(self._estado))
+        cola.put_nowait(
+            {
+                "tipo": "historial",
+                "entradas": [asdict(entrada) for entrada in self._entradas],
+                "limite": self.limite,
+            }
+        )
+        self._clientes.add(cola)
+        return cola
+
+    def desuscribir(self, cola: asyncio.Queue[Mensaje]) -> None:
+        self._clientes.discard(cola)
+
+    def publicar_dialogo(self, original: str, amplia_anterior: bool = False) -> Entrada:
+        """Agrega un diálogo sin traducir. Si amplía al anterior, lo reemplaza."""
+        reemplaza = None
+        if amplia_anterior and self._entradas:
+            reemplaza = self._entradas.pop().id
+        entrada = Entrada(id=self._siguiente_id, original=original, hora=self._obtener_hora())
+        self._siguiente_id += 1
+        self._entradas.append(entrada)
+        self._difundir({"tipo": "dialogo", **asdict(entrada), "reemplaza": reemplaza})
+        return entrada
+
+    def pendiente(self, id_entrada: int) -> str | None:
+        """Texto original a traducir, o None si la entrada ya no está o ya se tradujo."""
+        entrada = self._buscar(id_entrada)
+        if entrada is None or entrada.traduccion is not None or entrada.error is not None:
+            return None
+        return entrada.original
+
+    def publicar_traduccion(
+        self, id_entrada: int, traduccion: str | None, error: str | None = None
+    ) -> None:
+        """Completa una entrada; se ignora si mientras tanto fue reemplazada o descartada."""
+        entrada = self._buscar(id_entrada)
+        if entrada is None:
+            return
+        entrada.traduccion = traduccion
+        entrada.error = error
+        self._difundir(
+            {"tipo": "traduccion", "id": id_entrada, "traduccion": traduccion, "error": error}
+        )
+
+    def actualizar_estado(self, **cambios: Any) -> None:
+        """Cambia capturando, motor o error y avisa a los clientes."""
+        self._estado.update(cambios)
+        self._difundir(dict(self._estado))
+
+    def _buscar(self, id_entrada: int) -> Entrada | None:
+        return next((entrada for entrada in self._entradas if entrada.id == id_entrada), None)
+
+    def _difundir(self, mensaje: Mensaje) -> None:
+        for cola in self._clientes:
+            cola.put_nowait(mensaje)

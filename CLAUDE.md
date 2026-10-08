@@ -28,6 +28,8 @@ py -3.12 -m venv .venv
 pip install -r requirements-dev.txt
 python scripts\instalar_modelo_argos.py      # modelo en→es (87.5 MB) en modelos/
 
+python scripts\iniciar_servidor.py           # todo junto: abre http://127.0.0.1:8765/
+
 python scripts\probar_captura.py --listar-monitores
 python scripts\probar_captura.py --retraso 5
 python scripts\diagnosticar_ocr.py --retraso 5
@@ -57,6 +59,9 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
 | `traductor/traduccion/argos.py` | `TraductorArgos`: modelo de Argos con CTranslate2 + SentencePiece (sin el paquete `argostranslate`, que arrastra torch). Divide en oraciones y traduce en lote. Instalación y verificación del modelo. |
 | `traductor/traduccion/cache.py` | `TraductorConCache`: envuelve cualquier `Traductor`; caché SQLite con clave (motor, texto). |
 | `traductor/traduccion/__init__.py` | `crear_traductor(config)`: motor de `[traduccion]` + caché si está activada. |
+| `traductor/canal.py` | `CanalDialogos` (lógica pura): historial con ids, ampliaciones, traducciones pendientes y una cola de mensajes por cliente. Documenta el protocolo JSON. |
+| `traductor/servidor.py` | `crear_app()`: FastAPI con `/` (página) y `/ws`; al arrancar lanza la tarea de captura y la de traducción (en orden, de a una). `fuente_de_captura()` conecta el bucle real. |
+| `traductor/web/` | Página sin frameworks: `index.html`, `estilos.css`, `app.js` (WebSocket con reconexión). |
 | `scripts/` | Scripts de prueba y diagnóstico, ejecutables directamente. |
 | `tests/` | Pruebas con pytest. |
 | `capturas/`, `modelos/`, `cache/` | Salida de scripts, modelos descargados y caché de traducciones (ignorados por git). |
@@ -82,6 +87,17 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
 - **Traducción asíncrona**: `Traductor.traducir()` es `async`; el trabajo de CPU
   va en `asyncio.to_thread` para no bloquear el bucle ni el servidor. La caché
   SQLite se usa desde el hilo del bucle de eventos.
+- **Servidor**: la captura y la traducción son tareas separadas unidas por una
+  cola de ids; la captura nunca espera a la traducción. Un fallo en cualquiera
+  de las dos se informa en el canal (estado o entrada con `error`) y el
+  servidor sigue en pie. Los registros de uvicorn se silencian (`warning`); los
+  scripts muestran sus propios mensajes en español.
+- **Seguridad del WebSocket**: `origen_valido()` exige Origin == `http://{Host}`
+  y, si se escucha solo en 127.0.0.1, que Host sea un nombre local (evita que
+  otros sitios o un DNS rebinding lean los diálogos).
+- **Página**: todo texto se inserta con `textContent` (el OCR puede leer `<`);
+  solo fuentes incluidas en Windows (Sitka, Bahnschrift, Cascadia), sin
+  peticiones externas; preferencias en `localStorage` con try/catch.
 - **Runtime de C++ (msvcp140.dll)**: `traductor/__init__.py` precarga la DLL del
   sistema antes de que se importe winrt, que trae una copia vieja (14.29) que
   hace caer a sentencepiece con un access violation. No importar winrt fuera
@@ -104,8 +120,8 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
 - **Pruebas**: cubren la lógica pura (configuración, preprocesado, cálculos,
   estabilización). El OCR se prueba con texto sintético y el OCR real de Windows
   (se omite si falta el idioma); la traducción, con el modelo real (se omite si
-  no está instalado). La captura de pantalla real se verifica con los scripts
-  de diagnóstico.
+  no está instalado); el servidor, con `TestClient` y fuente/traductor falsos.
+  La captura de pantalla real se verifica con los scripts de diagnóstico.
 
 ## Notas
 
@@ -124,6 +140,6 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
 3. ✅ Bucle de captura con detección de cambio y de texto estabilizado (el diálogo
    aparece letra por letra); no reprocesar líneas repetidas.
 4. ✅ Interfaz `Traductor`, motor Argos Translate en→es y caché de traducciones.
-5. FastAPI + WebSocket + página HTML/JS con original, traducción e historial.
+5. ✅ FastAPI + WebSocket + página HTML/JS con original, traducción e historial.
 6. Motor Ollama con contexto de líneas previas y respaldo automático a Argos.
 7. (Opcional) Selector visual de región y overlay transparente con PySide6.

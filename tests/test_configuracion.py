@@ -8,8 +8,9 @@ from traductor.configuracion import (
     ConfigBucle,
     ConfigCaptura,
     ConfigOCR,
-    ConfigTraduccion,
     ConfigPreprocesado,
+    ConfigServidor,
+    ConfigTraduccion,
     ErrorConfiguracion,
     cargar_configuracion,
     reemplazar_preprocesado,
@@ -49,6 +50,12 @@ ruta_cache = "cache/traducciones.sqlite"
 [argos]
 ruta_modelo = "modelos/argos-en_es"
 hilos = 0
+
+[servidor]
+host = "127.0.0.1"
+puerto = 8765
+historial = 50
+abrir_navegador = true
 """
 
 
@@ -87,6 +94,9 @@ def test_carga_todas_las_secciones(tmp_path):
     )
     assert config.argos == ConfigArgos(
         ruta_modelo=(tmp_path / "modelos/argos-en_es").resolve(), hilos=0
+    )
+    assert config.servidor == ConfigServidor(
+        host="127.0.0.1", puerto=8765, historial=50, abrir_navegador=True
     )
 
 
@@ -137,7 +147,7 @@ def test_sintaxis_invalida(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "seccion", ["captura", "preprocesado", "ocr", "bucle", "traduccion", "argos"]
+    "seccion", ["captura", "preprocesado", "ocr", "bucle", "traduccion", "argos", "servidor"]
 )
 def test_falta_seccion(tmp_path, seccion):
     with pytest.raises(ErrorConfiguracion, match=rf"Falta la sección \[{seccion}\]"):
@@ -171,6 +181,8 @@ def test_rechaza_valores_no_enteros(tmp_path, valor):
         ("tiempo_estable_ms = 500", "tiempo_estable_ms = -1"),
         ("min_caracteres = 3", "min_caracteres = 0"),
         ("similitud_repetida = 0.9", "similitud_repetida = 0.3"),
+        ("puerto = 8765", "puerto = 80"),
+        ("historial = 50", "historial = 0"),
     ],
 )
 def test_rechaza_valores_bajo_el_minimo(tmp_path, original, invalido):
