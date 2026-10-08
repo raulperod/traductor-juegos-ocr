@@ -7,7 +7,9 @@ ErrorConfiguracion y un mensaje en español que indica qué corregir.
 
 from __future__ import annotations
 
+import hashlib
 import re
+import time
 import tomllib
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -19,9 +21,17 @@ BINARIZACIONES = ("ninguna", "otsu", "umbral")
 MOTORES_TRADUCCION = ("argos", "ollama")
 POSICIONES_OVERLAY = ("sobre_region", "encima_de_region", "debajo_de_region")
 
-# Para guardar_region: líneas de config.toml que se reconocen al editarlo.
-_CABECERA_CAPTURA = re.compile(r"^\s*\[captura\]\s*(#.*)?$")
+Valor = int | float | bool | str
+BOM = "﻿"
+REINTENTOS_ESCRITURA = 5
+ESPERA_REINTENTO_S = 0.05
+
+# Para guardar_valores: líneas de config.toml que se reconocen al editarlo.
 _CABECERA_SECCION = re.compile(r"^\s*\[")
+# Escapes de las cadenas básicas de TOML; el resto de los caracteres de control como \uXXXX.
+_ESCAPES_TOML = {"\\": "\\\\", '"': '\\"', "\b": "\\b", "\t": "\\t", "\n": "\\n", "\f": "\\f", "\r": "\\r"}
+_ESCAPES_TOML |= {chr(c): f"\\u{c:04x}" for c in range(0x20) if chr(c) not in _ESCAPES_TOML}
+_ESCAPES_TOML[chr(0x7F)] = "\\u007f"
 # "clave = valor  # comentario": se conserva todo menos el valor.
 _CLAVE_VALOR = re.compile(
     r"^(?P<antes>\s*(?P<clave>\w+)\s*=\s*)(?P<valor>[^#\r\n]*?)"
@@ -148,61 +158,65 @@ def cargar_configuracion(ruta: Path | str = RUTA_PREDETERMINADA) -> Configuracio
     ruta = Path(ruta)
     try:
         # utf-8-sig acepta archivos guardados con BOM (PowerShell 5.1, algunos editores).
-        datos = tomllib.loads(ruta.read_text(encoding="utf-8-sig"))
+        texto = ruta.read_text(encoding="utf-8-sig")
     except FileNotFoundError:
         raise ErrorConfiguracion(f"No se encontró el archivo de configuración: {ruta}") from None
+    return cargar_configuracion_desde_texto(texto, ruta.parent, origen=str(ruta))
+
+
+def cargar_configuracion_desde_texto(
+    texto: str, carpeta_base: Path, origen: str = "config.toml"
+) -> Configuracion:
+    """Valida el contenido de un config.toml; las rutas relativas se toman desde carpeta_base."""
+    try:
+        datos = tomllib.loads(texto.removeprefix(BOM))
     except tomllib.TOMLDecodeError as error:
-        raise ErrorConfiguracion(f"Error de sintaxis en {ruta}: {error}") from None
+        raise ErrorConfiguracion(f"Error de sintaxis en {origen}: {error}") from None
 
     return Configuracion(
         captura=_leer_captura(_obtener_seccion(datos, "captura")),
         preprocesado=_leer_preprocesado(_obtener_seccion(datos, "preprocesado")),
         ocr=_leer_ocr(_obtener_seccion(datos, "ocr")),
         bucle=_leer_bucle(_obtener_seccion(datos, "bucle")),
-        traduccion=_leer_traduccion(_obtener_seccion(datos, "traduccion"), ruta.parent),
-        argos=_leer_argos(_obtener_seccion(datos, "argos"), ruta.parent),
+        traduccion=_leer_traduccion(_obtener_seccion(datos, "traduccion"), carpeta_base),
+        argos=_leer_argos(_obtener_seccion(datos, "argos"), carpeta_base),
         ollama=_leer_ollama(_obtener_seccion(datos, "ollama")),
         servidor=_leer_servidor(_obtener_seccion(datos, "servidor")),
         overlay=_leer_overlay(_obtener_seccion(datos, "overlay")),
     )
 
 
-def guardar_region(ruta: Path | str, region: ConfigCaptura) -> None:
-    """Escribe la región en [captura] conservando el resto del archivo, comentarios incluidos.
+def hash_configuracion(datos: bytes) -> str:
+    """Identifica una versión del archivo entre procesos: 12 hexadecimales del SHA-1."""
+    return hashlib.sha1(datos).hexdigest()[:12]
 
-    Solo reemplaza el valor de cada clave dentro de [captura]; si alguna falta,
-    no escribe nada.
+
+def guardar_valores(ruta: Path | str, cambios: dict[str, dict[str, Valor]]) -> str:
+    """Escribe valores en config.toml conservando el resto del archivo, comentarios incluidos.
+
+    cambios es {seccion: {clave: valor}}. Solo se reemplaza el valor de cada
+    clave dentro de su sección; una clave que no está se agrega al final de su
+    sección. Si el resultado no es una configuración válida, no escribe nada.
+    Devuelve el hash del contenido escrito.
     """
     ruta = Path(ruta)
     # Se decodifican los bytes (y no read_text) para conservar los finales de línea \r\n.
-    lineas = ruta.read_bytes().decode("utf-8-sig").splitlines(keepends=True)
-    inicio = next(
-        (i for i, linea in enumerate(lineas) if _CABECERA_CAPTURA.match(linea)), None
-    )
-    if inicio is None:
-        raise ErrorConfiguracion(f"Falta la sección [captura] en {ruta}")
-    fin = next(
-        (i for i in range(inicio + 1, len(lineas)) if _CABECERA_SECCION.match(lineas[i])),
-        len(lineas),
-    )
+    original = ruta.read_bytes().decode("utf-8")
+    fin_de_linea = "\r\n" if "\r\n" in original else "\n"
+    lineas = original.removeprefix(BOM).splitlines(keepends=True)
+    for seccion, valores in cambios.items():
+        _escribir_en_seccion(lineas, seccion, valores, fin_de_linea, ruta)
 
-    valores = asdict(region)
-    pendientes = set(valores)
-    for indice in range(inicio + 1, fin):
-        coincidencia = _CLAVE_VALOR.match(lineas[indice])
-        if coincidencia and coincidencia["clave"] in valores:
-            clave = coincidencia["clave"]
-            lineas[indice] = (
-                f"{coincidencia['antes']}{valores[clave]}{coincidencia['despues']}"
-            )
-            pendientes.discard(clave)
-    if pendientes:
-        faltan = ", ".join(sorted(pendientes))
-        raise ErrorConfiguracion(f"Falta {faltan} en la sección [captura] de {ruta}")
+    nuevo = "".join(lineas)
+    cargar_configuracion_desde_texto(nuevo, ruta.parent, origen=str(ruta))
+    datos = ((BOM if original.startswith(BOM) else "") + nuevo).encode("utf-8")
+    _escribir_atomico(ruta, datos)
+    return hash_configuracion(datos)
 
-    temporal = ruta.with_name(ruta.name + ".tmp")
-    temporal.write_text("".join(lineas), encoding="utf-8", newline="")
-    temporal.replace(ruta)
+
+def guardar_region(ruta: Path | str, region: ConfigCaptura) -> str:
+    """Escribe la región en [captura] (ver guardar_valores) y devuelve el hash escrito."""
+    return guardar_valores(ruta, {"captura": asdict(region)})
 
 
 def reemplazar_preprocesado(base: ConfigPreprocesado, **cambios: Any) -> ConfigPreprocesado:
@@ -298,6 +312,65 @@ def _leer_servidor(valores: dict[str, Any]) -> ConfigServidor:
         historial=seccion.entero("historial", minimo=1, maximo=1000),
         abrir_navegador=seccion.booleano("abrir_navegador"),
     )
+
+
+def _escribir_en_seccion(
+    lineas: list[str], seccion: str, valores: dict[str, Valor], fin_de_linea: str, ruta: Path
+) -> None:
+    cabecera = re.compile(rf"^\s*\[{re.escape(seccion)}\]\s*(#.*)?$")
+    inicio = next((i for i, linea in enumerate(lineas) if cabecera.match(linea)), None)
+    if inicio is None:
+        raise ErrorConfiguracion(f"Falta la sección [{seccion}] en {ruta}")
+    fin = next(
+        (i for i in range(inicio + 1, len(lineas)) if _CABECERA_SECCION.match(lineas[i])),
+        len(lineas),
+    )
+
+    pendientes = dict(valores)
+    for indice in range(inicio + 1, fin):
+        coincidencia = _CLAVE_VALOR.match(lineas[indice])
+        if coincidencia and coincidencia["clave"] in pendientes:
+            valor = _formatear_valor(pendientes.pop(coincidencia["clave"]))
+            lineas[indice] = f"{coincidencia['antes']}{valor}{coincidencia['despues']}"
+    if not pendientes:
+        return
+
+    # Las claves que faltan van tras la última línea con contenido de la sección.
+    ultima = fin
+    while ultima > inicio + 1 and not lineas[ultima - 1].strip():
+        ultima -= 1
+    if not lineas[ultima - 1].endswith(("\n", "\r")):
+        lineas[ultima - 1] += fin_de_linea
+    lineas[ultima:ultima] = [
+        f"{clave} = {_formatear_valor(valor)}{fin_de_linea}" for clave, valor in pendientes.items()
+    ]
+
+
+def _formatear_valor(valor: Valor) -> str:
+    if isinstance(valor, bool):
+        return "true" if valor else "false"
+    if isinstance(valor, (int, float)):
+        return repr(valor)
+    if isinstance(valor, str):
+        return '"' + "".join(_ESCAPES_TOML.get(c, c) for c in valor) + '"'
+    raise TypeError(f"Tipo de valor no soportado en config.toml: {type(valor).__name__}")
+
+
+def _escribir_atomico(ruta: Path, datos: bytes) -> None:
+    temporal = ruta.with_name(ruta.name + ".tmp")
+    temporal.write_bytes(datos)
+    for intento in range(1, REINTENTOS_ESCRITURA + 1):
+        try:
+            temporal.replace(ruta)
+            return
+        except PermissionError:
+            # Otro proceso (servidor o panel) puede estar leyendo el archivo justo ahora.
+            if intento == REINTENTOS_ESCRITURA:
+                temporal.unlink(missing_ok=True)
+                raise ErrorConfiguracion(
+                    f"No se pudo escribir {ruta}: el archivo está en uso por otro programa"
+                ) from None
+            time.sleep(ESPERA_REINTENTO_S)
 
 
 def _obtener_seccion(datos: dict[str, Any], nombre: str) -> dict[str, Any]:

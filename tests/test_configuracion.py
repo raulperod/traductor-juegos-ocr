@@ -1,3 +1,4 @@
+import hashlib
 from pathlib import Path
 
 import pytest
@@ -15,7 +16,10 @@ from traductor.configuracion import (
     ConfigTraduccion,
     ErrorConfiguracion,
     cargar_configuracion,
+    cargar_configuracion_desde_texto,
     guardar_region,
+    guardar_valores,
+    hash_configuracion,
     reemplazar_preprocesado,
 )
 
@@ -169,8 +173,9 @@ def test_guardar_region_reemplaza_solo_los_valores(tmp_path):
         "[captura]\n# comentario de la sección\nmonitor = 1   # el principal",
     )
     ruta = escribir_config(tmp_path, contenido)
-    guardar_region(ruta, REGION_NUEVA)
+    hash_escrito = guardar_region(ruta, REGION_NUEVA)
 
+    assert hash_escrito == hash_configuracion(ruta.read_bytes())
     nuevo = ruta.read_text(encoding="utf-8")
     assert "# comentario de la sección\nmonitor = 2   # el principal\n" in nuevo
     assert cargar_configuracion(ruta).captura == REGION_NUEVA
@@ -196,12 +201,144 @@ def test_guardar_region_conserva_finales_de_linea_crlf(tmp_path):
     assert datos.count(b"\r\n") == CONFIG_VALIDA.count("\n")
 
 
-def test_guardar_region_con_clave_faltante_no_escribe(tmp_path):
+def test_guardar_region_con_clave_faltante_la_agrega(tmp_path):
     ruta = escribir_config(tmp_path, CONFIG_VALIDA.replace("alto = 400\n", ""))
-    antes = ruta.read_text(encoding="utf-8")
-    with pytest.raises(ErrorConfiguracion, match="Falta alto en la sección"):
-        guardar_region(ruta, REGION_NUEVA)
-    assert ruta.read_text(encoding="utf-8") == antes
+    guardar_region(ruta, REGION_NUEVA)
+    assert cargar_configuracion(ruta).captura == REGION_NUEVA
+
+
+# --- guardar_valores y hash ---
+
+
+def test_guardar_valores_reemplaza_conservando_comentarios(tmp_path):
+    contenido = CONFIG_VALIDA.replace("[overlay]\n", "[overlay]\n# letra del overlay\n")
+    ruta = escribir_config(tmp_path, contenido)
+    guardar_valores(ruta, {"overlay": {"tamano_letra": 40}, "bucle": {"umbral_cambio": 9.5}})
+    esperado = contenido.replace("tamano_letra = 34", "tamano_letra = 40").replace(
+        "umbral_cambio = 2.5", "umbral_cambio = 9.5"
+    )
+    assert ruta.read_text(encoding="utf-8") == esperado
+
+
+def test_guardar_valores_formatea_cada_tipo(tmp_path):
+    ruta = escribir_config(tmp_path, CONFIG_VALIDA)
+    variante = 'español "neutro" \\ x'
+    guardar_valores(
+        ruta,
+        {
+            "overlay": {"mostrar_original": True, "opacidad_fondo": 0.8},
+            "ollama": {"variante": variante},
+        },
+    )
+    texto = ruta.read_text(encoding="utf-8")
+    assert "mostrar_original = true\n" in texto
+    assert "opacidad_fondo = 0.8\n" in texto
+    assert 'variante = "español \\"neutro\\" \\\\ x"\n' in texto
+    assert cargar_configuracion(ruta).ollama.variante == variante
+
+
+@pytest.mark.parametrize(
+    "quitar, cambios, fragmento",
+    [
+        # Sección intermedia: va tras la última línea con contenido, antes de la siguiente.
+        (
+            "temperatura = 0.2\n",
+            {"ollama": {"temperatura": 0.5}},
+            "reintento_s = 30\ntemperatura = 0.5\n\n[servidor]",
+        ),
+        # Última sección del archivo.
+        (
+            "mostrar_original = false\n",
+            {"overlay": {"mostrar_original": True}},
+            "opacidad_fondo = 0.8\nmostrar_original = true\n",
+        ),
+    ],
+)
+def test_guardar_valores_agrega_clave_faltante_al_final_de_su_seccion(
+    tmp_path, quitar, cambios, fragmento
+):
+    ruta = escribir_config(tmp_path, CONFIG_VALIDA.replace(quitar, ""))
+    guardar_valores(ruta, cambios)
+    assert fragmento in ruta.read_text(encoding="utf-8")
+    cargar_configuracion(ruta)
+
+
+def test_guardar_valores_ultima_linea_sin_salto_final(tmp_path):
+    contenido = CONFIG_VALIDA.replace("mostrar_original = false\n", "").rstrip("\n")
+    ruta = escribir_config(tmp_path, contenido)
+    guardar_valores(ruta, {"overlay": {"mostrar_original": True}})
+    assert ruta.read_text(encoding="utf-8").endswith("opacidad_fondo = 0.8\nmostrar_original = true\n")
+
+
+def test_guardar_valores_seccion_inexistente_es_error(tmp_path):
+    ruta = escribir_config(tmp_path, CONFIG_VALIDA)
+    with pytest.raises(ErrorConfiguracion, match=r"\[nada\]"):
+        guardar_valores(ruta, {"nada": {"x": 1}})
+    assert ruta.read_text(encoding="utf-8") == CONFIG_VALIDA
+
+
+def test_guardar_valores_invalido_no_escribe(tmp_path):
+    ruta = escribir_config(tmp_path, CONFIG_VALIDA)
+    with pytest.raises(ErrorConfiguracion, match="intervalo_ms"):
+        guardar_valores(ruta, {"bucle": {"intervalo_ms": 10}})
+    assert ruta.read_text(encoding="utf-8") == CONFIG_VALIDA
+
+
+def test_guardar_valores_devuelve_el_hash_del_archivo(tmp_path):
+    ruta = escribir_config(tmp_path, CONFIG_VALIDA)
+    hash_escrito = guardar_valores(ruta, {"overlay": {"tamano_letra": 40}})
+    assert hash_escrito == hash_configuracion(ruta.read_bytes())
+    assert len(hash_escrito) == 12
+
+
+def test_hash_configuracion_son_12_hexadecimales_del_sha1():
+    assert hash_configuracion(b"abc") == hashlib.sha1(b"abc").hexdigest()[:12]
+
+
+def test_guardar_valores_archivo_con_bom(tmp_path):
+    bom = b"\xef\xbb\xbf"
+    ruta = tmp_path / "config.toml"
+    ruta.write_bytes(bom + CONFIG_VALIDA.encode("utf-8"))
+    guardar_valores(ruta, {"overlay": {"tamano_letra": 40}})
+    datos = ruta.read_bytes()
+    assert datos.startswith(bom)
+    assert not datos.startswith(bom + bom)
+    assert cargar_configuracion(ruta).overlay.tamano_letra == 40
+
+
+def test_guardar_valores_reintenta_si_el_archivo_esta_bloqueado(tmp_path, monkeypatch):
+    ruta = escribir_config(tmp_path, CONFIG_VALIDA)
+    reemplazar_original = Path.replace
+    intentos = []
+
+    def reemplazar_con_fallos(self, destino):
+        intentos.append(destino)
+        if len(intentos) <= 2:
+            raise PermissionError("archivo en uso")
+        return reemplazar_original(self, destino)
+
+    monkeypatch.setattr(Path, "replace", reemplazar_con_fallos)
+    guardar_valores(ruta, {"overlay": {"tamano_letra": 40}})
+    assert len(intentos) == 3
+    assert cargar_configuracion(ruta).overlay.tamano_letra == 40
+
+
+def test_guardar_valores_bloqueo_persistente_es_error_y_no_deja_temporales(tmp_path, monkeypatch):
+    ruta = escribir_config(tmp_path, CONFIG_VALIDA)
+
+    def siempre_bloqueado(self, destino):
+        raise PermissionError("archivo en uso")
+
+    monkeypatch.setattr(Path, "replace", siempre_bloqueado)
+    with pytest.raises(ErrorConfiguracion, match="No se pudo escribir"):
+        guardar_valores(ruta, {"overlay": {"tamano_letra": 40}})
+    assert ruta.read_text(encoding="utf-8") == CONFIG_VALIDA
+    assert [archivo.name for archivo in tmp_path.iterdir()] == ["config.toml"]
+
+
+def test_cargar_desde_texto_resuelve_rutas_desde_la_carpeta_base(tmp_path):
+    config = cargar_configuracion_desde_texto(CONFIG_VALIDA, tmp_path)
+    assert config.argos.ruta_modelo == (tmp_path / "modelos/argos-en_es").resolve()
 
 
 def test_acepta_motor_ollama(tmp_path):
