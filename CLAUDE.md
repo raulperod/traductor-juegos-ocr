@@ -251,7 +251,9 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
   `iniciar_panel.py`) informan con `avisar()` y corren con
   `ejecutar_con_avisos()` (`traductor/avisos.py`): el acceso directo usa
   `pythonw.exe`, sin consola (`sys.stderr` es None), y los errores se muestran
-  en una ventana de aviso en lugar de perderse.
+  en una ventana de aviso en lugar de perderse. `preparar_salidas()` también
+  hace que una salida redirigida (Windows usa cp1252, sin "▼" ni "→")
+  escriba "?" en lugar de lanzar `UnicodeEncodeError` (el panel se cerraba).
 - **Pruebas**: cubren la lógica pura (configuración, preprocesado, cálculos,
   estabilización). El OCR se prueba con texto sintético y el OCR real de Windows
   (se omite si falta el idioma); la traducción, con el modelo real (se omite si

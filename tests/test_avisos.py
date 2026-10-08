@@ -1,5 +1,6 @@
 """Pruebas de los avisos al usuario, con y sin consola (pythonw.exe no tiene)."""
 
+import io
 import sys
 
 import pytest
@@ -64,3 +65,28 @@ def test_sin_consola_las_bibliotecas_pueden_escribir_en_la_salida(ventanas, monk
 
     assert avisos.ejecutar_con_avisos(principal) == 0
     assert ventanas == ["Error: algo"]
+
+
+def test_una_salida_redirigida_sin_un_caracter_no_hace_caer_el_programa(ventanas, monkeypatch):
+    # Con la salida redirigida a un archivo, Windows usa cp1252, que no tiene "▼":
+    # print() lanzaba UnicodeEncodeError, el panel se cerraba y con él el traductor.
+    # Python abre así una salida redirigida (stdout con "surrogateescape", que también
+    # falla con "▼"); stderr con errores estrictos cubre cualquier otra salida.
+    salidas = {}
+    for nombre, errores in (("stdout", "surrogateescape"), ("stderr", "strict")):
+        salidas[nombre] = io.BytesIO()
+        texto = io.TextIOWrapper(salidas[nombre], encoding="cp1252", errors=errores, newline="\n")
+        monkeypatch.setattr(sys, nombre, texto)
+
+    def principal():
+        print("Panel activo: ícono ▼ en la bandeja")
+        avisos.avisar("El panel ya está abierto (ícono ▼ en la bandeja).")
+        return 0
+
+    assert avisos.ejecutar_con_avisos(principal) == 0
+    sys.stdout.flush()
+    sys.stderr.flush()
+    assert salidas["stdout"].getvalue().decode("cp1252") == "Panel activo: ícono ? en la bandeja\n"
+    assert salidas["stderr"].getvalue().decode("cp1252") == "El panel ya está abierto (ícono ? en la bandeja).\n"
+    assert ventanas == []
+

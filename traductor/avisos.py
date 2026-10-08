@@ -8,6 +8,7 @@ los avisos se muestran en una ventana de Windows.
 from __future__ import annotations
 
 import ctypes
+import io
 import os
 import sys
 from collections.abc import Callable
@@ -28,19 +29,27 @@ def hay_consola() -> bool:
 
 
 def preparar_salidas() -> None:
-    """Sin consola, reemplaza sys.stdout/sys.stderr (None) por os.devnull.
+    """Deja sys.stdout y sys.stderr listos para escribir cualquier texto.
 
-    Algunas bibliotecas no esperan None: uvicorn consulta sys.stdout.isatty() al
-    configurar sus registros y el traductor no arrancaba. Se recuerda que no hay
-    consola, para que los avisos sigan yendo a una ventana.
+    - Sin consola (None) los reemplaza por os.devnull: algunas bibliotecas no
+      esperan None (uvicorn consulta sys.stdout.isatty() al configurar sus
+      registros y el traductor no arrancaba). Se recuerda que no hay consola,
+      para que los avisos sigan yendo a una ventana.
+    - Con la salida redirigida a un archivo o a otro programa, Windows usa
+      cp1252, que no tiene caracteres como "▼" o "→": se escriben como "?" en
+      lugar de lanzar UnicodeEncodeError (el panel se cerraba al imprimir su
+      mensaje de arranque, y con él el traductor).
     """
     global _sin_consola
-    if sys.stdout is not None and sys.stderr is not None:
-        return
-    _sin_consola = True
-    nulo = open(os.devnull, "w", encoding="utf-8")  # vive lo que el proceso
-    sys.stdout = sys.stdout or nulo
-    sys.stderr = sys.stderr or nulo
+    if sys.stdout is None or sys.stderr is None:
+        _sin_consola = True
+        nulo = open(os.devnull, "w", encoding="utf-8")  # vive lo que el proceso
+        sys.stdout = sys.stdout or nulo
+        sys.stderr = sys.stderr or nulo
+    for salida in (sys.stdout, sys.stderr):
+        # Python abre stdout redirigido con "surrogateescape", que también falla con "▼".
+        if isinstance(salida, io.TextIOWrapper) and salida.errors in ("strict", "surrogateescape"):
+            salida.reconfigure(errors="replace")
 
 
 def avisar(mensaje: str) -> None:
