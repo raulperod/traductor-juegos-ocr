@@ -29,6 +29,15 @@ LIMITES_BUCLE = {
     "min_caracteres": (1, 100),
     "similitud_repetida": (0.5, 1.0),
 }
+LIMITES_OVERLAY = {
+    "alto": (40, 4000),
+    "izquierda": (0, 20_000),
+    "arriba": (0, 20_000),
+    "ancho": (40, 10_000),
+}
+# Claves de [overlay] que llegaron con el menú de control: un config.toml anterior
+# no las tiene y se carga igual con estos valores.
+OVERLAY_POR_DEFECTO = {"activo": True, "izquierda": 0, "arriba": 0, "ancho": 1200}
 LIMITES_OLLAMA = {
     "contexto": (0, 30),
     "tiempo_espera_s": (1.0, 300.0),
@@ -47,9 +56,11 @@ _CABECERA_SECCION = re.compile(r"^\s*\[")
 _ESCAPES_TOML = {"\\": "\\\\", '"': '\\"', "\b": "\\b", "\t": "\\t", "\n": "\\n", "\f": "\\f", "\r": "\\r"}
 _ESCAPES_TOML |= {chr(c): f"\\u{c:04x}" for c in range(0x20) if chr(c) not in _ESCAPES_TOML}
 _ESCAPES_TOML[chr(0x7F)] = "\\u007f"
-# "clave = valor  # comentario": se conserva todo menos el valor.
+# "clave = valor  # comentario": se conserva todo menos el valor. Una cadena
+# ("…" o '…') puede tener "#" adentro sin que sea un comentario.
 _CLAVE_VALOR = re.compile(
-    r"^(?P<antes>\s*(?P<clave>\w+)\s*=\s*)(?P<valor>[^#\r\n]*?)"
+    r"^(?P<antes>\s*(?P<clave>\w+)\s*=\s*)"
+    r'(?P<valor>"(?:[^"\\\r\n]|\\.)*"|' + r"'[^'\r\n]*'|[^#\r\n]*?)"
     r"(?P<despues>\s*(#[^\r\n]*)?\r?\n?)$"
 )
 
@@ -232,9 +243,31 @@ def guardar_valores(ruta: Path | str, cambios: dict[str, dict[str, Valor]]) -> s
 
     nuevo = "".join(lineas)
     cargar_configuracion_desde_texto(nuevo, ruta.parent, origen=str(ruta))
+    _verificar_edicion(original.removeprefix(BOM), nuevo, cambios, ruta)
     datos = ((BOM if original.startswith(BOM) else "") + nuevo).encode("utf-8")
     _escribir_atomico(ruta, datos)
     return hash_configuracion(datos)
+
+
+def _verificar_edicion(
+    original: str, nuevo: str, cambios: dict[str, dict[str, Valor]], ruta: Path
+) -> None:
+    """Comprueba que la edición línea por línea cambió esos valores y nada más.
+
+    Una cadena de varias líneas puede contener algo que parece "clave = valor";
+    editarlo cambiaría el texto de la cadena y no la clave.
+    """
+    try:
+        esperado = tomllib.loads(original)
+    except tomllib.TOMLDecodeError:
+        return  # el original no se podía leer; alcanza con que el nuevo sea válido
+    for seccion, valores in cambios.items():
+        esperado.setdefault(seccion, {}).update(valores)
+    if tomllib.loads(nuevo) != esperado:
+        raise ErrorConfiguracion(
+            f"No se pudo editar {ruta} sin alterar otras partes (¿una cadena de varias "
+            "líneas con algo parecido a una clave?). Edita ese valor a mano."
+        )
 
 
 def _leer_para_editar(ruta: Path) -> str:
@@ -334,13 +367,14 @@ def _leer_ollama(valores: dict[str, Any]) -> ConfigOllama:
 
 def _leer_overlay(valores: dict[str, Any]) -> ConfigOverlay:
     seccion = _LectorSeccion("overlay", valores)
+    defecto = OVERLAY_POR_DEFECTO
     return ConfigOverlay(
-        activo=seccion.booleano("activo"),
+        activo=seccion.booleano("activo", por_defecto=defecto["activo"]),
         posicion=seccion.opcion("posicion", POSICIONES_OVERLAY),
-        alto=seccion.entero("alto", minimo=40, maximo=4000),
-        izquierda=seccion.entero("izquierda", minimo=0, maximo=20_000),
-        arriba=seccion.entero("arriba", minimo=0, maximo=20_000),
-        ancho=seccion.entero("ancho", minimo=40, maximo=10_000),
+        alto=seccion.entero("alto", *LIMITES_OVERLAY["alto"]),
+        izquierda=seccion.entero("izquierda", *LIMITES_OVERLAY["izquierda"], por_defecto=defecto["izquierda"]),
+        arriba=seccion.entero("arriba", *LIMITES_OVERLAY["arriba"], por_defecto=defecto["arriba"]),
+        ancho=seccion.entero("ancho", *LIMITES_OVERLAY["ancho"], por_defecto=defecto["ancho"]),
         tamano_letra=seccion.entero("tamano_letra", minimo=10, maximo=200),
         opacidad_fondo=seccion.decimal("opacidad_fondo", minimo=0.0, maximo=1.0),
         mostrar_original=seccion.booleano("mostrar_original"),
@@ -433,8 +467,10 @@ class _LectorSeccion:
         self._nombre = nombre
         self._valores = valores
 
-    def entero(self, clave: str, minimo: int, maximo: int | None = None) -> int:
-        valor = self._obtener(clave)
+    def entero(
+        self, clave: str, minimo: int, maximo: int | None = None, por_defecto: int | None = None
+    ) -> int:
+        valor = self._obtener(clave, por_defecto)
         # bool es subclase de int en Python; true/false no son números válidos aquí.
         if isinstance(valor, bool) or not isinstance(valor, int):
             raise self._error(clave, "debe ser un número entero", valor)
@@ -448,8 +484,8 @@ class _LectorSeccion:
         self._validar_rango(clave, valor, minimo, maximo)
         return float(valor)
 
-    def booleano(self, clave: str) -> bool:
-        valor = self._obtener(clave)
+    def booleano(self, clave: str, por_defecto: bool | None = None) -> bool:
+        valor = self._obtener(clave, por_defecto)
         if not isinstance(valor, bool):
             raise self._error(clave, "debe ser true o false", valor)
         return valor
@@ -472,8 +508,10 @@ class _LectorSeccion:
         ruta = Path(self.texto(clave))
         return ruta if ruta.is_absolute() else (carpeta_base / ruta).resolve()
 
-    def _obtener(self, clave: str) -> Any:
+    def _obtener(self, clave: str, por_defecto: Any = None) -> Any:
         if clave not in self._valores:
+            if por_defecto is not None:
+                return por_defecto
             raise ErrorConfiguracion(f"Falta el valor '{clave}' en la sección [{self._nombre}]")
         return self._valores[clave]
 

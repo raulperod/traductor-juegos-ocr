@@ -453,3 +453,39 @@ def test_reemplazar_preprocesado_valida_cambios(tmp_path):
     base = cargar_configuracion(escribir_config(tmp_path, CONFIG_VALIDA)).preprocesado
     with pytest.raises(ErrorConfiguracion, match="debe ser uno de"):
         reemplazar_preprocesado(base, binarizacion="adaptativa")
+
+
+def test_guardar_valores_no_edita_dentro_de_una_cadena_de_varias_lineas(tmp_path):
+    # "contexto = 1" está dentro de la cadena: editarlo cambiaría el texto, no la clave.
+    texto = CONFIG_VALIDA.replace(
+        'variante = "español latinoamericano neutro"',
+        'variante = """español\ncontexto = 1\nneutro"""',
+    )
+    ruta = escribir_config(tmp_path, texto)
+    antes = ruta.read_bytes()
+    with pytest.raises(ErrorConfiguracion, match="varias líneas"):
+        guardar_valores(ruta, {"ollama": {"contexto": 12}})
+    assert ruta.read_bytes() == antes
+
+
+def test_guardar_valores_con_numeral_dentro_de_una_cadena(tmp_path):
+    texto = CONFIG_VALIDA.replace(
+        'variante = "español latinoamericano neutro"',
+        'variante = "español # neutro"  # comentario',
+    ).replace('modelo = "qwen2.5:7b"', "modelo = 'qwen # 7b'  # literal")
+    ruta = escribir_config(tmp_path, texto)
+    guardar_valores(ruta, {"ollama": {"variante": "otra", "modelo": "gemma2:9b"}})
+    escrito = ruta.read_text(encoding="utf-8")
+    assert 'variante = "otra"  # comentario\n' in escrito
+    assert 'modelo = "gemma2:9b"  # literal\n' in escrito
+
+
+def test_overlay_sin_las_claves_nuevas_usa_valores_por_defecto(tmp_path):
+    # Un config.toml anterior al menú de control no tiene activo, izquierda, arriba ni ancho.
+    texto = CONFIG_VALIDA
+    for linea in ("activo = true\n", "izquierda = 0\n", "arriba = 0\n", "ancho = 1200\n"):
+        assert texto.count(linea) == 1
+        texto = texto.replace(linea, "")
+    overlay = cargar_configuracion(escribir_config(tmp_path, texto)).overlay
+    assert (overlay.activo, overlay.izquierda, overlay.arriba, overlay.ancho) == (True, 0, 0, 1200)
+
