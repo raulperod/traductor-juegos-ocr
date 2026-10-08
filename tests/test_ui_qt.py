@@ -9,7 +9,10 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="solo en Windows")
+pytestmark = [
+    pytest.mark.skipif(sys.platform != "win32", reason="solo en Windows"),
+    pytest.mark.usefixtures("fondo_distintivo"),
+]
 
 from PySide6.QtCore import QPoint, QRect  # noqa: E402
 from PySide6.QtGui import QColor  # noqa: E402

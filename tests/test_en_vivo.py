@@ -11,7 +11,7 @@ from traductor.captura import ErrorCaptura
 from traductor.configuracion import cargar_configuracion_desde_texto
 from traductor.en_vivo import CapturaEnVivo, lineas_de_contexto, secciones_cambiadas
 from traductor.estabilizador import Dialogo
-from traductor.ocr import ResultadoOCR
+from traductor.ocr import ErrorOCR, ResultadoOCR
 
 
 class CapturadorFalso:
@@ -171,3 +171,21 @@ def test_lineas_de_contexto_solo_con_ollama(config):
     assert lineas_de_contexto(config) == 0  # CONFIG_VALIDA usa argos
     con_ollama = con_cambios(config, traduccion={"motor": "ollama"}, ollama={"contexto": 4})
     assert lineas_de_contexto(con_ollama) == 4
+
+
+def test_aplicar_escala_que_excede_el_ocr_no_cambia_nada(config):
+    # 3840 × 2.75 = 10 560 px: más de lo que acepta el OCR de Windows (10 000 por lado).
+    # Aplicarla detendría la captura en el primer ciclo; se rechaza antes.
+    grande = con_cambios(config, captura={"ancho": 3840, "alto": 520}, preprocesado={"escala": 1.0})
+    capturadores = FabricaCapturadores()
+    captura = CapturaEnVivo(grande, capturadores, FabricaMotores())
+    nueva = con_cambios(grande, preprocesado={"escala": 2.75})
+
+    def aplicar_y_verificar():
+        with pytest.raises(ErrorOCR, match="10560"):
+            captura.aplicar(nueva)
+        assert captura.config == grande
+
+    correr(con_bucle_en_marcha(captura, aplicar_y_verificar))
+    with pytest.raises(ErrorOCR):
+        CapturaEnVivo(grande, capturadores, FabricaMotores()).aplicar(nueva)  # también antes de empezar

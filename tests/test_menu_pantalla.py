@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QAbstractSpinBox  # noqa: E402
 from tests.ayudantes import CONFIG_VALIDA, escribir_config  # noqa: E402
 from tests.conftest import esperar_qt, procesar_eventos  # noqa: E402
 from traductor.captura import Monitor  # noqa: E402
-from traductor.configuracion import cargar_configuracion  # noqa: E402
+from traductor.configuracion import cargar_configuracion, guardar_valores  # noqa: E402
 from traductor.ui.menu.escritor import EscritorConfig  # noqa: E402
 from traductor.ui.menu.pantalla import PestanaPantalla  # noqa: E402
 from traductor.ui.menu.ventana import (  # noqa: E402
@@ -134,6 +134,13 @@ def test_barra_de_estado(menu):
     ventana.mostrar_estado_servidor({"config_aplicada": hash_escrito, "config_error": None, "config_aviso": "Los cambios de [servidor] se aplican al reiniciar"})
     assert "se aplican al reiniciar" in ventana.texto_estado()
 
+    # Aplicado, pero la captura está detenida: no se muestra el "✓".
+    ventana.mostrar_estado_servidor(
+        {"config_aplicada": hash_escrito, "config_error": None, "error": "La captura se detuvo: X"}
+    )
+    assert "La captura se detuvo: X" in ventana.texto_estado()
+    assert TEXTO_APLICADO not in ventana.texto_estado()
+
     ventana.cambiar_conexion(False)
     assert ventana.texto_estado() == TEXTO_SIN_CONEXION
     assert TEXTO_SIN_CONEXION == "Servidor sin conexión: guardado en config.toml"
@@ -172,6 +179,34 @@ def test_restaurar_sin_esperar_a_la_vigilancia(menu, ruta):
     assert pestana.overlay_letra.value() == 34
 
 
+def test_restaurar_conserva_lo_de_al_abrir_tras_minimizar(menu, ruta):
+    # Minimizar y restaurar la ventana (algo común mientras se juega) no es "abrirla".
+    ventana, pestana, escritor, _ = menu
+    ventana.show()
+    pestana.overlay_letra.setValue(60)
+    escritor.escribir_ya()
+    ventana.cambio_externo(cargar_configuracion(ruta), escritor.guardados[-1])
+    ventana.showMinimized()
+    procesar_eventos(200)
+    ventana.showNormal()
+    procesar_eventos(200)
+    ventana.boton_restaurar.click()
+    assert cargar_configuracion(ruta).overlay.tamano_letra == 34
+
+
+def test_volver_a_abrir_toma_los_valores_de_ese_momento(menu, ruta):
+    ventana, pestana, escritor, _ = menu
+    ventana.abrir()
+    pestana.overlay_letra.setValue(60)
+    escritor.escribir_ya()
+    ventana.cambio_externo(cargar_configuracion(ruta), escritor.guardados[-1])
+    ventana.close()
+    ventana.abrir()
+    pestana.overlay_letra.setValue(70)
+    ventana.boton_restaurar.click()
+    assert cargar_configuracion(ruta).overlay.tamano_letra == 60
+
+
 def test_alto_del_overlay_solo_activo_si_la_posicion_lo_usa(menu):
     ventana, pestana, _, config = menu
     assert not pestana.overlay_alto.isEnabled()  # CONFIG_VALIDA usa "sobre_region"
@@ -179,3 +214,32 @@ def test_alto_del_overlay_solo_activo_si_la_posicion_lo_usa(menu):
     assert pestana.overlay_alto.isEnabled()
     ventana.cargar(config)
     assert not pestana.overlay_alto.isEnabled()
+
+
+def test_cambiar_a_un_monitor_mas_chico_ajusta_la_region_sin_negativos(app, ruta):
+    guardar_valores(ruta, {"captura": {"izquierda": 0, "arriba": 1640, "ancho": 3840, "alto": 520}})
+    escritor = EscritorConfig(ruta, retardo_ms=200)
+    fallos = []
+    escritor.fallo.connect(fallos.append)
+    monitores = MONITORES + [Monitor(numero=2, izquierda=3840, arriba=0, ancho=1920, alto=1080)]
+    pestana = PestanaPantalla(escritor, monitores)
+    pestana.cargar(cargar_configuracion(ruta))
+    vistas = []
+    pestana.vista_previa.connect(vistas.append)
+
+    pestana.monitor.setCurrentIndex(pestana.monitor.findData(2))
+
+    # Una sola vista previa, ya con la región entera dentro del monitor 2.
+    assert len(vistas) == 1
+    captura = vistas[0].captura
+    assert (captura.monitor, captura.izquierda, captura.arriba, captura.ancho, captura.alto) == (
+        2, 0, 560, 1920, 520,
+    )
+    assert pestana.region_izquierda.minimum() == 0
+    procesar_eventos(500)
+    assert fallos == []
+    guardada = cargar_configuracion(ruta).captura
+    assert (guardada.monitor, guardada.izquierda, guardada.arriba, guardada.ancho, guardada.alto) == (
+        2, 0, 560, 1920, 520,
+    )
+    pestana.close()

@@ -4,6 +4,9 @@ import sys
 
 import pytest
 
+COLOR_DE_PRUEBA = (255, 0, 255)
+"""Fondo del overlay en las pruebas (RGB): un magenta que no aparece por casualidad en pantalla."""
+
 
 @pytest.fixture(scope="session")
 def app():
@@ -13,6 +16,18 @@ def app():
     from PySide6.QtWidgets import QApplication
 
     return QApplication.instance() or QApplication([])
+
+
+@pytest.fixture
+def fondo_distintivo(monkeypatch):
+    """Pinta el fondo del overlay de COLOR_DE_PRUEBA. El fondo real (casi negro) se
+    parece a cualquier ventana con tema oscuro que esté detrás, y la prueba de que
+    no aparece en la captura fallaba según lo que hubiera en pantalla."""
+    from PySide6.QtGui import QColor
+
+    from traductor.ui import overlay
+
+    monkeypatch.setattr(overlay, "COLOR_FONDO", QColor(*COLOR_DE_PRUEBA))
 
 
 def procesar_eventos(milisegundos: int) -> None:
@@ -51,7 +66,8 @@ def capturar_centro(ventana):
 
 
 def tiene_fondo_del_overlay(imagen) -> bool:
-    # Fondo opaco (14, 13, 11) en BGR: (11, 13, 14).
+    """Si la captura (BGR) muestra el fondo opaco del overlay; requiere fondo_distintivo."""
     import numpy as np
 
-    return bool(np.all(np.abs(imagen.astype(int) - [11, 13, 14]) <= 3, axis=-1).mean() > 0.3)
+    rojo, verde, azul = COLOR_DE_PRUEBA
+    return bool(np.all(np.abs(imagen.astype(int) - [azul, verde, rojo]) <= 3, axis=-1).mean() > 0.3)

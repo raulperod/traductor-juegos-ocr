@@ -111,6 +111,7 @@ class VentanaAjustes(QWidget):
         self._ultimo_hash: str | None = None
         self._guardando = False
         self._fallo: str | None = None
+        self._error_local: str | None = None
 
         pestanas_qt = QTabWidget()
         for nombre, pestana in pestanas:
@@ -167,8 +168,19 @@ class VentanaAjustes(QWidget):
         self._escritor.escribir_ya()
         self.cargar(self._config_al_abrir)
 
+    def abrir(self) -> None:
+        """Muestra la ventana al frente. Si estaba cerrada, lo que hay ahora pasa a ser
+        "lo de al abrir"; minimizarla o que el panel la oculte un momento (Acomodar,
+        Elegir sobre captura) no cuenta como abrirla."""
+        if not self.isVisible():
+            self._config_al_abrir = self._config
+            self.show()
+        elif self.isMinimized():
+            self.showNormal()
+        self.raise_()
+        self.activateWindow()
+
     def showEvent(self, evento) -> None:  # noqa: N802 (nombre de Qt)
-        self._config_al_abrir = self._config
         if not self._excluida:
             # Puede quedar encima de la región: el OCR no debe leer la ventana.
             self._excluida = excluir_de_captura(self)
@@ -182,6 +194,11 @@ class VentanaAjustes(QWidget):
 
     def cambiar_conexion(self, conectado: bool) -> None:
         self._conectado = conectado
+        self._pintar_estado()
+
+    def mostrar_error_local(self, mensaje: str | None) -> None:
+        """Un error que detectó el panel mismo (no el servidor); None lo retira."""
+        self._error_local = mensaje
         self._pintar_estado()
 
     def texto_estado(self) -> str:
@@ -204,15 +221,21 @@ class VentanaAjustes(QWidget):
 
     def _pintar_estado(self) -> None:
         error_servidor = self._estado_servidor.get("config_error")
+        # Por ejemplo, "La captura se detuvo: …": aplicado o no, el traductor no anda.
+        error_captura = self._estado_servidor.get("error")
         aviso = self._estado_servidor.get("config_aviso")
         if self._fallo:
             texto, tono = f"No se pudo guardar: {self._fallo}", "error"
         elif self._guardando:
             texto, tono = TEXTO_GUARDANDO, ""
+        elif self._error_local:
+            texto, tono = f"⚠ {self._error_local}", "error"
         elif self._conectado is False:
             texto, tono = TEXTO_SIN_CONEXION, "aviso"
         elif error_servidor:
             texto, tono = f"⚠ {error_servidor}", "error"
+        elif error_captura:
+            texto, tono = f"⚠ {error_captura}", "error"
         else:
             partes, tono = [], ""
             if self._ultimo_hash is not None:

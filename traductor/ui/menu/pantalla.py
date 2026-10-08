@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import asdict, replace
 
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from traductor.captura import Monitor, listar_monitores
-from traductor.configuracion import Configuracion, Valor
+from traductor.configuracion import ConfigCaptura, Configuracion, Valor
 from traductor.ui.menu.controles import crear_deslizador, crear_spinbox
 from traductor.ui.menu.escritor import EscritorConfig
 from traductor.ui.modelo_overlay import ALTO_MINIMO_SELECCION, ANCHO_MINIMO_SELECCION
@@ -157,15 +157,7 @@ class PestanaPantalla(QWidget):
             self._config = config
             indice = self.monitor.findData(config.captura.monitor)
             self.monitor.setCurrentIndex(max(indice, 0))
-            monitor = self._monitor_actual()
-            # Primero límites amplios, para que ningún valor se recorte por el orden de carga.
-            self.region_izquierda.setMaximum(monitor.ancho - ANCHO_MINIMO_SELECCION)
-            self.region_arriba.setMaximum(monitor.alto - ALTO_MINIMO_SELECCION)
-            self.region_ancho.setMaximum(monitor.ancho)
-            self.region_alto.setMaximum(monitor.alto)
-            for clave, spinbox in self._spinboxes_region().items():
-                spinbox.setValue(getattr(config.captura, clave))
-            self._actualizar_limites()
+            self._mostrar_region(config.captura)
 
             overlay = config.overlay
             self.overlay_activo.setChecked(overlay.activo)
@@ -179,14 +171,33 @@ class PestanaPantalla(QWidget):
         finally:
             self._cargando = False
 
+    def _mostrar_region(self, captura: ConfigCaptura) -> None:
+        monitor = self._monitor_actual()
+        # Primero límites amplios, para que ningún valor se recorte por el orden de carga.
+        self.region_izquierda.setMaximum(monitor.ancho - ANCHO_MINIMO_SELECCION)
+        self.region_arriba.setMaximum(monitor.alto - ALTO_MINIMO_SELECCION)
+        self.region_ancho.setMaximum(monitor.ancho)
+        self.region_alto.setMaximum(monitor.alto)
+        for clave, spinbox in self._spinboxes_region().items():
+            spinbox.setValue(getattr(captura, clave))
+        self._actualizar_limites()
+
     def _cambiar(self, seccion: str, clave: str, valor: Valor) -> None:
-        if self._cargando or self._config is None:
+        if self._cargando:
+            return
+        self._cambiar_varios(seccion, {clave: valor})
+
+    def _cambiar_varios(self, seccion: str, valores: dict[str, Valor]) -> None:
+        """Escribe los valores que cambiaron y emite una sola vista previa."""
+        if self._config is None:
             return
         actual = getattr(self._config, seccion)
-        if getattr(actual, clave) == valor:
+        distintos = {clave: valor for clave, valor in valores.items() if getattr(actual, clave) != valor}
+        if not distintos:
             return
-        self._config = replace(self._config, **{seccion: replace(actual, **{clave: valor})})
-        self._escritor.cambiar(seccion, clave, valor)
+        self._config = replace(self._config, **{seccion: replace(actual, **distintos)})
+        for clave, valor in distintos.items():
+            self._escritor.cambiar(seccion, clave, valor)
         if seccion == "captura":
             self._actualizar_limites()
         self.vista_previa.emit(self._config)
@@ -195,14 +206,24 @@ class PestanaPantalla(QWidget):
         if self._cargando or self._config is None:
             return
         monitor = self._monitor_actual()
-        self._cambiar("captura", "monitor", monitor.numero)
-        # La región tiene que entrar en el monitor nuevo.
-        ancho = min(self.region_ancho.value(), monitor.ancho)
-        alto = min(self.region_alto.value(), monitor.alto)
-        self.region_ancho.setValue(ancho)
-        self.region_alto.setValue(alto)
-        self.region_izquierda.setValue(min(self.region_izquierda.value(), monitor.ancho - ancho))
-        self.region_arriba.setValue(min(self.region_arriba.value(), monitor.alto - alto))
+        actual = self._config.captura
+        # La región tiene que entrar en el monitor nuevo; se calcula entera antes de
+        # mostrarla, así no se escriben ni se previsualizan valores intermedios.
+        ancho = min(actual.ancho, monitor.ancho)
+        alto = min(actual.alto, monitor.alto)
+        region = ConfigCaptura(
+            monitor=monitor.numero,
+            izquierda=min(actual.izquierda, monitor.ancho - ancho),
+            arriba=min(actual.arriba, monitor.alto - alto),
+            ancho=ancho,
+            alto=alto,
+        )
+        self._cargando = True
+        try:
+            self._mostrar_region(region)
+        finally:
+            self._cargando = False
+        self._cambiar_varios("captura", asdict(region))
 
     def _al_cambiar_posicion(self, _indice: int) -> None:
         self._habilitar_alto()
@@ -230,10 +251,14 @@ class PestanaPantalla(QWidget):
     def _actualizar_limites(self) -> None:
         """La región no puede salirse del monitor: cada valor limita a su pareja."""
         monitor = self._monitor_actual()
-        self.region_izquierda.setMaximum(monitor.ancho - self.region_ancho.value())
-        self.region_ancho.setMaximum(monitor.ancho - self.region_izquierda.value())
-        self.region_arriba.setMaximum(monitor.alto - self.region_alto.value())
-        self.region_alto.setMaximum(monitor.alto - self.region_arriba.value())
+        for spinbox, maximo in (
+            (self.region_izquierda, monitor.ancho - self.region_ancho.value()),
+            (self.region_ancho, monitor.ancho - self.region_izquierda.value()),
+            (self.region_arriba, monitor.alto - self.region_alto.value()),
+            (self.region_alto, monitor.alto - self.region_arriba.value()),
+        ):
+            # Un máximo por debajo del mínimo también bajaría el mínimo (y daría negativos).
+            spinbox.setMaximum(max(spinbox.minimum(), maximo))
 
     def _monitor_actual(self) -> Monitor:
         numero = self.monitor.currentData()

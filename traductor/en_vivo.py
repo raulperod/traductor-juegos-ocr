@@ -10,7 +10,7 @@ from traductor.bucle import BucleCaptura
 from traductor.captura import CapturadorRegion
 from traductor.configuracion import ConfigCaptura, Configuracion
 from traductor.estabilizador import Dialogo, FinDialogo
-from traductor.ocr import MotorOCR, OCRWindows
+from traductor.ocr import MotorOCR, OCRWindows, validar_tamano
 from traductor.traduccion.base import Traductor
 
 
@@ -77,9 +77,13 @@ class CapturaEnVivo:
     def aplicar(self, config: Configuracion) -> None:
         """Aplica [captura], [preprocesado], [bucle] y [ocr] sin cortar la captura.
 
-        Si no se puede (región fuera del monitor, idioma de OCR no instalado),
-        lanza ErrorCaptura u ErrorOCR y no cambia nada.
+        Si no se puede (región fuera del monitor, idioma de OCR no instalado,
+        región × escala más grande de lo que acepta el OCR), lanza ErrorCaptura u
+        ErrorOCR y no cambia nada.
         """
+        # Sin esto, el primer ciclo con la imagen grande detendría la captura.
+        escala = config.preprocesado.escala
+        validar_tamano(round(config.captura.ancho * escala), round(config.captura.alto * escala))
         if self._bucle is None or self._capturador is None:
             self._config = config  # eventos() todavía no empezó: la usará al empezar
             return

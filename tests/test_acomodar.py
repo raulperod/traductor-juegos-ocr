@@ -132,6 +132,7 @@ def test_enter_guarda_y_esc_cancela(app, ruta):
     assert otro.resultados == [False]
 
 
+@pytest.mark.usefixtures("fondo_distintivo")
 def test_marcos_no_aparecen_en_la_captura(modo_encima):
     procesar_eventos(400)
     assert not tiene_fondo_del_overlay(capturar_centro(modo_encima.marco_overlay))

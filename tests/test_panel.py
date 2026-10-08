@@ -167,3 +167,34 @@ def test_cerrar_detiene_la_vista_previa(panel):
     panel.cerrar()
     assert not lectura.temporizador.isActive()
     assert lectura._hilo is None  # el QThread terminó (destruirlo en marcha cierra el proceso)
+
+
+def test_restaurar_tras_acomodar_vuelve_a_lo_de_al_abrir(panel, ruta):
+    # Acomodar oculta y vuelve a mostrar los ajustes: eso no cambia "lo de al abrir".
+    panel.abrir_ajustes()
+    panel.pestana_pantalla.overlay_letra.setValue(60)
+    esperar_qt(lambda: panel.ventana_ajustes._config.overlay.tamano_letra == 60)  # vía vigilancia
+    panel.acomodar()
+    panel.modo_acomodar.cancelar()
+    assert panel.ventana_ajustes.isVisible()
+    panel.ventana_ajustes.restaurar_al_abrir()
+    assert cargar_configuracion(ruta).overlay.tamano_letra == 34
+
+
+def test_error_de_config_se_ve_en_el_menu_aunque_el_servidor_este_apagado(panel, ruta):
+    panel.cambiar_conexion(False)
+    texto = ruta.read_text(encoding="utf-8")
+    ruta.write_text(texto.replace("intervalo_ms = 200", "intervalo_ms = 1"), encoding="utf-8")
+    esperar_qt(lambda: "intervalo_ms" in panel.ventana_ajustes.texto_estado(), milisegundos=1500)
+    ruta.write_text(texto, encoding="utf-8")
+    esperar_qt(lambda: "intervalo_ms" not in panel.ventana_ajustes.texto_estado(), milisegundos=1500)
+
+
+def test_acomodar_que_no_puede_abrir_dice_por_que(panel, monkeypatch):
+    from traductor.ui import acomodar as modulo_acomodar
+
+    monkeypatch.setattr(modulo_acomodar, "excluir_de_captura", lambda ventana: False)
+    panel.abrir_ajustes()
+    panel.acomodar()
+    assert panel.modo_acomodar is None
+    assert "No se pudo excluir" in panel.ventana_ajustes.texto_estado()

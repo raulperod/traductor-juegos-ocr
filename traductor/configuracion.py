@@ -224,8 +224,7 @@ def guardar_valores(ruta: Path | str, cambios: dict[str, dict[str, Valor]]) -> s
     Devuelve el hash del contenido escrito.
     """
     ruta = Path(ruta)
-    # Se decodifican los bytes (y no read_text) para conservar los finales de línea \r\n.
-    original = ruta.read_bytes().decode("utf-8")
+    original = _leer_para_editar(ruta)
     fin_de_linea = "\r\n" if "\r\n" in original else "\n"
     lineas = original.removeprefix(BOM).splitlines(keepends=True)
     for seccion, valores in cambios.items():
@@ -236,6 +235,22 @@ def guardar_valores(ruta: Path | str, cambios: dict[str, dict[str, Valor]]) -> s
     datos = ((BOM if original.startswith(BOM) else "") + nuevo).encode("utf-8")
     _escribir_atomico(ruta, datos)
     return hash_configuracion(datos)
+
+
+def _leer_para_editar(ruta: Path) -> str:
+    """El texto de config.toml; los problemas de lectura salen como ErrorConfiguracion."""
+    try:
+        datos = ruta.read_bytes()
+    except FileNotFoundError:
+        raise ErrorConfiguracion(f"No se encontró el archivo de configuración: {ruta}") from None
+    except OSError as error:
+        # Casi siempre un bloqueo momentáneo (otro programa leyéndolo): vale reintentar.
+        raise ErrorArchivoEnUso(f"No se pudo leer {ruta}: el archivo está en uso ({error})") from None
+    try:
+        # Se decodifican los bytes (y no read_text) para conservar los finales de línea \r\n.
+        return datos.decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise ErrorConfiguracion(f"{ruta} no está guardado en UTF-8: {error}") from None
 
 
 def guardar_region(ruta: Path | str, region: ConfigCaptura) -> str:
@@ -386,7 +401,10 @@ def _formatear_valor(valor: Valor) -> str:
 
 def _escribir_atomico(ruta: Path, datos: bytes) -> None:
     temporal = ruta.with_name(ruta.name + ".tmp")
-    temporal.write_bytes(datos)
+    try:
+        temporal.write_bytes(datos)
+    except OSError as error:
+        raise ErrorArchivoEnUso(f"No se pudo escribir {temporal}: {error}") from None
     for intento in range(1, REINTENTOS_ESCRITURA + 1):
         try:
             temporal.replace(ruta)

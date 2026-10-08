@@ -112,7 +112,7 @@ class AppPanel(QObject):
         try:
             monitor = buscar_monitor(config.captura.monitor)
         except ErrorCaptura as error:
-            self.ultimo_error_config = str(error)
+            self._informar_error(str(error))
             return
         self.config = config
         geometria, escala = rectangulo_logico(
@@ -125,12 +125,18 @@ class AppPanel(QObject):
         tapa_la_region = config.overlay.posicion == "sobre_region"
         return config.overlay.activo and (self._overlay_excluido or not tapa_la_region)
 
+    def _informar_error(self, mensaje: str | None) -> None:
+        """Errores que ve el panel (config.toml inválido, monitor inexistente, Acomodar):
+        van a la barra del menú, también con el servidor apagado. None los retira."""
+        self.ultimo_error_config = mensaje
+        self.ventana_ajustes.mostrar_error_local(mensaje)
+
     def _revisar_configuracion(self) -> None:
         resultado = self.vigilante.revisar()
         if isinstance(resultado, ErrorConfiguracion):
-            self.ultimo_error_config = str(resultado)
+            self._informar_error(str(resultado))
         elif resultado is not None:
-            self.ultimo_error_config = None
+            self._informar_error(None)
             self.aplicar_configuracion(resultado)
             self.configuracion_cambiada.emit(resultado)
 
@@ -169,7 +175,7 @@ class AppPanel(QObject):
         try:
             monitor = buscar_monitor(self.config.captura.monitor)
         except ErrorCaptura as error:
-            self.ultimo_error_config = str(error)
+            self._informar_error(str(error))
             return
         vista = self.overlay.vista or Vista(
             traduccion="Así se verá la traducción del diálogo.", original="", pendiente=False
@@ -179,7 +185,7 @@ class AppPanel(QObject):
         self.overlay.hide()
         self.ventana_ajustes.hide()  # no tapar los marcos
         if not modo.abrir():
-            self.ultimo_error_config = (
+            self._informar_error(
                 "No se pudo excluir los marcos de la captura (requiere Windows 10 2004 o "
                 "posterior); usa los valores numéricos del menú."
             )
@@ -223,7 +229,7 @@ class AppPanel(QObject):
                 self.ventana_ajustes.cargar(nueva)
                 self.aplicar_configuracion(nueva)
         except ErrorCaptura as error:
-            self.ultimo_error_config = str(error)
+            self._informar_error(str(error))
         finally:
             self.overlay.setVisible(self._overlay_visible(self.config))
             if ajustes_visibles:
@@ -268,9 +274,7 @@ class AppPanel(QObject):
             self.abrir_ajustes()
 
     def abrir_ajustes(self) -> None:
-        self.ventana_ajustes.show()
-        self.ventana_ajustes.raise_()
-        self.ventana_ajustes.activateWindow()
+        self.ventana_ajustes.abrir()
 
     def _alternar_overlay(self) -> None:
         self.overlay.alternar()

@@ -60,6 +60,16 @@ class OCRWindows:
         return ResultadoOCR(lineas=tuple(linea.text for linea in resultado.lines))
 
 
+def validar_tamano(ancho: int, alto: int) -> None:
+    """Lanza ErrorOCR si la imagen supera el máximo por lado que acepta el OCR de Windows."""
+    maximo = OcrEngine.max_image_dimension
+    if max(ancho, alto) > maximo:
+        raise ErrorOCR(
+            f"La imagen mide {ancho}x{alto} y el OCR de Windows acepta como máximo "
+            f"{maximo} px por lado. Reduce [preprocesado].escala o el tamaño de la región."
+        )
+
+
 def idiomas_ocr_instalados() -> list[str]:
     return [idioma.language_tag for idioma in OcrEngine.available_recognizer_languages]
 
@@ -86,12 +96,7 @@ def _a_mapa_de_bits(imagen: np.ndarray) -> SoftwareBitmap:
             "Se espera uint8 BGR o gris."
         )
     alto, ancho = imagen.shape[:2]
-    maximo = OcrEngine.max_image_dimension
-    if max(alto, ancho) > maximo:
-        raise ErrorOCR(
-            f"La imagen mide {ancho}x{alto} y el OCR de Windows acepta como máximo "
-            f"{maximo} px por lado. Reduce [preprocesado].escala o el tamaño de la región."
-        )
+    validar_tamano(ancho, alto)
     if imagen.ndim == 2:
         return SoftwareBitmap.create_copy_from_buffer(
             np.ascontiguousarray(imagen), BitmapPixelFormat.GRAY8, ancho, alto

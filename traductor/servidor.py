@@ -76,14 +76,19 @@ def crear_app(
     @asynccontextmanager
     async def ciclo_de_vida(_app: FastAPI) -> AsyncIterator[None]:
         pendientes: asyncio.Queue[int] = asyncio.Queue()
+        # La vigilancia lo activa al aplicar [captura]/[preprocesado]/[bucle]/[ocr]:
+        # si la captura se había detenido, vuelve a intentarlo con la configuración nueva.
+        reinicio = asyncio.Event()
         canal.actualizar_estado(motor=referencia.traductor.nombre)
         tareas = [
-            asyncio.create_task(_capturar(captura, canal, pendientes)),
+            asyncio.create_task(_capturar(captura, canal, pendientes, reinicio)),
             asyncio.create_task(_traducir(referencia, canal, pendientes)),
         ]
         if recarga is not None:
             tareas.append(
-                asyncio.create_task(_vigilar(recarga, captura, referencia, canal, recarga.config))
+                asyncio.create_task(
+                    _vigilar(recarga, captura, referencia, canal, recarga.config, reinicio)
+                )
             )
         try:
             yield
@@ -146,22 +151,30 @@ def origen_valido(
 
 
 async def _capturar(
-    captura: FuenteReconfigurable, canal: CanalDialogos, pendientes: asyncio.Queue[int]
+    captura: FuenteReconfigurable,
+    canal: CanalDialogos,
+    pendientes: asyncio.Queue[int],
+    reinicio: asyncio.Event,
 ) -> None:
-    canal.actualizar_estado(capturando=True, error=None)
-    try:
-        async with aclosing(captura.eventos()) as eventos:
-            async for evento in eventos:
-                if isinstance(evento, FinDialogo):
-                    canal.publicar_fin_dialogo()
-                    continue
-                entrada = canal.publicar_dialogo(evento.texto, evento.amplia_anterior)
-                pendientes.put_nowait(entrada.id)
-    except Exception as error:  # el servidor sigue en pie; la página muestra el motivo
-        registro.exception("La captura se detuvo")
-        canal.actualizar_estado(capturando=False, error=f"La captura se detuvo: {error}")
-        return
-    canal.actualizar_estado(capturando=False)
+    while True:
+        canal.actualizar_estado(capturando=True, error=None)
+        try:
+            async with aclosing(captura.eventos()) as eventos:
+                async for evento in eventos:
+                    if isinstance(evento, FinDialogo):
+                        canal.publicar_fin_dialogo()
+                        continue
+                    entrada = canal.publicar_dialogo(evento.texto, evento.amplia_anterior)
+                    pendientes.put_nowait(entrada.id)
+        except Exception as error:  # el servidor sigue en pie; la página muestra el motivo
+            registro.exception("La captura se detuvo")
+            canal.actualizar_estado(capturando=False, error=f"La captura se detuvo: {error}")
+        else:
+            canal.actualizar_estado(capturando=False)
+            return
+        # Se reintenta cuando se aplica una configuración de captura nueva (quizá la corrige).
+        reinicio.clear()
+        await reinicio.wait()
 
 
 async def _traducir(
@@ -192,6 +205,7 @@ async def _vigilar(
     referencia: ReferenciaTraductor,
     canal: CanalDialogos,
     config_arranque: Configuracion,
+    reinicio: asyncio.Event,
 ) -> None:
     while True:
         resultado = recarga.vigilante.revisar()
@@ -199,7 +213,7 @@ async def _vigilar(
             canal.actualizar_estado(config_error=str(resultado))
         elif resultado is not None:
             await _aplicar_configuracion(
-                resultado, recarga, captura, referencia, canal, config_arranque
+                resultado, recarga, captura, referencia, canal, config_arranque, reinicio
             )
         await asyncio.sleep(INTERVALO_VIGILANCIA_S)
 
@@ -211,6 +225,7 @@ async def _aplicar_configuracion(
     referencia: ReferenciaTraductor,
     canal: CanalDialogos,
     config_arranque: Configuracion,
+    reinicio: asyncio.Event,
 ) -> None:
     cambios = secciones_cambiadas(recarga.config, nueva)
     nuevo_traductor = None
@@ -233,6 +248,8 @@ async def _aplicar_configuracion(
             crear_traductor_ollama(nueva.ollama).cargar_en_segundo_plano()
     referencia.lineas_contexto = lineas_de_contexto(nueva)
     recarga.config = nueva
+    if cambios & SECCIONES_CAPTURA:
+        reinicio.set()
     canal.actualizar_estado(
         motor=referencia.traductor.nombre,
         config_aplicada=recarga.vigilante.hash_actual,

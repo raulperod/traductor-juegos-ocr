@@ -97,3 +97,37 @@ def test_archivo_en_uso_conserva_los_cambios_y_reintenta(escritor, ruta, monkeyp
     bloqueado["activo"] = False
     esperar_qt(lambda: escritor.registro["guardado"], milisegundos=1500)
     assert cargar_configuracion(ruta).overlay.tamano_letra == 40
+
+
+def test_archivo_bloqueado_al_leer_conserva_los_cambios_y_reintenta(escritor, ruta, monkeypatch):
+    # Un antivirus o el servidor pueden tener el archivo abierto justo al leerlo.
+    leer_original = Path.read_bytes
+    bloqueado = {"activo": True}
+
+    def leer(self):
+        if bloqueado["activo"] and self == ruta:
+            raise PermissionError("archivo en uso")
+        return leer_original(self)
+
+    monkeypatch.setattr(Path, "read_bytes", leer)
+    escritor.cambiar("overlay", "tamano_letra", 40)
+    escritor.escribir_ya()  # no debe lanzar
+    assert "en uso" in escritor.registro["fallo"][0]
+    assert escritor.hay_pendientes
+    bloqueado["activo"] = False
+    esperar_qt(lambda: escritor.registro["guardado"], milisegundos=1500)
+    assert cargar_configuracion(ruta).overlay.tamano_letra == 40
+
+
+def test_archivo_sin_utf8_o_inexistente_emite_fallo_sin_lanzar(escritor, ruta):
+    ruta.write_bytes(CONFIG_VALIDA.replace("neutro", "neutro ñ").encode("cp1252"))
+    escritor.cambiar("overlay", "tamano_letra", 40)
+    escritor.escribir_ya()
+    assert "UTF-8" in escritor.registro["fallo"][-1]
+
+    ruta.unlink()
+    escritor.cambiar("overlay", "tamano_letra", 41)
+    escritor.escribir_ya()
+    assert "No se encontró" in escritor.registro["fallo"][-1]
+    assert not ruta.exists()  # no crea un config.toml a medias
+

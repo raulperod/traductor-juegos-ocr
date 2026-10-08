@@ -89,3 +89,24 @@ def test_archivo_bloqueado_es_error_y_luego_se_recupera(ruta, monkeypatch):
     nueva = vigilante.revisar()
     assert isinstance(nueva, Configuracion)
     assert nueva.overlay.tamano_letra == 40
+
+
+def test_bloqueo_breve_sin_cambios_devuelve_la_configuracion_al_recuperarse(ruta, monkeypatch):
+    # Tras el error hay que avisar que se recuperó, aunque el contenido sea el mismo:
+    # si no, el error queda publicado hasta la próxima edición.
+    vigilante = VigilanteConfiguracion(ruta)
+    vigilante.revisar()
+    leer_original = Path.read_bytes
+    llamadas = []
+
+    def leer_bloqueado_una_vez(self):
+        llamadas.append(self)
+        if len(llamadas) == 1:
+            raise PermissionError("archivo en uso")
+        return leer_original(self)
+
+    monkeypatch.setattr(Path, "read_bytes", leer_bloqueado_una_vez)
+    assert isinstance(vigilante.revisar(), ErrorConfiguracion)
+    assert isinstance(vigilante.revisar(), Configuracion)
+    assert vigilante.hash_actual == hash_configuracion(ruta.read_bytes())
+    assert vigilante.revisar() is None

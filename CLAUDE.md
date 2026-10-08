@@ -119,7 +119,13 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
   entre dos traducciones; `[servidor]` → solo `config_aviso` (requiere
   reiniciar). Primero se arma todo lo que puede fallar; si algo falla se
   publica `config_error` y sigue la configuración anterior. `config_aplicada`
-  es el hash de lo aplicado.
+  es el hash de lo aplicado. `CapturaEnVivo.aplicar` rechaza una región ×
+  escala que el OCR no acepta (`validar_tamano`, máx. 10 000 px por lado): si
+  no, el primer ciclo detendría la captura. Si la captura se detuvo (por
+  cualquier error), aplicar `[captura]`/`[preprocesado]`/`[bucle]`/`[ocr]` la
+  vuelve a arrancar. Tras un error de lectura (archivo bloqueado) la vigilancia
+  devuelve la configuración en la siguiente lectura buena, aunque no haya
+  cambiado, para retirar el error publicado.
 - **Contexto de traducción**: lo arma el servidor desde el historial del canal
   (`contexto_para`), no el motor: así incluye las líneas que salieron de la
   caché o del respaldo y excluye las reemplazadas por ampliaciones.
@@ -144,7 +150,14 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
   un cambio por la vigilancia, los controles se recargan solo si no es propio
   (`es_propio(hash)`) y no hay cambios sin escribir (`hay_pendientes`).
   "Restaurar al abrir" compara con el archivo leído en ese momento, no con
-  una copia (la vigilancia llega hasta 0.5 s tarde). Los spinboxes usan
+  una copia (la vigilancia llega hasta 0.5 s tarde). "Lo de al abrir" lo fija
+  `VentanaAjustes.abrir()` (el ícono ▼) solo si la ventana estaba cerrada:
+  minimizarla o que el panel la oculte un momento (Acomodar, Elegir sobre
+  captura) no cuenta. Los errores que ve solo el panel (config.toml inválido
+  con el servidor apagado, Acomodar que no puede abrir) van a la barra con
+  `mostrar_error_local`. Cambiar de monitor calcula la región entera y escribe
+  los cinco valores juntos; un máximo de spinbox nunca baja del mínimo (Qt
+  bajaría también el mínimo y daría negativos). Los spinboxes usan
   `setKeyboardTracking(False)` para no guardar valores a medio teclear.
 - **Vista previa del OCR** (pestaña Lectura): corre en un `QThread`; se
   comprobó que el OCR de WinRT y mss funcionan fuera del hilo principal. Un
@@ -187,7 +200,8 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
   reemplaza solo valores línea por línea, conservando comentarios, BOM y
   finales de línea; agrega las claves que faltan al final de su sección; valida
   antes de escribir y escribe de forma atómica (reintenta si el archivo está en
-  uso). Devuelve el hash. `guardar_region()` la usa. No usar un serializador
+  uso). Todo problema de lectura o escritura sale como `ErrorConfiguracion`
+  (`ErrorArchivoEnUso` si vale reintentar). Devuelve el hash. `guardar_region()` la usa. No usar un serializador
   TOML (borraría los comentarios).
 - **Seguridad del WebSocket**: `origen_valido()` exige Origin == `http://{Host}`
   y, si se escucha solo en 127.0.0.1, que Host sea un nombre local (evita que
@@ -221,7 +235,9 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
   con el real si está corriendo); el servidor, con `TestClient` y
   fuente/traductor falsos; el overlay, el panel, el menú y Acomodar, con
   ventanas Qt reales durante menos de un segundo (`tests/conftest.py` da la
-  `QApplication` y ayudantes como `esperar_qt` y `capturar_centro`).
+  `QApplication` y ayudantes como `esperar_qt` y `capturar_centro`; las
+  pruebas que buscan el overlay en la captura usan `fondo_distintivo`, porque
+  el fondo real se confunde con cualquier ventana oscura que haya detrás).
   La captura de pantalla real se verifica con los scripts de diagnóstico.
 
 ## Notas

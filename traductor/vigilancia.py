@@ -19,13 +19,18 @@ from traductor.configuracion import (
 # que un archivo ausente desde el principio se informe y su reaparición cuente
 # como cambio.
 AUSENTE = "<ausente>"
+# Hash centinela tras un error de lectura (archivo bloqueado): la próxima lectura
+# buena cuenta como cambio aunque el contenido sea el mismo, así se sabe que se
+# recuperó y se retira el error publicado.
+ILEGIBLE = "<ilegible>"
 
 
 class VigilanteConfiguracion:
     def __init__(self, ruta: Path) -> None:
         self.ruta = Path(ruta)
         self.hash_actual: str | None = None
-        """Hash de la última versión leída, válida o no (AUSENTE si el archivo no existe)."""
+        """Hash de la última versión leída, válida o no (AUSENTE si el archivo no existe,
+        ILEGIBLE si no se pudo leer)."""
 
     def revisar(self) -> Configuracion | ErrorConfiguracion | None:
         """La configuración nueva, el error que tiene, o None si el archivo no cambió."""
@@ -37,8 +42,9 @@ class VigilanteConfiguracion:
             self.hash_actual = AUSENTE
             return ErrorConfiguracion(f"No se encontró el archivo de configuración: {self.ruta}")
         except OSError as error:
-            # Bloqueo momentáneo (otro proceso escribiendo): hash_actual no cambia,
-            # así que la próxima revisión vuelve a intentarlo.
+            # Bloqueo momentáneo (otro proceso escribiendo): la próxima revisión
+            # vuelve a intentarlo y, si lee bien, devuelve la configuración.
+            self.hash_actual = ILEGIBLE
             return ErrorConfiguracion(f"No se pudo leer {self.ruta}: {error}")
 
         hash_nuevo = hash_configuracion(datos)

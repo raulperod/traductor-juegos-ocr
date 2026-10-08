@@ -362,3 +362,46 @@ def test_cambio_en_servidor_publica_aviso(ruta):
         assert AVISO_SERVIDOR == "Los cambios de [servidor] se aplican al reiniciar"
         guardar_valores(ruta, {"servidor": {"historial": 50}})
         esperar(lambda: canal.estado["config_aviso"] is None)
+
+
+class FuenteQueFallaUnaVez(FuenteControlada):
+    """La primera vez que se piden los eventos falla, como un OCR que rechaza la imagen."""
+
+    def __init__(self):
+        super().__init__()
+        self.inicios = 0
+        generador_normal = self._generador
+
+        async def generador():
+            self.inicios += 1
+            if self.inicios == 1:
+                raise RuntimeError("La imagen mide 10560x1430")
+            async for evento in generador_normal():
+                yield evento
+
+        self._generador = generador
+
+
+def test_captura_detenida_se_reanuda_al_aplicar_una_configuracion_nueva(ruta):
+    fuente = FuenteQueFallaUnaVez()
+    canal, cliente = iniciar_con_recarga(ruta, fuente)
+    with cliente:
+        esperar(lambda: "La imagen mide" in (canal.estado["error"] or ""))
+        assert canal.estado["capturando"] is False
+
+        guardar_valores(ruta, {"preprocesado": {"escala": 1.0}})
+        esperar(lambda: canal.estado["capturando"] is True and canal.estado["error"] is None)
+        fuente.poner(dialogo("Hello"))
+        esperar(lambda: traduccion_de(canal, "Hello") is not None)
+        assert fuente.inicios == 2
+
+
+def test_captura_detenida_no_se_reanuda_por_cambios_ajenos_a_la_captura(ruta):
+    fuente = FuenteQueFallaUnaVez()
+    canal, cliente = iniciar_con_recarga(ruta, fuente)
+    with cliente:
+        esperar(lambda: canal.estado["error"] is not None)
+        nuevo_hash = guardar_valores(ruta, {"overlay": {"tamano_letra": 40}})
+        esperar(lambda: canal.estado["config_aplicada"] == nuevo_hash)
+        assert fuente.inicios == 1
+        assert canal.estado["capturando"] is False
