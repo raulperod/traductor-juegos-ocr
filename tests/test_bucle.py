@@ -1,6 +1,7 @@
 """Pruebas del bucle con capturador, OCR y reloj falsos."""
 
 import asyncio
+from dataclasses import replace
 
 import numpy as np
 
@@ -113,6 +114,62 @@ def test_cambio_lento_acumulado_vuelve_a_ejecutar_ocr():
     resultados = ejecutar_ciclos(bucle, reloj, 4)
     assert motor.llamadas == 2
     assert resultados[3].texto == "Hello there"
+
+
+def dialogos_emitidos(resultados) -> list[str]:
+    return [resultado.dialogo.texto for resultado in resultados if resultado.dialogo]
+
+
+def test_reconfigurar_no_reemite_el_dialogo_en_pantalla():
+    bucle, _, reloj = crear_bucle([10], {10: "Hello there"})
+    antes = ejecutar_ciclos(bucle, reloj, 5)
+    bucle.reconfigurar(
+        replace(PREPROCESADO_NEUTRO, escala_grises=True), replace(CONFIG_BUCLE, umbral_cambio=50.0)
+    )
+    despues = ejecutar_ciclos(bucle, reloj, 10)
+    assert dialogos_emitidos(antes + despues) == ["Hello there"]
+
+
+def test_reconfigurar_preprocesado_vuelve_a_ejecutar_el_ocr():
+    # Para que el ajuste se note enseguida, sin esperar a que cambie la pantalla.
+    bucle, motor, reloj = crear_bucle([10], {10: "Hello there"})
+    ejecutar_ciclos(bucle, reloj, 3)
+    bucle.reconfigurar(replace(PREPROCESADO_NEUTRO, escala_grises=True), CONFIG_BUCLE)
+    assert ejecutar_ciclos(bucle, reloj, 1)[0].ocr_ms is not None
+    assert motor.llamadas == 2
+
+
+def test_reconfigurar_solo_el_bucle_no_vuelve_a_ejecutar_el_ocr():
+    bucle, motor, reloj = crear_bucle([10], {10: "Hello there"})
+    ejecutar_ciclos(bucle, reloj, 3)
+    bucle.reconfigurar(PREPROCESADO_NEUTRO, replace(CONFIG_BUCLE, tiempo_estable_ms=900))
+    ejecutar_ciclos(bucle, reloj, 3)
+    assert motor.llamadas == 1
+
+
+def test_reconfigurar_cambia_el_intervalo():
+    bucle, _, _ = crear_bucle([10], {10: "Hello there"})
+    bucle.reconfigurar(PREPROCESADO_NEUTRO, replace(CONFIG_BUCLE, intervalo_ms=500))
+    assert bucle._config.intervalo_ms == 500
+
+
+def test_cambiar_capturador_usa_el_nuevo_y_reinicia_el_detector():
+    bucle, _, reloj = crear_bucle([10], {10: "Hello there", 20: "Hello there"})
+    antes = ejecutar_ciclos(bucle, reloj, 5)
+    bucle.cambiar_capturador(CapturadorFalso([20]))
+    despues = ejecutar_ciclos(bucle, reloj, 5)
+    assert despues[0].ocr_ms is not None
+    assert despues[0].texto == "Hello there"
+    assert dialogos_emitidos(antes + despues) == ["Hello there"]
+
+
+def test_cambiar_motor_vuelve_a_ejecutar_el_ocr_con_el_nuevo():
+    bucle, _, reloj = crear_bucle([10], {10: "Hello there"})
+    ejecutar_ciclos(bucle, reloj, 3)
+    nuevo = MotorFalso({10: "Hola"})
+    bucle.cambiar_motor(nuevo)
+    assert ejecutar_ciclos(bucle, reloj, 1)[0].texto == "Hola"
+    assert nuevo.llamadas == 1
 
 
 def test_avisa_cuando_la_caja_se_cierra():

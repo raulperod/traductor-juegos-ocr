@@ -155,6 +155,22 @@ def test_fragmento_del_ultimo_dialogo_no_se_emite():
     assert simulacion.textos == ["Welcome, traveler! Would you like"]
 
 
+def test_reconfigurar_conserva_el_ultimo_emitido():
+    simulacion = Simulacion().mantener("Hello there")
+    simulacion.estabilizador.reconfigurar(1.0, 3, 0.9)
+    simulacion.leer("", veces=2).leer("Hello there", veces=8)
+    assert simulacion.textos == ["Hello there"]
+
+
+def test_reconfigurar_aplica_el_nuevo_tiempo_estable():
+    simulacion = Simulacion()
+    simulacion.estabilizador.reconfigurar(1.0, 3, 0.9)
+    simulacion.leer("Hello there", veces=4)  # 0.6 s estable: con 1.0 s todavía no
+    assert simulacion.textos == []
+    simulacion.leer("Hello there", veces=2)  # 1.0 s
+    assert simulacion.textos == ["Hello there"]
+
+
 @pytest.mark.parametrize("tiempo_estable", [0.0, 0.1])
 def test_siempre_hacen_falta_dos_lecturas_iguales(tiempo_estable):
     simulacion = Simulacion(tiempo_estable_s=tiempo_estable)

@@ -62,6 +62,32 @@ class BucleCaptura:
         )
         self._lineas: tuple[str, ...] = ()
 
+    def reconfigurar(
+        self, config_preprocesado: ConfigPreprocesado, config_bucle: ConfigBucle
+    ) -> None:
+        """Aplica una configuración nueva sin cortar: el estabilizador conserva su memoria,
+        así que el diálogo que ya está en pantalla no se vuelve a emitir."""
+        if config_preprocesado != self._config_preprocesado:
+            # Con otro preprocesado el OCR puede leer distinto: se vuelve a leer ya.
+            self._detector = DetectorCambios()
+        self._config_preprocesado = config_preprocesado
+        self._config = config_bucle
+        self._estabilizador.reconfigurar(
+            tiempo_estable_s=config_bucle.tiempo_estable_ms / 1000,
+            min_caracteres=config_bucle.min_caracteres,
+            similitud_repetida=config_bucle.similitud_repetida,
+        )
+
+    def cambiar_capturador(self, capturador: Capturador) -> None:
+        """Usa otro capturador (otra región); la próxima vuelta vuelve a ejecutar el OCR."""
+        self._capturador = capturador
+        self._detector = DetectorCambios()
+
+    def cambiar_motor(self, motor: MotorOCR) -> None:
+        """Usa otro motor de OCR (otro idioma); la próxima vuelta vuelve a ejecutar el OCR."""
+        self._motor = motor
+        self._detector = DetectorCambios()
+
     async def ciclo(self) -> ResultadoCiclo:
         """Ejecuta una sola vuelta del bucle."""
         imagen = self._capturador.capturar()
@@ -84,8 +110,9 @@ class BucleCaptura:
 
     async def ejecutar(self) -> AsyncIterator[ResultadoCiclo]:
         """Ejecuta ciclos sin fin, uno cada intervalo_ms, y entrega el resultado de cada uno."""
-        intervalo_s = self._config.intervalo_ms / 1000
         while True:
             inicio = time.monotonic()
             yield await self.ciclo()
+            # El intervalo se lee en cada vuelta: puede cambiar con reconfigurar().
+            intervalo_s = self._config.intervalo_ms / 1000
             await asyncio.sleep(max(0.0, intervalo_s - (time.monotonic() - inicio)))

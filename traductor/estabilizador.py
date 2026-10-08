@@ -77,6 +77,14 @@ class EstabilizadorTexto:
         self._ultimo_emitido: str | None = None
         self._dialogo_visible = False
 
+    def reconfigurar(
+        self, tiempo_estable_s: float, min_caracteres: int, similitud_repetida: float
+    ) -> None:
+        """Cambia los criterios conservando la memoria (último emitido, candidato, visibilidad)."""
+        self.tiempo_estable_s = tiempo_estable_s
+        self.min_caracteres = min_caracteres
+        self.similitud_repetida = similitud_repetida
+
     def procesar(self, lineas: Sequence[str], instante: float) -> Dialogo | FinDialogo | None:
         """Recibe las líneas leídas en un ciclo y devuelve el evento a emitir, si hay alguno."""
         texto = normalizar(lineas)
