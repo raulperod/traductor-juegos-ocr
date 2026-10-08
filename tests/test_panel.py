@@ -198,3 +198,78 @@ def test_acomodar_que_no_puede_abrir_dice_por_que(panel, monkeypatch):
     panel.acomodar()
     assert panel.modo_acomodar is None
     assert "No se pudo excluir" in panel.ventana_ajustes.texto_estado()
+
+
+# ---- El overlay no reaparece mientras se acomoda o se elige la región ----
+
+
+def test_un_cambio_durante_acomodar_no_vuelve_a_mostrar_el_overlay(panel):
+    panel.acomodar()
+    panel.aplicar_configuracion(panel.config)  # p. ej., llega un cambio por la vigilancia
+    assert not panel.overlay.isVisible()
+    panel.modo_acomodar.cancelar()
+    assert panel.overlay.isVisible()
+
+
+def test_un_cambio_durante_el_selector_no_vuelve_a_mostrar_el_overlay(panel, monkeypatch):
+    from traductor.ui import panel as modulo_panel
+
+    visible_durante = []
+
+    def seleccionar(captura, monitor, inicial):
+        panel.aplicar_configuracion(panel.config)
+        visible_durante.append(panel.overlay.isVisible())
+        return None
+
+    monkeypatch.setattr(modulo_panel, "seleccionar_region", seleccionar)
+    panel.elegir_sobre_captura()
+    assert visible_durante == [False]
+    assert panel.overlay.isVisible()
+
+
+# ---- La copia de la pestaña Pantalla no pisa lo demás ----
+
+
+def test_la_vista_previa_de_pantalla_no_pisa_las_otras_secciones(panel):
+    panel.pestana_lectura.intervalo_ms.setValue(300)
+    esperar_qt(lambda: panel.config.bucle.intervalo_ms == 300)  # escrito y visto por la vigilancia
+    # La pestaña Pantalla no recarga su copia con cambios propios de otra pestaña.
+    panel.pestana_pantalla.overlay_letra.setValue(60)
+    assert panel.config.overlay.tamano_letra == 60
+    assert panel.config.bucle.intervalo_ms == 300
+
+
+def test_acomodar_no_pisa_lo_que_otra_pestana_aun_no_escribio(panel, ruta):
+    panel.pestana_lectura.escala.setValue(1.5)  # pendiente: el escritor espera 500 ms
+    panel.acomodar()
+    panel.modo_acomodar.guardar()  # escribe todo lo pendiente
+    assert panel.pestana_lectura.escala.value() == 1.5
+    assert cargar_configuracion(ruta).preprocesado.escala == 1.5
+
+
+def test_un_cambio_ajeno_con_cambios_pendientes_no_hace_retroceder_el_overlay(panel, ruta):
+    panel.pestana_pantalla.overlay_letra.setValue(60)  # pendiente
+    guardar_valores(ruta, {"bucle": {"min_caracteres": 5}})  # otro programa edita el archivo
+    panel._revisar_configuracion()  # la vigilancia lo ve antes de que se escriba el 60
+    assert panel.config.overlay.tamano_letra == 60
+    assert panel.config.bucle.min_caracteres == 5
+
+
+# ---- Rendimiento ----
+
+
+def test_mover_un_control_no_vuelve_a_enumerar_monitores(panel, monkeypatch):
+    import mss
+
+    sesiones = []
+    original = mss.MSS
+
+    def contar(*args, **kwargs):
+        sesiones.append(1)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(mss, "MSS", contar)
+    for valor in (40, 41, 42, 43):
+        panel.pestana_pantalla.overlay_letra.setValue(valor)
+    assert sesiones == []
+

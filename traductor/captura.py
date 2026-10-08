@@ -35,9 +35,12 @@ def listar_monitores() -> list[Monitor]:
         return _monitores_de_sesion(sesion)
 
 
-def buscar_monitor(numero: int) -> Monitor:
-    """El monitor indicado (numerado desde 1); lanza ErrorCaptura si no existe."""
-    return _buscar_monitor(listar_monitores(), numero)
+def buscar_monitor(numero: int, monitores: list[Monitor] | None = None) -> Monitor:
+    """El monitor indicado (numerado desde 1); lanza ErrorCaptura si no existe.
+
+    Busca en monitores si se da (evita abrir una sesión de mss); si no, los lista.
+    """
+    return _buscar_monitor(listar_monitores() if monitores is None else monitores, numero)
 
 
 def capturar_monitor(numero: int) -> tuple[Monitor, np.ndarray]:

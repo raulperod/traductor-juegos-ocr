@@ -16,7 +16,13 @@ from PySide6.QtCore import QDir, QLockFile, QObject, QRect, QTimer, Signal
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
-from traductor.captura import ErrorCaptura, buscar_monitor, capturar_monitor
+from traductor.captura import (
+    ErrorCaptura,
+    Monitor,
+    buscar_monitor,
+    capturar_monitor,
+    listar_monitores,
+)
 from traductor.configuracion import (
     ConfigCaptura,
     Configuracion,
@@ -72,11 +78,16 @@ class AppPanel(QObject):
         self.config = config
         self.ultimo_error_config: str | None = None
         self._estado = EstadoOverlay()
+        # Mientras se acomoda o se elige la región, el overlay real no se muestra
+        # aunque llegue un cambio (taparía los marcos o la captura congelada).
+        self._overlay_suspendido = False
+        # Leerlos abre una sesión de mss: se leen una vez (y de nuevo si falta uno).
+        self._monitores = listar_monitores()
 
         self.vigilante = VigilanteConfiguracion(self.ruta_config)
         self.vigilante.revisar()  # la versión con la que se abre no cuenta como cambio
 
-        monitor = buscar_monitor(config.captura.monitor)
+        monitor = self._buscar_monitor(config.captura.monitor)
         geometria, escala = rectangulo_logico(
             calcular_rectangulo(config.captura, monitor, config.overlay), monitor
         )
@@ -110,7 +121,7 @@ class AppPanel(QObject):
         """Aplica [captura] y [overlay] al overlay en vivo (y la región a la vista previa)."""
         self.pestana_lectura.usar_captura(config.captura)
         try:
-            monitor = buscar_monitor(config.captura.monitor)
+            monitor = self._buscar_monitor(config.captura.monitor)
         except ErrorCaptura as error:
             self._informar_error(str(error))
             return
@@ -121,9 +132,26 @@ class AppPanel(QObject):
         self.overlay.aplicar(geometria, escala, config.overlay)
         self.overlay.setVisible(self._overlay_visible(config))
 
+    def _buscar_monitor(self, numero: int) -> Monitor:
+        try:
+            return buscar_monitor(numero, self._monitores)
+        except ErrorCaptura:
+            self._monitores = listar_monitores()  # quizá se conectó después de abrir el panel
+            return buscar_monitor(numero, self._monitores)
+
     def _overlay_visible(self, config: Configuracion) -> bool:
+        if self._overlay_suspendido:
+            return False
         tapa_la_region = config.overlay.posicion == "sobre_region"
         return config.overlay.activo and (self._overlay_excluido or not tapa_la_region)
+
+    def _aplicar_vista_previa(self, de_pantalla: Configuracion) -> None:
+        """La pestaña Pantalla manda su copia entera, cuyas otras secciones pueden estar
+        viejas (no se recarga con los cambios propios de otras pestañas): de ella valen
+        solo la región y el overlay."""
+        self.aplicar_configuracion(
+            replace(self.config, captura=de_pantalla.captura, overlay=de_pantalla.overlay)
+        )
 
     def _informar_error(self, mensaje: str | None) -> None:
         """Errores que ve el panel (config.toml inválido, monitor inexistente, Acomodar):
@@ -137,6 +165,10 @@ class AppPanel(QObject):
             self._informar_error(str(resultado))
         elif resultado is not None:
             self._informar_error(None)
+            if self.escritor.hay_pendientes:
+                # El menú tiene cambios sin escribir: la región y el overlay siguen como
+                # en el menú (si no, retrocederían hasta que se escriban).
+                resultado = replace(resultado, captura=self.config.captura, overlay=self.config.overlay)
             self.aplicar_configuracion(resultado)
             self.configuracion_cambiada.emit(resultado)
 
@@ -144,7 +176,7 @@ class AppPanel(QObject):
 
     def _crear_menu(self, config: Configuracion) -> None:
         self.escritor = EscritorConfig(self.ruta_config)
-        self.pestana_pantalla = PestanaPantalla(self.escritor)
+        self.pestana_pantalla = PestanaPantalla(self.escritor, self._monitores)
         self.pestana_lectura = PestanaLectura(self.escritor, TrabajadorVistaPrevia())
         self.pestana_traduccion = PestanaTraduccion(self.escritor, TrabajadorPrueba())
         self.ventana_ajustes = VentanaAjustes(
@@ -157,7 +189,7 @@ class AppPanel(QObject):
             ],
         )
         # El overlay sigue a los controles en el acto; el archivo se escribe después.
-        self.pestana_pantalla.vista_previa.connect(self.aplicar_configuracion)
+        self.pestana_pantalla.vista_previa.connect(self._aplicar_vista_previa)
         self.pestana_pantalla.elegir_sobre_captura_pedido.connect(self.elegir_sobre_captura)
         self.pestana_pantalla.acomodar_pedido.connect(self.acomodar)
         self.modo_acomodar: ModoAcomodar | None = None
@@ -173,7 +205,7 @@ class AppPanel(QObject):
         if self.modo_acomodar is not None:
             return
         try:
-            monitor = buscar_monitor(self.config.captura.monitor)
+            monitor = self._buscar_monitor(self.config.captura.monitor)
         except ErrorCaptura as error:
             self._informar_error(str(error))
             return
@@ -182,6 +214,7 @@ class AppPanel(QObject):
         )
         modo = ModoAcomodar(self.config, monitor, vista, self.escritor)
         self._ajustes_visibles_al_acomodar = self.ventana_ajustes.isVisible()
+        self._overlay_suspendido = True
         self.overlay.hide()
         self.ventana_ajustes.hide()  # no tapar los marcos
         if not modo.abrir():
@@ -197,8 +230,11 @@ class AppPanel(QObject):
     def _al_terminar_acomodar(self, guardado: bool) -> None:
         modo, self.modo_acomodar = self.modo_acomodar, None
         if guardado and modo is not None and modo.config_resultante is not None:
-            self.ventana_ajustes.cargar(modo.config_resultante)
+            # Solo la pestaña Pantalla: las otras pueden tener cambios más nuevos que
+            # self.config (recién escritos, todavía sin pasar por la vigilancia).
+            self.pestana_pantalla.cargar(modo.config_resultante)
             self.aplicar_configuracion(modo.config_resultante)
+        self._overlay_suspendido = False
         self.overlay.setVisible(self._overlay_visible(self.config))
         if self._ajustes_visibles_al_acomodar:
             self.ventana_ajustes.show()
@@ -206,6 +242,7 @@ class AppPanel(QObject):
     def elegir_sobre_captura(self) -> None:
         """Congela el monitor y deja marcar la región con el selector."""
         ajustes_visibles = self.ventana_ajustes.isVisible()
+        self._overlay_suspendido = True
         self.overlay.hide()
         self.ventana_ajustes.hide()
         try:
@@ -226,11 +263,12 @@ class AppPanel(QObject):
                     self.escritor.cambiar("captura", clave, valor)
                 self.escritor.escribir_ya()
                 nueva = replace(self.config, captura=region)
-                self.ventana_ajustes.cargar(nueva)
+                self.pestana_pantalla.cargar(nueva)  # solo esta pestaña (ver _al_terminar_acomodar)
                 self.aplicar_configuracion(nueva)
         except ErrorCaptura as error:
             self._informar_error(str(error))
         finally:
+            self._overlay_suspendido = False
             self.overlay.setVisible(self._overlay_visible(self.config))
             if ajustes_visibles:
                 self.ventana_ajustes.show()
