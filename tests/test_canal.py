@@ -104,6 +104,29 @@ def test_traduccion_de_entrada_reemplazada_se_ignora(canal):
     assert vaciar(cliente) == []
 
 
+def test_contexto_para_devuelve_las_ultimas_traducidas_anteriores():
+    canal = CanalDialogos(limite=10)
+    for numero in range(1, 6):
+        entrada = canal.publicar_dialogo(f"line {numero}")
+        if numero != 3:  # la 3 quedó sin traducir
+            canal.publicar_traduccion(entrada.id, f"línea {numero}")
+    contexto = canal.contexto_para(5, cantidad=2)
+    assert [(linea.original, linea.traduccion) for linea in contexto] == [
+        ("line 2", "línea 2"),
+        ("line 4", "línea 4"),
+    ]
+    assert canal.contexto_para(5, cantidad=0) == []
+    assert canal.contexto_para(1, cantidad=5) == []
+
+
+def test_actualizar_estado_sin_cambios_no_difunde(canal):
+    canal.actualizar_estado(motor="argos")
+    cliente = canal.suscribir()
+    vaciar(cliente)
+    canal.actualizar_estado(motor="argos")
+    assert vaciar(cliente) == []
+
+
 def test_actualizar_estado_combina_y_difunde(canal):
     cliente = canal.suscribir()
     vaciar(cliente)

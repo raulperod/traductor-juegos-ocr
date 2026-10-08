@@ -53,8 +53,11 @@ min_caracteres = 3
 similitud_repetida = 0.9
 
 [traduccion]
-# Motor de traducción: "argos".
-motor = "argos"
+# Motor de traducción:
+#   "argos"  rápido, sin GPU, calidad básica.
+#   "ollama" modelo de lenguaje local con contexto; mejor calidad. Si Ollama
+#            no responde, se usa Argos automáticamente.
+motor = "ollama"
 # Guarda cada traducción para no repetirla; persiste entre sesiones.
 cache = true
 ruta_cache = "cache/traducciones.sqlite"
@@ -64,6 +67,21 @@ ruta_cache = "cache/traducciones.sqlite"
 ruta_modelo = "modelos/argos-en_es"
 # Hilos de CPU para traducir; 0 = automático.
 hilos = 0
+
+[ollama]
+url = "http://127.0.0.1:11434"
+# Modelo descargado con: ollama pull <modelo>
+modelo = "qwen2.5:7b"
+# Variante del español que se pide al modelo.
+variante = "español latinoamericano neutro"
+# Diálogos anteriores (original y traducción) enviados como contexto (0 a 30).
+contexto = 6
+# Si Ollama tarda más que esto, esa línea se traduce con Argos.
+tiempo_espera_s = 20
+# Tras un fallo, segundos que se usa solo Argos antes de volver a probar Ollama.
+reintento_s = 30
+# 0 = traducciones más fieles y estables; valores altos = más variadas.
+temperatura = 0
 
 [servidor]
 # Página local: python scripts\iniciar_servidor.py

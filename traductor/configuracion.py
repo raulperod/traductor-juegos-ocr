@@ -15,7 +15,7 @@ from typing import Any
 RUTA_PREDETERMINADA = Path(__file__).resolve().parent.parent / "config.toml"
 
 BINARIZACIONES = ("ninguna", "otsu", "umbral")
-MOTORES_TRADUCCION = ("argos",)
+MOTORES_TRADUCCION = ("argos", "ollama")
 
 
 class ErrorConfiguracion(Exception):
@@ -78,6 +78,20 @@ class ConfigArgos:
 
 
 @dataclass(frozen=True)
+class ConfigOllama:
+    url: str
+    modelo: str
+    variante: str
+    """Variante del español que se pide en el prompt."""
+    contexto: int
+    """Cantidad de diálogos anteriores que se envían como contexto."""
+    tiempo_espera_s: float
+    reintento_s: float
+    """Tras un fallo, cuánto se usa solo el respaldo antes de volver a probar Ollama."""
+    temperatura: float
+
+
+@dataclass(frozen=True)
 class ConfigServidor:
     host: str
     puerto: int
@@ -94,6 +108,7 @@ class Configuracion:
     bucle: ConfigBucle
     traduccion: ConfigTraduccion
     argos: ConfigArgos
+    ollama: ConfigOllama
     servidor: ConfigServidor
 
 
@@ -115,6 +130,7 @@ def cargar_configuracion(ruta: Path | str = RUTA_PREDETERMINADA) -> Configuracio
         bucle=_leer_bucle(_obtener_seccion(datos, "bucle")),
         traduccion=_leer_traduccion(_obtener_seccion(datos, "traduccion"), ruta.parent),
         argos=_leer_argos(_obtener_seccion(datos, "argos"), ruta.parent),
+        ollama=_leer_ollama(_obtener_seccion(datos, "ollama")),
         servidor=_leer_servidor(_obtener_seccion(datos, "servidor")),
     )
 
@@ -177,6 +193,19 @@ def _leer_argos(valores: dict[str, Any], carpeta_base: Path) -> ConfigArgos:
     return ConfigArgos(
         ruta_modelo=seccion.ruta("ruta_modelo", carpeta_base),
         hilos=seccion.entero("hilos", minimo=0, maximo=64),
+    )
+
+
+def _leer_ollama(valores: dict[str, Any]) -> ConfigOllama:
+    seccion = _LectorSeccion("ollama", valores)
+    return ConfigOllama(
+        url=seccion.texto("url"),
+        modelo=seccion.texto("modelo"),
+        variante=seccion.texto("variante"),
+        contexto=seccion.entero("contexto", minimo=0, maximo=30),
+        tiempo_espera_s=seccion.decimal("tiempo_espera_s", minimo=1.0, maximo=300.0),
+        reintento_s=seccion.decimal("reintento_s", minimo=0.0, maximo=3600.0),
+        temperatura=seccion.decimal("temperatura", minimo=0.0, maximo=2.0),
     )
 
 

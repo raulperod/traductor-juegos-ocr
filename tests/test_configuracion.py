@@ -8,6 +8,7 @@ from traductor.configuracion import (
     ConfigBucle,
     ConfigCaptura,
     ConfigOCR,
+    ConfigOllama,
     ConfigPreprocesado,
     ConfigServidor,
     ConfigTraduccion,
@@ -50,6 +51,15 @@ ruta_cache = "cache/traducciones.sqlite"
 [argos]
 ruta_modelo = "modelos/argos-en_es"
 hilos = 0
+
+[ollama]
+url = "http://127.0.0.1:11434"
+modelo = "qwen2.5:7b"
+variante = "español latinoamericano neutro"
+contexto = 6
+tiempo_espera_s = 20
+reintento_s = 30
+temperatura = 0.2
 
 [servidor]
 host = "127.0.0.1"
@@ -98,6 +108,20 @@ def test_carga_todas_las_secciones(tmp_path):
     assert config.servidor == ConfigServidor(
         host="127.0.0.1", puerto=8765, historial=50, abrir_navegador=True
     )
+    assert config.ollama == ConfigOllama(
+        url="http://127.0.0.1:11434",
+        modelo="qwen2.5:7b",
+        variante="español latinoamericano neutro",
+        contexto=6,
+        tiempo_espera_s=20.0,
+        reintento_s=30.0,
+        temperatura=0.2,
+    )
+
+
+def test_acepta_motor_ollama(tmp_path):
+    config = cargar_con_cambio(tmp_path, 'motor = "argos"', 'motor = "ollama"')
+    assert config.traduccion.motor == "ollama"
 
 
 def test_rutas_relativas_se_toman_desde_la_carpeta_del_config(tmp_path, monkeypatch):
@@ -147,7 +171,8 @@ def test_sintaxis_invalida(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "seccion", ["captura", "preprocesado", "ocr", "bucle", "traduccion", "argos", "servidor"]
+    "seccion",
+    ["captura", "preprocesado", "ocr", "bucle", "traduccion", "argos", "ollama", "servidor"],
 )
 def test_falta_seccion(tmp_path, seccion):
     with pytest.raises(ErrorConfiguracion, match=rf"Falta la sección \[{seccion}\]"):
@@ -183,6 +208,8 @@ def test_rechaza_valores_no_enteros(tmp_path, valor):
         ("similitud_repetida = 0.9", "similitud_repetida = 0.3"),
         ("puerto = 8765", "puerto = 80"),
         ("historial = 50", "historial = 0"),
+        ("tiempo_espera_s = 20", "tiempo_espera_s = 0"),
+        ("temperatura = 0.2", "temperatura = -1"),
     ],
 )
 def test_rechaza_valores_bajo_el_minimo(tmp_path, original, invalido):

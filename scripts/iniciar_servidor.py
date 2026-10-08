@@ -2,7 +2,8 @@
 
 Antes de arrancar comprueba el OCR, el modelo de traducción, la región de
 captura y que el puerto esté libre, para avisar de cualquier problema con un
-mensaje claro.
+mensaje claro. Con el motor Ollama, si no está listo solo avisa (se traduce
+con Argos mientras tanto) y, si lo está, carga el modelo en segundo plano.
 
 Uso:
     python scripts/iniciar_servidor.py
@@ -28,6 +29,7 @@ from traductor.canal import CanalDialogos  # noqa: E402
 from traductor.captura import CapturadorRegion, ErrorCaptura  # noqa: E402
 from traductor.configuracion import (  # noqa: E402
     RUTA_PREDETERMINADA,
+    ConfigOllama,
     ConfigServidor,
     ErrorConfiguracion,
     cargar_configuracion,
@@ -38,7 +40,11 @@ from traductor.servidor import (  # noqa: E402
     fuente_de_captura,
     nombres_host_permitidos,
 )
-from traductor.traduccion import ErrorTraduccion, crear_traductor  # noqa: E402
+from traductor.traduccion import (  # noqa: E402
+    ErrorTraduccion,
+    crear_traductor,
+    crear_traductor_ollama,
+)
 
 # Segundos que se espera a que las conexiones abiertas se cierren al detener.
 ESPERA_CIERRE_S = 3
@@ -69,6 +75,17 @@ def verificar_puerto_libre(config: ConfigServidor) -> None:
                 f"No se puede usar {config.host}:{config.puerto} ({error.strerror}). "
                 "¿Ya hay otro traductor abierto? Ciérralo o cambia [servidor].puerto."
             ) from None
+
+
+def preparar_ollama(config: ConfigOllama) -> None:
+    """Avisa si Ollama no está listo; si lo está, carga el modelo en segundo plano."""
+    ollama = crear_traductor_ollama(config)
+    aviso = ollama.verificar()
+    if aviso is not None:
+        print(f"Aviso: {aviso}\n       Mientras tanto se traduce con Argos.")
+        return
+    print(f"Cargando {config.modelo} en Ollama en segundo plano...")
+    ollama.cargar_en_segundo_plano()
 
 
 def direccion_pagina(config: ConfigServidor) -> str:
@@ -109,9 +126,18 @@ def main() -> int:
             f"Advertencia: el servidor escucha en {config.servidor.host}; otros equipos de la "
             "red podrán ver los diálogos."
         )
+    usa_ollama = config.traduccion.motor == "ollama"
+    if usa_ollama:
+        preparar_ollama(config.ollama)
 
     canal = CanalDialogos(config.servidor.historial)
-    app = crear_app(canal, fuente_de_captura(config, motor_ocr), traductor, nombres_host)
+    app = crear_app(
+        canal,
+        fuente_de_captura(config, motor_ocr),
+        traductor,
+        nombres_host,
+        lineas_contexto=config.ollama.contexto if usa_ollama else 0,
+    )
     servidor = uvicorn.Server(
         uvicorn.Config(
             app,

@@ -2,19 +2,48 @@
 
 from __future__ import annotations
 
-from traductor.configuracion import Configuracion
-from traductor.traduccion.base import ErrorTraduccion, Traductor
+from traductor.configuracion import Configuracion, ConfigOllama
+from traductor.traduccion.base import ErrorTraduccion, LineaContexto, Traductor
+from traductor.traduccion.ollama import TraductorOllama
 
-__all__ = ["ErrorTraduccion", "Traductor", "crear_traductor"]
+__all__ = [
+    "ErrorTraduccion",
+    "LineaContexto",
+    "Traductor",
+    "crear_traductor",
+    "crear_traductor_ollama",
+]
 
 
 def crear_traductor(config: Configuracion) -> Traductor:
-    """Crea el motor indicado en [traduccion], envuelto en la caché si está activada."""
+    """Crea el motor indicado en [traduccion], cada uno con su caché si está activada.
+
+    Con "ollama", Argos queda como respaldo automático.
+    """
     # Importación diferida: cargar CTranslate2 solo cuando se va a traducir.
     from traductor.traduccion.argos import TraductorArgos
+    from traductor.traduccion.respaldo import TraductorConRespaldo
+
+    argos = _con_cache(TraductorArgos(config.argos.ruta_modelo, config.argos.hilos), config)
+    if config.traduccion.motor == "argos":
+        return argos
+    ollama = _con_cache(crear_traductor_ollama(config.ollama), config)
+    return TraductorConRespaldo(ollama, argos, config.ollama.reintento_s)
+
+
+def crear_traductor_ollama(config: ConfigOllama) -> TraductorOllama:
+    return TraductorOllama(
+        url=config.url,
+        modelo=config.modelo,
+        variante=config.variante,
+        temperatura=config.temperatura,
+        tiempo_espera_s=config.tiempo_espera_s,
+    )
+
+
+def _con_cache(traductor: Traductor, config: Configuracion) -> Traductor:
+    if not config.traduccion.cache:
+        return traductor
     from traductor.traduccion.cache import TraductorConCache
 
-    traductor: Traductor = TraductorArgos(config.argos.ruta_modelo, config.argos.hilos)
-    if config.traduccion.cache:
-        traductor = TraductorConCache(traductor, config.traduccion.ruta_cache)
-    return traductor
+    return TraductorConCache(traductor, config.traduccion.ruta_cache)

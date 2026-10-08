@@ -18,6 +18,8 @@ from dataclasses import asdict, dataclass
 from datetime import datetime
 from typing import Any
 
+from traductor.traduccion.base import LineaContexto
+
 Mensaje = dict[str, Any]
 
 
@@ -87,6 +89,17 @@ class CanalDialogos:
             return None
         return entrada.original
 
+    def contexto_para(self, id_entrada: int, cantidad: int) -> list[LineaContexto]:
+        """Las últimas `cantidad` entradas traducidas anteriores a id_entrada, en orden."""
+        if cantidad <= 0:
+            return []
+        traducidas = [
+            LineaContexto(entrada.original, entrada.traduccion)
+            for entrada in self._entradas
+            if entrada.id < id_entrada and entrada.traduccion
+        ]
+        return traducidas[-cantidad:]
+
     def publicar_traduccion(
         self, id_entrada: int, traduccion: str | None, error: str | None = None
     ) -> None:
@@ -101,8 +114,11 @@ class CanalDialogos:
         )
 
     def actualizar_estado(self, **cambios: Any) -> None:
-        """Cambia capturando, motor o error y avisa a los clientes."""
-        self._estado.update(cambios)
+        """Cambia capturando, motor o error y avisa a los clientes si algo cambió."""
+        nuevo = self._estado | cambios
+        if nuevo == self._estado:
+            return
+        self._estado = nuevo
         self._difundir(dict(self._estado))
 
     def _buscar(self, id_entrada: int) -> Entrada | None:

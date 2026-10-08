@@ -27,6 +27,8 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements-dev.txt
 python scripts\instalar_modelo_argos.py      # modelo en→es (87.5 MB) en modelos/
+winget install Ollama.Ollama                 # opcional, motor "ollama"
+ollama pull qwen2.5:7b                       # modelo de [ollama].modelo (~4.7 GB)
 
 python scripts\iniciar_servidor.py           # todo junto: abre http://127.0.0.1:8765/
 
@@ -55,10 +57,12 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
 | `traductor/estabilizador.py` | `EstabilizadorTexto` (lógica pura): emite un `Dialogo` cuando el texto deja de cambiar, sin repetir el último. |
 | `traductor/bucle.py` | `BucleCaptura`: une captura → cambio → preprocesado → OCR → estabilizador; `ejecutar()` es un generador async con un `ResultadoCiclo` por vuelta. |
 | `traductor/imagen.py` | Utilidades de imagen compartidas (`leer_imagen`, `guardar_png`). |
-| `traductor/traduccion/base.py` | Interfaz `Traductor` (`async traducir(texto, contexto)`) y `ErrorTraduccion`. |
+| `traductor/traduccion/base.py` | Interfaz `Traductor` (`async traducir(texto, contexto)`), `LineaContexto(original, traduccion)` y `ErrorTraduccion`. |
+| `traductor/traduccion/ollama.py` | `TraductorOllama`: API `/api/chat` de Ollama con urllib; prompt con contexto, limpieza de la respuesta, verificación, precarga y carga en segundo plano. |
+| `traductor/traduccion/respaldo.py` | `TraductorConRespaldo`: principal (Ollama) y, si falla, respaldo (Argos); pausa el principal `reintento_s` tras un fallo. Su `nombre` indica el motor activo. |
 | `traductor/traduccion/argos.py` | `TraductorArgos`: modelo de Argos con CTranslate2 + SentencePiece (sin el paquete `argostranslate`, que arrastra torch). Divide en oraciones y traduce en lote. Instalación y verificación del modelo. |
 | `traductor/traduccion/cache.py` | `TraductorConCache`: envuelve cualquier `Traductor`; caché SQLite con clave (motor, texto). |
-| `traductor/traduccion/__init__.py` | `crear_traductor(config)`: motor de `[traduccion]` + caché si está activada. |
+| `traductor/traduccion/__init__.py` | `crear_traductor(config)`: Argos, o Ollama con respaldo a Argos; cada motor con su propia caché. |
 | `traductor/canal.py` | `CanalDialogos` (lógica pura): historial con ids, ampliaciones, traducciones pendientes y una cola de mensajes por cliente. Documenta el protocolo JSON. |
 | `traductor/servidor.py` | `crear_app()`: FastAPI con `/` (página) y `/ws`; al arrancar lanza la tarea de captura y la de traducción (en orden, de a una). `fuente_de_captura()` conecta el bucle real. |
 | `traductor/web/` | Página sin frameworks: `index.html`, `estilos.css`, `app.js` (WebSocket con reconexión). |
@@ -92,6 +96,19 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
   de las dos se informa en el canal (estado o entrada con `error`) y el
   servidor sigue en pie. Los registros de uvicorn se silencian (`warning`); los
   scripts muestran sus propios mensajes en español.
+- **Contexto de traducción**: lo arma el servidor desde el historial del canal
+  (`contexto_para`), no el motor: así incluye las líneas que salieron de la
+  caché o del respaldo y excluye las reemplazadas por ampliaciones.
+- **Ollama**:
+  - Si el cliente corta por tiempo de espera, Ollama **aborta la carga del
+    modelo**. Por eso `traducir()` consulta `/api/ps` y, si el modelo no está en
+    memoria, lo carga aparte (`cargar_en_segundo_plano`) y falla enseguida
+    para que traduzca el respaldo. Nunca esperar una carga dentro del tiempo de
+    espera de una traducción.
+  - El prompt está en **inglés** a propósito (excepción a la regla de idioma):
+    es un dato para el modelo, no código ni interfaz; medido con qwen2.5:7b, en
+    español cometía errores de concordancia y de sentido que en inglés no.
+  - urllib sin proxies (`ProxyHandler({})`): Ollama es local.
 - **Seguridad del WebSocket**: `origen_valido()` exige Origin == `http://{Host}`
   y, si se escucha solo en 127.0.0.1, que Host sea un nombre local (evita que
   otros sitios o un DNS rebinding lean los diálogos).
@@ -120,7 +137,9 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
 - **Pruebas**: cubren la lógica pura (configuración, preprocesado, cálculos,
   estabilización). El OCR se prueba con texto sintético y el OCR real de Windows
   (se omite si falta el idioma); la traducción, con el modelo real (se omite si
-  no está instalado); el servidor, con `TestClient` y fuente/traductor falsos.
+  no está instalado); Ollama, contra un servidor falso que imita su API (y
+  con el real si está corriendo); el servidor, con `TestClient` y
+  fuente/traductor falsos.
   La captura de pantalla real se verifica con los scripts de diagnóstico.
 
 ## Notas
@@ -130,7 +149,14 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
 - El servidor de modelos de Argos (`argos-net.com`) rechaza el User-Agent por
   defecto de urllib; el instalador usa `ArgosTranslate`.
 - Calidad de Argos: correcta para frases simples, con errores en vocabulario
-  menos común (p. ej. "wares" → "guerras"). Ollama (fase 6) apunta a mejorarla.
+  menos común (p. ej. "wares" → "guerras").
+- Calidad de qwen2.5:7b: mejor vocabulario y coherencia con contexto, pero
+  irregular (a veces omite "¡", alguna palabra en otro idioma). Probar otro
+  modelo es solo cambiar `[ollama].modelo` y hacer `ollama pull`.
+- Ollama se actualiza solo y reinicia su servidor; la primera carga tras
+  instalar o actualizar tarda ~20 s (luego ~2.5 s). El respaldo lo cubre.
+- Con Ollama apagado, cada reintento tarda ~2 s (Windows tarda en rechazar la
+  conexión); por eso `reintento_s` evita probar en cada línea.
 
 ## Fases
 
@@ -141,5 +167,5 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
    aparece letra por letra); no reprocesar líneas repetidas.
 4. ✅ Interfaz `Traductor`, motor Argos Translate en→es y caché de traducciones.
 5. ✅ FastAPI + WebSocket + página HTML/JS con original, traducción e historial.
-6. Motor Ollama con contexto de líneas previas y respaldo automático a Argos.
+6. ✅ Motor Ollama con contexto de líneas previas y respaldo automático a Argos.
 7. (Opcional) Selector visual de región y overlay transparente con PySide6.

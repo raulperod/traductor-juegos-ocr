@@ -23,7 +23,7 @@ from pathlib import Path
 import ctranslate2
 import sentencepiece
 
-from traductor.traduccion.base import ErrorTraduccion
+from traductor.traduccion.base import ErrorTraduccion, LineaContexto
 
 IDIOMA_ORIGEN = "en"
 IDIOMA_DESTINO = "es"
@@ -61,7 +61,7 @@ class TraductorArgos:
                 f"No se pudo cargar el modelo de Argos en {ruta_modelo}: {error}"
             ) from None
 
-    async def traducir(self, texto: str, contexto: Sequence[str] = ()) -> str:
+    async def traducir(self, texto: str, contexto: Sequence[LineaContexto] = ()) -> str:
         # La traducción usa mucha CPU: se ejecuta en otro hilo para no bloquear el bucle.
         return await asyncio.to_thread(self.traducir_sincrono, texto)
 

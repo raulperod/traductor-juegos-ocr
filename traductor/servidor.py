@@ -40,11 +40,13 @@ def crear_app(
     fuente: FuenteDialogos,
     traductor: Traductor,
     nombres_host: frozenset[str] | None = NOMBRES_LOCALES,
+    lineas_contexto: int = 0,
 ) -> FastAPI:
     """Crea la aplicación.
 
     nombres_host son los nombres con los que se acepta que el navegador llegue
     al servidor (protege contra DNS rebinding); None acepta cualquiera.
+    lineas_contexto es cuántos diálogos anteriores recibe el traductor.
     """
 
     @asynccontextmanager
@@ -53,7 +55,7 @@ def crear_app(
         canal.actualizar_estado(motor=traductor.nombre)
         tareas = [
             asyncio.create_task(_capturar(fuente, canal, pendientes)),
-            asyncio.create_task(_traducir(traductor, canal, pendientes)),
+            asyncio.create_task(_traducir(traductor, canal, pendientes, lineas_contexto)),
         ]
         try:
             yield
@@ -145,20 +147,26 @@ async def _capturar(
 
 
 async def _traducir(
-    traductor: Traductor, canal: CanalDialogos, pendientes: asyncio.Queue[int]
+    traductor: Traductor,
+    canal: CanalDialogos,
+    pendientes: asyncio.Queue[int],
+    lineas_contexto: int,
 ) -> None:
     while True:
         id_entrada = await pendientes.get()
         original = canal.pendiente(id_entrada)
         if original is None:  # fue reemplazada por una ampliación
             continue
+        contexto = canal.contexto_para(id_entrada, lineas_contexto)
         try:
-            traduccion = await traductor.traducir(original)
+            traduccion = await traductor.traducir(original, contexto)
         except Exception as error:  # un fallo del motor no debe detener las traducciones siguientes
             registro.exception("No se pudo traducir el diálogo %s", id_entrada)
             canal.publicar_traduccion(id_entrada, None, error=str(error) or type(error).__name__)
         else:
             canal.publicar_traduccion(id_entrada, traduccion)
+        # Un motor con respaldo cambia de nombre cuando usa el respaldo.
+        canal.actualizar_estado(motor=traductor.nombre)
 
 
 async def _enviar_mensajes(websocket: WebSocket, cola: asyncio.Queue[Mensaje]) -> None:

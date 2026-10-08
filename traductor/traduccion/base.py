@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Protocol
 
 
@@ -10,11 +11,20 @@ class ErrorTraduccion(Exception):
     """El motor de traducción no está disponible o falló."""
 
 
+@dataclass(frozen=True)
+class LineaContexto:
+    """Un diálogo anterior ya traducido, para dar contexto al motor."""
+
+    original: str
+    traduccion: str
+
+
 class Traductor(Protocol):
     nombre: str
-    """Identifica al motor; forma parte de la clave de la caché."""
+    """Identifica al motor: la caché lo usa como clave y la página lo muestra.
+    Un motor compuesto puede cambiarlo para indicar cuál está activo."""
 
-    async def traducir(self, texto: str, contexto: Sequence[str] = ()) -> str:
+    async def traducir(self, texto: str, contexto: Sequence[LineaContexto] = ()) -> str:
         """Traduce el texto del inglés al español.
 
         contexto son los diálogos anteriores, del más antiguo al más reciente.

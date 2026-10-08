@@ -6,7 +6,7 @@ import sqlite3
 from collections.abc import Sequence
 from pathlib import Path
 
-from traductor.traduccion.base import ErrorTraduccion, Traductor
+from traductor.traduccion.base import ErrorTraduccion, LineaContexto, Traductor
 
 _ESQUEMA = """
 CREATE TABLE IF NOT EXISTS traducciones (
@@ -23,8 +23,9 @@ class TraductorConCache:
     """Envuelve un Traductor y guarda cada traducción en SQLite.
 
     La clave es el nombre del motor más el texto original, así que las
-    traducciones de motores distintos no se mezclan. Debe usarse desde el
-    mismo hilo que la creó (el del bucle de eventos).
+    traducciones de motores distintos no se mezclan. El contexto no forma
+    parte de la clave: una línea repetida reutiliza su primera traducción.
+    Debe usarse desde el mismo hilo que la creó (el del bucle de eventos).
     """
 
     def __init__(self, traductor: Traductor, ruta: Path) -> None:
@@ -40,7 +41,7 @@ class TraductorConCache:
                 "Si el archivo está dañado, bórralo y se creará de nuevo."
             ) from None
 
-    async def traducir(self, texto: str, contexto: Sequence[str] = ()) -> str:
+    async def traducir(self, texto: str, contexto: Sequence[LineaContexto] = ()) -> str:
         guardada = self.buscar(texto)
         if guardada is not None:
             return guardada

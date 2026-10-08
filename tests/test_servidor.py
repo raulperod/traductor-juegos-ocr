@@ -104,6 +104,34 @@ def test_fallo_de_la_captura_se_muestra_en_el_estado():
     assert estado["error"] == "La captura se detuvo: monitor desconectado"
 
 
+def test_pasa_el_contexto_y_actualiza_el_motor_activo():
+    class TraductorCambiante:
+        """Imita un motor con respaldo: cambia de nombre al traducir la segunda línea."""
+
+        nombre = "ollama"
+
+        def __init__(self):
+            self.contextos = []
+
+        async def traducir(self, texto, contexto=()):
+            self.contextos.append(list(contexto))
+            if texto == "Goodbye":
+                self.nombre = "argos (respaldo)"
+            return f"ES:{texto}"
+
+    canal = CanalDialogos(limite=5)
+    traductor = TraductorCambiante()
+    dialogos = [dialogo("Hello"), dialogo("Goodbye")]
+    app = crear_app(canal, fuente_tras_conexion(canal, dialogos), traductor, None, lineas_contexto=3)
+    with TestClient(app) as cliente, cliente.websocket_connect("/ws") as websocket:
+        mensajes = recibir(websocket, 7)
+
+    assert [(c.original, c.traduccion) for c in traductor.contextos[1]] == [("Hello", "ES:Hello")]
+    assert traductor.contextos[0] == []
+    estados = [m["motor"] for m in mensajes if m["tipo"] == "estado"]
+    assert estados == ["ollama", "argos (respaldo)"]
+
+
 def test_rechaza_websocket_de_otro_origen():
     canal = CanalDialogos(limite=5)
     app = crear_app(canal, fuente_tras_conexion(canal, []), TraductorFalso(), None)
