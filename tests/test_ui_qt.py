@@ -14,7 +14,7 @@ pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="solo en Windows
 from PySide6.QtCore import QPoint, QRect  # noqa: E402
 from PySide6.QtGui import QColor  # noqa: E402
 
-from tests.conftest import procesar_eventos  # noqa: E402
+from tests.conftest import capturar_centro, procesar_eventos, tiene_fondo_del_overlay  # noqa: E402
 from traductor.configuracion import ConfigOverlay  # noqa: E402
 from traductor.ui.modelo_overlay import Vista  # noqa: E402
 from traductor.ui.overlay import VentanaOverlay, excluir_de_captura  # noqa: E402
@@ -34,31 +34,11 @@ CONFIG = ConfigOverlay(
 VISTA = Vista(traduccion="¡Bienvenido, viajero!", original="Welcome, traveler!", pendiente=False)
 
 
-def capturar_centro(ventana) -> np.ndarray:
-    import mss
-
-    escala = ventana.screen().devicePixelRatio()
-    centro = ventana.geometry().center()
-    with mss.MSS() as sesion:
-        rectangulo = {
-            "left": round((centro.x() - 40) * escala),
-            "top": round((centro.y() - 20) * escala),
-            "width": round(80 * escala),
-            "height": round(40 * escala),
-        }
-        return np.asarray(sesion.grab(rectangulo))[:, :, :3]
-
-
 def crear_overlay(vista: Vista | None) -> VentanaOverlay:
     ventana = VentanaOverlay(QRect(120, 120, 700, 180), 1.0, CONFIG)
     ventana.mostrar(vista)
     ventana.show()
     return ventana
-
-
-def tiene_fondo_del_overlay(imagen: np.ndarray) -> bool:
-    # Fondo opaco (14, 13, 11) en BGR: (11, 13, 14).
-    return bool(np.all(np.abs(imagen.astype(int) - [11, 13, 14]) <= 3, axis=-1).mean() > 0.3)
 
 
 def test_el_overlay_se_dibuja(app):

@@ -119,3 +119,25 @@ def test_un_cambio_externo_actualiza_la_pestana(panel, ruta):
 def test_el_estado_del_servidor_llega_a_la_barra(panel):
     panel.cambiar_conexion(False)
     assert "sin conexión" in panel.ventana_ajustes.texto_estado()
+
+
+def test_acomodar_oculta_el_overlay_y_cancelar_lo_restaura(panel):
+    panel.pestana_pantalla.boton_acomodar.click()
+    assert panel.modo_acomodar is not None
+    assert not panel.overlay.isVisible()
+    panel.modo_acomodar.cancelar()
+    assert panel.modo_acomodar is None
+    assert panel.overlay.isVisible()
+
+
+def test_acomodar_y_guardar_actualiza_el_menu_y_el_overlay(panel, ruta):
+    panel.acomodar()
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    QTest.keyClick(panel.modo_acomodar.marco_region, Qt.Key.Key_Right, Qt.KeyboardModifier.ShiftModifier)
+    QTest.keyClick(panel.modo_acomodar.marco_region, Qt.Key.Key_Return)
+    assert cargar_configuracion(ruta).captura.izquierda == 20
+    assert panel.pestana_pantalla.region_izquierda.value() == 20
+    assert panel.config.captura.izquierda == 20
+    assert panel.overlay.isVisible()

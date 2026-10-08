@@ -23,10 +23,11 @@ from traductor.configuracion import (
     ErrorConfiguracion,
     cargar_configuracion,
 )
+from traductor.ui.acomodar import ModoAcomodar
 from traductor.ui.menu.escritor import EscritorConfig
 from traductor.ui.menu.pantalla import PestanaPantalla
 from traductor.ui.menu.ventana import VentanaAjustes
-from traductor.ui.modelo_overlay import EstadoOverlay, calcular_rectangulo, url_websocket
+from traductor.ui.modelo_overlay import EstadoOverlay, Vista, calcular_rectangulo, url_websocket
 from traductor.ui.overlay import (
     ClienteWebSocket,
     VentanaOverlay,
@@ -141,11 +142,49 @@ class AppPanel(QObject):
         # El overlay sigue a los controles en el acto; el archivo se escribe después.
         self.pestana_pantalla.vista_previa.connect(self.aplicar_configuracion)
         self.pestana_pantalla.elegir_sobre_captura_pedido.connect(self.elegir_sobre_captura)
+        self.pestana_pantalla.acomodar_pedido.connect(self.acomodar)
+        self.modo_acomodar: ModoAcomodar | None = None
+        self._ajustes_visibles_al_acomodar = False
         self.configuracion_cambiada.connect(
             lambda nueva: self.ventana_ajustes.cambio_externo(nueva, self.vigilante.hash_actual)
         )
         self.estado_servidor.connect(self.ventana_ajustes.mostrar_estado_servidor)
         self.conexion_servidor.connect(self.ventana_ajustes.cambiar_conexion)
+
+    def acomodar(self) -> None:
+        """Abre el modo "Acomodar en pantalla" con la región y el overlay sobre el juego."""
+        if self.modo_acomodar is not None:
+            return
+        try:
+            monitor = buscar_monitor(self.config.captura.monitor)
+        except ErrorCaptura as error:
+            self.ultimo_error_config = str(error)
+            return
+        vista = self.overlay.vista or Vista(
+            traduccion="Así se verá la traducción del diálogo.", original="", pendiente=False
+        )
+        modo = ModoAcomodar(self.config, monitor, vista, self.escritor)
+        self._ajustes_visibles_al_acomodar = self.ventana_ajustes.isVisible()
+        self.overlay.hide()
+        self.ventana_ajustes.hide()  # no tapar los marcos
+        if not modo.abrir():
+            self.ultimo_error_config = (
+                "No se pudo excluir los marcos de la captura (requiere Windows 10 2004 o "
+                "posterior); usa los valores numéricos del menú."
+            )
+            self._al_terminar_acomodar(False)
+            return
+        modo.terminado.connect(self._al_terminar_acomodar)
+        self.modo_acomodar = modo
+
+    def _al_terminar_acomodar(self, guardado: bool) -> None:
+        modo, self.modo_acomodar = self.modo_acomodar, None
+        if guardado and modo is not None and modo.config_resultante is not None:
+            self.ventana_ajustes.cargar(modo.config_resultante)
+            self.aplicar_configuracion(modo.config_resultante)
+        self.overlay.setVisible(self._overlay_visible(self.config))
+        if self._ajustes_visibles_al_acomodar:
+            self.ventana_ajustes.show()
 
     def elegir_sobre_captura(self) -> None:
         """Congela el monitor y deja marcar la región con el selector."""
@@ -236,6 +275,8 @@ class AppPanel(QObject):
     def cerrar(self) -> None:
         """Detiene la conexión y la vigilancia y cierra las ventanas."""
         self._temporizador.stop()
+        if self.modo_acomodar is not None:
+            self.modo_acomodar.cancelar()
         if self._cliente is not None:
             self._cliente.detener()
         self.escritor.escribir_ya()  # no perder cambios del menú aún sin escribir

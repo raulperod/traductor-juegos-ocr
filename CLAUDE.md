@@ -33,8 +33,8 @@ ollama pull gemma2:9b                        # modelo de [ollama].modelo (~5.4 G
 python scripts\seleccionar_region.py         # marcar la caja de diálogo con el mouse
 python scripts\iniciar_servidor.py           # todo junto: abre http://127.0.0.1:8765/
                                              # (config.toml se aplica en vivo mientras corre)
-python scripts\iniciar_servidor.py --overlay # además, traducción encima del juego
-python scripts\iniciar_overlay.py            # solo el overlay (servidor ya en marcha)
+python scripts\iniciar_servidor.py --sin-panel # sin el panel (ícono ▼, menú y overlay)
+python scripts\iniciar_panel.py              # solo el panel (si se cerró con Salir)
 
 python scripts\probar_captura.py --listar-monitores
 python scripts\probar_captura.py --retraso 5
@@ -73,8 +73,12 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
 | `traductor/vigilancia.py` | `VigilanteConfiguracion.revisar()`: configuración nueva, error o `None` si el contenido (hash) no cambió. |
 | `traductor/web/` | Página sin frameworks: `index.html`, `estilos.css`, `app.js` (WebSocket con reconexión). |
 | `traductor/ui/modelo_overlay.py` | Lógica sin Qt: `EstadoOverlay` (qué mostrar según los mensajes), geometría del overlay, correspondencia monitor↔pantalla, coordenadas del selector. |
-| `traductor/ui/overlay.py` | `VentanaOverlay` (transparente, sin clics, excluida de la captura), `ClienteWebSocket` (QThread) e ícono en la bandeja. |
-| `traductor/ui/selector_region.py` | `SelectorRegion`: arrastrar un rectángulo sobre una captura congelada del monitor. |
+| `traductor/ui/overlay.py` | `VentanaOverlay` (transparente, sin clics, excluida de la captura; `aplicar()` en vivo), `dibujar_overlay()`, `ClienteWebSocket` (QThread), `crear_icono()`. |
+| `traductor/ui/panel.py` | `AppPanel`: el proceso de escritorio (ícono ▼ en la bandeja, menú de ajustes, overlay, cliente WebSocket); vigila `config.toml` cada 0.5 s y aplica `[captura]`/`[overlay]` al overlay. `bloquear_instancia_unica()` evita dos paneles. |
+| `traductor/ui/menu/` | Menú de ajustes: `escritor.py` (`EscritorConfig`: junta cambios y escribe a los 500 ms), `ventana.py` (`VentanaAjustes`: pestañas, barra de estado, "Restaurar al abrir"), `pantalla.py` (pestaña Pantalla). |
+| `traductor/ui/acomodar.py` | Modo "Acomodar en pantalla": `MarcoEditable`/`MarcoRegion`/`MarcoOverlay` arrastrables sobre el juego y `ModoAcomodar` (Guardar/Cancelar). |
+| `traductor/ui/geometria.py` | Lógica sin Qt para arrastrar, redimensionar y mover con flechas (píxeles físicos). |
+| `traductor/ui/selector_region.py` | `SelectorRegion`: arrastrar un rectángulo sobre una captura congelada del monitor (corre su propio `QEventLoop`). |
 | `scripts/` | Scripts de prueba y diagnóstico, ejecutables directamente. |
 | `tests/` | Pruebas con pytest. |
 | `capturas/`, `modelos/`, `cache/` | Salida de scripts, modelos descargados y caché de traducciones (ignorados por git). |
@@ -133,9 +137,26 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
   estabilizador emite `FinDialogo` y el canal difunde `estado` con
   `dialogo_visible: false` (el overlay se vacía, la página atenúa). Tras un
   cierre, un diálogo igual al anterior se vuelve a emitir (nueva aparición).
+- **Panel y menú**: un solo proceso Qt (ícono, menú y overlay); el clic
+  izquierdo en el ▼ abre los ajustes. El menú escribe con `EscritorConfig`
+  (retardo de 500 ms, sin escribir a cada paso de un control) y previsualiza
+  `[captura]`/`[overlay]` en el overlay en el acto (`vista_previa`). Al volver
+  un cambio por la vigilancia, los controles se recargan solo si no es propio
+  (`es_propio(hash)`) y no hay cambios sin escribir (`hay_pendientes`).
+  "Restaurar al abrir" compara con el archivo leído en ese momento, no con
+  una copia (la vigilancia llega hasta 0.5 s tarde). Los spinboxes usan
+  `setKeyboardTracking(False)` para no guardar valores a medio teclear.
+- **Bucles anidados de Qt**: desde el panel ya hay un bucle en marcha; nunca
+  llamar a `app.exec()` desde una acción (vuelve enseguida). Usar un
+  `QEventLoop` local, como `seleccionar_region()`.
+- **Modo Acomodar**: con el overlay "sobre la región" hay un solo marco (dos
+  superpuestos no se podrían agarrar por separado); con encima/debajo, el
+  marco del overlay sigue a la región hasta que se lo mueve, y moverlo lo
+  guarda como `posicion = "personalizada"`. Nada se escribe hasta Guardar.
 - **Overlay y captura**: el overlay usa `SetWindowDisplayAffinity(...,
-  WDA_EXCLUDEFROMCAPTURE)`; si falla, se niega a ponerse "sobre_region" porque
-  el OCR leería la traducción. `tests/test_ui_qt.py` verifica que mss no lo ve.
+  WDA_EXCLUDEFROMCAPTURE)`; si falla, no se muestra con "sobre_region" porque
+  el OCR leería la traducción. Lo mismo vale para toda ventana que pueda quedar
+  sobre el juego (menú, marcos y barra de Acomodar). `tests/test_ui_qt.py` verifica que mss no lo ve.
 - **Qt y DPI**: crear `QApplication` **antes** de usar mss (Qt fija la
   conciencia de DPI del proceso). La región está en píxeles físicos; Qt usa
   lógicos (físicos / `devicePixelRatio`; esta PC: 4K al 300 %). El selector
@@ -177,8 +198,9 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
   (se omite si falta el idioma); la traducción, con el modelo real (se omite si
   no está instalado); Ollama, contra un servidor falso que imita su API (y
   con el real si está corriendo); el servidor, con `TestClient` y
-  fuente/traductor falsos; el overlay, con ventanas Qt reales durante menos de
-  un segundo (`test_ui_qt.py`).
+  fuente/traductor falsos; el overlay, el panel, el menú y Acomodar, con
+  ventanas Qt reales durante menos de un segundo (`tests/conftest.py` da la
+  `QApplication` y ayudantes como `esperar_qt` y `capturar_centro`).
   La captura de pantalla real se verifica con los scripts de diagnóstico.
 
 ## Notas
