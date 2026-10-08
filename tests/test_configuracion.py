@@ -14,6 +14,7 @@ from traductor.configuracion import (
     ConfigPreprocesado,
     ConfigServidor,
     ConfigTraduccion,
+    ErrorArchivoEnUso,
     ErrorConfiguracion,
     cargar_configuracion,
     cargar_configuracion_desde_texto,
@@ -282,7 +283,8 @@ def test_guardar_valores_bloqueo_persistente_es_error_y_no_deja_temporales(tmp_p
         raise PermissionError("archivo en uso")
 
     monkeypatch.setattr(Path, "replace", siempre_bloqueado)
-    with pytest.raises(ErrorConfiguracion, match="No se pudo escribir"):
+    # ErrorArchivoEnUso es un ErrorConfiguracion: quien reintenta puede distinguirlo.
+    with pytest.raises(ErrorArchivoEnUso, match="No se pudo escribir"):
         guardar_valores(ruta, {"overlay": {"tamano_letra": 40}})
     assert ruta.read_text(encoding="utf-8") == CONFIG_VALIDA
     assert [archivo.name for archivo in tmp_path.iterdir()] == ["config.toml"]

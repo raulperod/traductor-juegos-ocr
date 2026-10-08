@@ -43,6 +43,10 @@ class ErrorConfiguracion(Exception):
     """El archivo de configuración falta, no se puede leer o tiene valores inválidos."""
 
 
+class ErrorArchivoEnUso(ErrorConfiguracion):
+    """No se pudo escribir config.toml porque otro programa lo tenía abierto; se puede reintentar."""
+
+
 @dataclass(frozen=True)
 class ConfigCaptura:
     """Región de pantalla a capturar, en píxeles físicos relativos al monitor."""
@@ -376,7 +380,7 @@ def _escribir_atomico(ruta: Path, datos: bytes) -> None:
             # Otro proceso (servidor o panel) puede estar leyendo el archivo justo ahora.
             if intento == REINTENTOS_ESCRITURA:
                 temporal.unlink(missing_ok=True)
-                raise ErrorConfiguracion(
+                raise ErrorArchivoEnUso(
                     f"No se pudo escribir {ruta}: el archivo está en uso por otro programa"
                 ) from None
             time.sleep(ESPERA_REINTENTO_S)
