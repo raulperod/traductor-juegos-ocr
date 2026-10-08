@@ -1,11 +1,13 @@
 """Ejecuta el bucle de captura y muestra cada diálogo estabilizado con su hora.
 
 Con --detalle muestra además cada ciclo (diferencia de imagen, duración del
-OCR y texto leído), útil para ajustar los valores de [bucle].
+OCR y texto leído), útil para ajustar los valores de [bucle]. Con --traducir
+muestra la traducción debajo de cada diálogo.
 
 Uso:
     python scripts/ejecutar_bucle.py
     python scripts/ejecutar_bucle.py --detalle
+    python scripts/ejecutar_bucle.py --traducir
 Detener con Ctrl+C.
 """
 
@@ -31,6 +33,7 @@ from traductor.configuracion import (  # noqa: E402
 )
 from traductor.estabilizador import Dialogo  # noqa: E402
 from traductor.ocr import ErrorOCR, OCRWindows  # noqa: E402
+from traductor.traduccion import ErrorTraduccion, Traductor, crear_traductor  # noqa: E402
 
 LARGO_MAXIMO_DETALLE = 90
 
@@ -71,6 +74,9 @@ def leer_argumentos() -> argparse.Namespace:
     analizador.add_argument(
         "--detalle", action="store_true", help="muestra también cada ciclo del bucle"
     )
+    analizador.add_argument(
+        "--traducir", action="store_true", help="muestra la traducción de cada diálogo"
+    )
     return analizador.parse_args()
 
 
@@ -88,13 +94,23 @@ def linea_detalle(resultado: ResultadoCiclo) -> str:
     return f"    dif {resultado.diferencia:6.1f}  {ocr} | {texto}"
 
 
-async def mostrar_ciclos(bucle: BucleCaptura, estadisticas: Estadisticas, detalle: bool) -> None:
+async def mostrar_ciclos(
+    bucle: BucleCaptura,
+    estadisticas: Estadisticas,
+    detalle: bool,
+    traductor: Traductor | None,
+) -> None:
     async for resultado in bucle.ejecutar():
         estadisticas.registrar(resultado)
         if detalle:
             print(linea_detalle(resultado))
-        if resultado.dialogo is not None:
-            print(linea_dialogo(resultado.dialogo))
+        if resultado.dialogo is None:
+            continue
+        print(linea_dialogo(resultado.dialogo))
+        if traductor is not None:
+            inicio = time.perf_counter()
+            traduccion = await traductor.traducir(resultado.dialogo.texto)
+            print(f"           → {traduccion}  ({(time.perf_counter() - inicio) * 1000:.0f} ms)")
 
 
 def main() -> int:
@@ -102,8 +118,9 @@ def main() -> int:
     try:
         config = cargar_configuracion(argumentos.config)
         motor = OCRWindows(config.ocr.idioma)
+        traductor = crear_traductor(config) if argumentos.traducir else None
         capturador = CapturadorRegion(config.captura)
-    except (ErrorConfiguracion, ErrorCaptura, ErrorOCR) as error:
+    except (ErrorConfiguracion, ErrorCaptura, ErrorOCR, ErrorTraduccion) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
 
@@ -116,10 +133,10 @@ def main() -> int:
     bucle = BucleCaptura(capturador, motor, config.preprocesado, config.bucle)
     try:
         with capturador:
-            asyncio.run(mostrar_ciclos(bucle, estadisticas, argumentos.detalle))
+            asyncio.run(mostrar_ciclos(bucle, estadisticas, argumentos.detalle, traductor))
     except KeyboardInterrupt:
         pass
-    except ErrorOCR as error:
+    except (ErrorOCR, ErrorTraduccion) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
     finally:

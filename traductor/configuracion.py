@@ -15,6 +15,7 @@ from typing import Any
 RUTA_PREDETERMINADA = Path(__file__).resolve().parent.parent / "config.toml"
 
 BINARIZACIONES = ("ninguna", "otsu", "umbral")
+MOTORES_TRADUCCION = ("argos",)
 
 
 class ErrorConfiguracion(Exception):
@@ -61,11 +62,29 @@ class ConfigBucle:
 
 
 @dataclass(frozen=True)
+class ConfigTraduccion:
+    motor: str
+    cache: bool
+    ruta_cache: Path
+    """Ruta absoluta; en el archivo puede ser relativa a la carpeta de config.toml."""
+
+
+@dataclass(frozen=True)
+class ConfigArgos:
+    ruta_modelo: Path
+    """Ruta absoluta; en el archivo puede ser relativa a la carpeta de config.toml."""
+    hilos: int
+    """Hilos de CPU para CTranslate2; 0 = automático."""
+
+
+@dataclass(frozen=True)
 class Configuracion:
     captura: ConfigCaptura
     preprocesado: ConfigPreprocesado
     ocr: ConfigOCR
     bucle: ConfigBucle
+    traduccion: ConfigTraduccion
+    argos: ConfigArgos
 
 
 def cargar_configuracion(ruta: Path | str = RUTA_PREDETERMINADA) -> Configuracion:
@@ -84,6 +103,8 @@ def cargar_configuracion(ruta: Path | str = RUTA_PREDETERMINADA) -> Configuracio
         preprocesado=_leer_preprocesado(_obtener_seccion(datos, "preprocesado")),
         ocr=_leer_ocr(_obtener_seccion(datos, "ocr")),
         bucle=_leer_bucle(_obtener_seccion(datos, "bucle")),
+        traduccion=_leer_traduccion(_obtener_seccion(datos, "traduccion"), ruta.parent),
+        argos=_leer_argos(_obtener_seccion(datos, "argos"), ruta.parent),
     )
 
 
@@ -128,6 +149,23 @@ def _leer_bucle(valores: dict[str, Any]) -> ConfigBucle:
         tiempo_estable_ms=seccion.entero("tiempo_estable_ms", minimo=0, maximo=10_000),
         min_caracteres=seccion.entero("min_caracteres", minimo=1, maximo=100),
         similitud_repetida=seccion.decimal("similitud_repetida", minimo=0.5, maximo=1.0),
+    )
+
+
+def _leer_traduccion(valores: dict[str, Any], carpeta_base: Path) -> ConfigTraduccion:
+    seccion = _LectorSeccion("traduccion", valores)
+    return ConfigTraduccion(
+        motor=seccion.opcion("motor", MOTORES_TRADUCCION),
+        cache=seccion.booleano("cache"),
+        ruta_cache=seccion.ruta("ruta_cache", carpeta_base),
+    )
+
+
+def _leer_argos(valores: dict[str, Any], carpeta_base: Path) -> ConfigArgos:
+    seccion = _LectorSeccion("argos", valores)
+    return ConfigArgos(
+        ruta_modelo=seccion.ruta("ruta_modelo", carpeta_base),
+        hilos=seccion.entero("hilos", minimo=0, maximo=64),
     )
 
 
@@ -178,6 +216,11 @@ class _LectorSeccion:
         if not isinstance(valor, str) or not valor.strip():
             raise self._error(clave, "debe ser un texto no vacío", valor)
         return valor.strip()
+
+    def ruta(self, clave: str, carpeta_base: Path) -> Path:
+        """Ruta absoluta; si en el archivo es relativa, se toma desde carpeta_base."""
+        ruta = Path(self.texto(clave))
+        return ruta if ruta.is_absolute() else (carpeta_base / ruta).resolve()
 
     def _obtener(self, clave: str) -> Any:
         if clave not in self._valores:

@@ -26,12 +26,15 @@ futuras). Comandos en PowerShell desde la raíz del proyecto:
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements-dev.txt
+python scripts\instalar_modelo_argos.py      # modelo en→es (87.5 MB) en modelos/
 
 python scripts\probar_captura.py --listar-monitores
 python scripts\probar_captura.py --retraso 5
 python scripts\diagnosticar_ocr.py --retraso 5
 python scripts\diagnosticar_ocr.py --imagen capturas\region_<fecha>.png --escala 2 --invertir
 python scripts\ejecutar_bucle.py --detalle
+python scripts\ejecutar_bucle.py --traducir
+python scripts\traducir_texto.py "Welcome, traveler!"
 pytest
 ```
 
@@ -50,9 +53,13 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
 | `traductor/estabilizador.py` | `EstabilizadorTexto` (lógica pura): emite un `Dialogo` cuando el texto deja de cambiar, sin repetir el último. |
 | `traductor/bucle.py` | `BucleCaptura`: une captura → cambio → preprocesado → OCR → estabilizador; `ejecutar()` es un generador async con un `ResultadoCiclo` por vuelta. |
 | `traductor/imagen.py` | Utilidades de imagen compartidas (`leer_imagen`, `guardar_png`). |
+| `traductor/traduccion/base.py` | Interfaz `Traductor` (`async traducir(texto, contexto)`) y `ErrorTraduccion`. |
+| `traductor/traduccion/argos.py` | `TraductorArgos`: modelo de Argos con CTranslate2 + SentencePiece (sin el paquete `argostranslate`, que arrastra torch). Divide en oraciones y traduce en lote. Instalación y verificación del modelo. |
+| `traductor/traduccion/cache.py` | `TraductorConCache`: envuelve cualquier `Traductor`; caché SQLite con clave (motor, texto). |
+| `traductor/traduccion/__init__.py` | `crear_traductor(config)`: motor de `[traduccion]` + caché si está activada. |
 | `scripts/` | Scripts de prueba y diagnóstico, ejecutables directamente. |
 | `tests/` | Pruebas con pytest. |
-| `capturas/` | Salida de los scripts (ignorada por git). |
+| `capturas/`, `modelos/`, `cache/` | Salida de scripts, modelos descargados y caché de traducciones (ignorados por git). |
 
 ## Convenciones
 
@@ -72,27 +79,42 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
   incompleto.
 - **Tiempo inyectable**: la lógica que depende del tiempo (`EstabilizadorTexto`,
   `BucleCaptura`) recibe el instante o un `reloj` para probarse sin esperas.
+- **Traducción asíncrona**: `Traductor.traducir()` es `async`; el trabajo de CPU
+  va en `asyncio.to_thread` para no bloquear el bucle ni el servidor. La caché
+  SQLite se usa desde el hilo del bucle de eventos.
+- **Runtime de C++ (msvcp140.dll)**: `traductor/__init__.py` precarga la DLL del
+  sistema antes de que se importe winrt, que trae una copia vieja (14.29) que
+  hace caer a sentencepiece con un access violation. No importar winrt fuera
+  del paquete `traductor` ni antes que él. Requiere el redistribuible de
+  Visual C++ 14.40 o superior.
 - **Coordenadas**: píxeles físicos relativos al monitor elegido. mss activa la
   conciencia de DPI, así que el escalado de Windows no las afecta.
 - **Configuración**: cada sección de `config.toml` se corresponde con una
   dataclass `frozen` en `configuracion.py`, validada al cargar con mensajes
-  claros. Las secciones nuevas se agregan en la fase que las usa.
+  claros. Las secciones nuevas se agregan en la fase que las usa. Las rutas
+  relativas se resuelven desde la carpeta de `config.toml` (`_LectorSeccion.ruta`).
 - **Errores del usuario** (config inválido, región fuera del monitor, idioma de
-  OCR no instalado) usan excepciones propias (`ErrorConfiguracion`,
-  `ErrorCaptura`, `ErrorOCR`). Los scripts las muestran como un mensaje sin traceback.
+  OCR no instalado, modelo faltante) usan excepciones propias
+  (`ErrorConfiguracion`, `ErrorCaptura`, `ErrorOCR`, `ErrorTraduccion`). Los
+  scripts las muestran como un mensaje sin traceback.
 - **Leer y guardar imágenes** con `leer_imagen` y `guardar_png`, no con
   `cv2.imread`/`cv2.imwrite`: estos fallan en silencio con rutas no ASCII en Windows.
 - **Scripts**: agregan la raíz del proyecto a `sys.path` para importar
   `traductor` sin instalarlo.
 - **Pruebas**: cubren la lógica pura (configuración, preprocesado, cálculos,
   estabilización). El OCR se prueba con texto sintético y el OCR real de Windows
-  (se omite si falta el idioma). La captura de pantalla real se verifica con los
-  scripts de diagnóstico.
+  (se omite si falta el idioma); la traducción, con el modelo real (se omite si
+  no está instalado). La captura de pantalla real se verifica con los scripts
+  de diagnóstico.
 
 ## Notas
 
 - Los juegos en **pantalla completa exclusiva** pueden capturarse en negro con
   captura estándar. Solución: usar modo ventana sin bordes.
+- El servidor de modelos de Argos (`argos-net.com`) rechaza el User-Agent por
+  defecto de urllib; el instalador usa `ArgosTranslate`.
+- Calidad de Argos: correcta para frases simples, con errores en vocabulario
+  menos común (p. ej. "wares" → "guerras"). Ollama (fase 6) apunta a mejorarla.
 
 ## Fases
 
@@ -101,7 +123,7 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
    con preprocesado ajustable y script de diagnóstico.
 3. ✅ Bucle de captura con detección de cambio y de texto estabilizado (el diálogo
    aparece letra por letra); no reprocesar líneas repetidas.
-4. Interfaz `Traductor`, motor Argos Translate en→es y caché de traducciones.
+4. ✅ Interfaz `Traductor`, motor Argos Translate en→es y caché de traducciones.
 5. FastAPI + WebSocket + página HTML/JS con original, traducción e historial.
 6. Motor Ollama con contexto de líneas previas y respaldo automático a Argos.
 7. (Opcional) Selector visual de región y overlay transparente con PySide6.

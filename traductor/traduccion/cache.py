@@ -1,0 +1,68 @@
+"""Caché persistente de traducciones en SQLite."""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Sequence
+from pathlib import Path
+
+from traductor.traduccion.base import ErrorTraduccion, Traductor
+
+_ESQUEMA = """
+CREATE TABLE IF NOT EXISTS traducciones (
+    motor TEXT NOT NULL,
+    original TEXT NOT NULL,
+    traduccion TEXT NOT NULL,
+    creada TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (motor, original)
+)
+"""
+
+
+class TraductorConCache:
+    """Envuelve un Traductor y guarda cada traducción en SQLite.
+
+    La clave es el nombre del motor más el texto original, así que las
+    traducciones de motores distintos no se mezclan. Debe usarse desde el
+    mismo hilo que la creó (el del bucle de eventos).
+    """
+
+    def __init__(self, traductor: Traductor, ruta: Path) -> None:
+        self._traductor = traductor
+        self.nombre = traductor.nombre
+        try:
+            ruta.parent.mkdir(parents=True, exist_ok=True)
+            self._conexion = sqlite3.connect(ruta)
+            self._conexion.execute(_ESQUEMA)
+        except (sqlite3.Error, OSError) as error:
+            raise ErrorTraduccion(
+                f"No se pudo abrir la caché de traducciones {ruta}: {error}. "
+                "Si el archivo está dañado, bórralo y se creará de nuevo."
+            ) from None
+
+    async def traducir(self, texto: str, contexto: Sequence[str] = ()) -> str:
+        guardada = self.buscar(texto)
+        if guardada is not None:
+            return guardada
+        traduccion = await self._traductor.traducir(texto, contexto)
+        if traduccion:
+            self._guardar(texto, traduccion)
+        return traduccion
+
+    def buscar(self, texto: str) -> str | None:
+        """Devuelve la traducción guardada, o None si no está en la caché."""
+        fila = self._conexion.execute(
+            "SELECT traduccion FROM traducciones WHERE motor = ? AND original = ?",
+            (self.nombre, texto),
+        ).fetchone()
+        return fila[0] if fila else None
+
+    def cerrar(self) -> None:
+        self._conexion.close()
+
+    def _guardar(self, texto: str, traduccion: str) -> None:
+        with self._conexion:
+            self._conexion.execute(
+                "INSERT OR REPLACE INTO traducciones (motor, original, traduccion) VALUES (?, ?, ?)",
+                (self.nombre, texto, traduccion),
+            )

@@ -4,9 +4,11 @@ import pytest
 
 from traductor.configuracion import (
     RUTA_PREDETERMINADA,
+    ConfigArgos,
     ConfigBucle,
     ConfigCaptura,
     ConfigOCR,
+    ConfigTraduccion,
     ConfigPreprocesado,
     ErrorConfiguracion,
     cargar_configuracion,
@@ -38,6 +40,15 @@ umbral_cambio = 2.5
 tiempo_estable_ms = 500
 min_caracteres = 3
 similitud_repetida = 0.9
+
+[traduccion]
+motor = "argos"
+cache = true
+ruta_cache = "cache/traducciones.sqlite"
+
+[argos]
+ruta_modelo = "modelos/argos-en_es"
+hilos = 0
 """
 
 
@@ -71,6 +82,33 @@ def test_carga_todas_las_secciones(tmp_path):
         min_caracteres=3,
         similitud_repetida=0.9,
     )
+    assert config.traduccion == ConfigTraduccion(
+        motor="argos", cache=True, ruta_cache=(tmp_path / "cache/traducciones.sqlite").resolve()
+    )
+    assert config.argos == ConfigArgos(
+        ruta_modelo=(tmp_path / "modelos/argos-en_es").resolve(), hilos=0
+    )
+
+
+def test_rutas_relativas_se_toman_desde_la_carpeta_del_config(tmp_path, monkeypatch):
+    subcarpeta = tmp_path / "otra"
+    subcarpeta.mkdir()
+    monkeypatch.chdir(tmp_path)  # el directorio actual no debe influir
+    config = cargar_configuracion(escribir_config(subcarpeta, CONFIG_VALIDA))
+    assert config.argos.ruta_modelo == (subcarpeta / "modelos/argos-en_es").resolve()
+
+
+def test_ruta_absoluta_se_respeta(tmp_path):
+    absoluta = (tmp_path / "en otro lado" / "modelo").resolve()
+    config = cargar_con_cambio(
+        tmp_path, 'ruta_modelo = "modelos/argos-en_es"', f"ruta_modelo = '{absoluta}'"
+    )
+    assert config.argos.ruta_modelo == absoluta
+
+
+def test_rechaza_motor_desconocido(tmp_path):
+    with pytest.raises(ErrorConfiguracion, match=r"\[traduccion\]\.motor debe ser uno de"):
+        cargar_con_cambio(tmp_path, 'motor = "argos"', 'motor = "google"')
 
 
 def test_escala_entera_se_convierte_a_decimal(tmp_path):
@@ -98,7 +136,9 @@ def test_sintaxis_invalida(tmp_path):
         cargar_configuracion(escribir_config(tmp_path, "[captura\nmonitor = 1"))
 
 
-@pytest.mark.parametrize("seccion", ["captura", "preprocesado", "ocr", "bucle"])
+@pytest.mark.parametrize(
+    "seccion", ["captura", "preprocesado", "ocr", "bucle", "traduccion", "argos"]
+)
 def test_falta_seccion(tmp_path, seccion):
     with pytest.raises(ErrorConfiguracion, match=rf"Falta la sección \[{seccion}\]"):
         cargar_con_cambio(tmp_path, f"[{seccion}]", "[otra]")

@@ -10,3 +10,7 @@ winrt-Windows.Globalization>=3.2
 winrt-Windows.Graphics.Imaging>=3.2
 winrt-Windows.Media.Ocr>=3.2
 winrt-Windows.Storage.Streams>=3.2
+
+# Traducción con modelos de Argos Translate
+ctranslate2>=4.0,<5
+sentencepiece>=0.2,<0.3

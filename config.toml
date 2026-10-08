@@ -1,5 +1,6 @@
 # Configuración del traductor de diálogos.
-# Las secciones de traducción y servidor se agregarán en sus fases.
+# La sección del servidor se agregará en su fase.
+# Las rutas relativas se toman desde la carpeta de este archivo.
 
 [captura]
 # Número de monitor (1 = principal). Ver: python scripts\probar_captura.py --listar-monitores
@@ -51,3 +52,16 @@ min_caracteres = 3
 # Similitud (0.5 a 1.0) a partir de la cual un texto se considera repetición
 # del último diálogo (tolera pequeñas variaciones del OCR).
 similitud_repetida = 0.9
+
+[traduccion]
+# Motor de traducción: "argos".
+motor = "argos"
+# Guarda cada traducción para no repetirla; persiste entre sesiones.
+cache = true
+ruta_cache = "cache/traducciones.sqlite"
+
+[argos]
+# Modelo en->es. Para instalarlo: python scripts\instalar_modelo_argos.py
+ruta_modelo = "modelos/argos-en_es"
+# Hilos de CPU para traducir; 0 = automático.
+hilos = 0
