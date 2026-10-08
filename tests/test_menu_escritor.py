@@ -131,3 +131,17 @@ def test_archivo_sin_utf8_o_inexistente_emite_fallo_sin_lanzar(escritor, ruta):
     assert "No se encontró" in escritor.registro["fallo"][-1]
     assert not ruta.exists()  # no crea un config.toml a medias
 
+
+
+def test_una_version_propia_se_reconoce_una_sola_vez(escritor, ruta):
+    escritor.cambiar("overlay", "tamano_letra", 40)
+    escritor.escribir_ya()
+    hash_40 = escritor.registro["guardado"][-1]
+    escritor.cambiar("overlay", "tamano_letra", 50)
+    escritor.escribir_ya()
+    hash_50 = escritor.registro["guardado"][-1]
+    # La vigilancia vio solo la última versión; la de 40 quedó en el medio.
+    assert escritor.es_propio(hash_50)
+    # Dejar el archivo a mano igual a la versión de 40 es un cambio externo:
+    # los controles (que muestran 50) deben recargarse.
+    assert not escritor.es_propio(hash_40)

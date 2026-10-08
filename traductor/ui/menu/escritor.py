@@ -75,5 +75,14 @@ class EscritorConfig(QObject):
         self.guardado.emit(hash_escrito)
 
     def es_propio(self, hash_: str | None) -> bool:
-        """Si ese hash lo escribió este escritor (para no recargar los controles con su propio cambio)."""
-        return hash_ in self._propios
+        """Si ese hash lo escribió este escritor (para no recargar los controles con su propio cambio).
+
+        Cada versión propia se reconoce una sola vez, junto con las anteriores que la
+        vigilancia no llegó a ver: si después alguien deja el archivo a mano igual a
+        una de ellas, es un cambio externo.
+        """
+        if hash_ not in self._propios:
+            return False
+        while self._propios.popleft() != hash_:
+            pass
+        return True
