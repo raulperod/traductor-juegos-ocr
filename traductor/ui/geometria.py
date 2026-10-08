@@ -39,7 +39,15 @@ def manija_en(x: int, y: int, rect: Rectangulo, margen: int) -> Manija | None:
 
 
 def arrastrar(
-    rect: Rectangulo, manija: Manija, dx: int, dy: int, ancho_monitor: int, alto_monitor: int
+    rect: Rectangulo,
+    manija: Manija,
+    dx: int,
+    dy: int,
+    ancho_monitor: int,
+    alto_monitor: int,
+    *,
+    ancho_minimo: int = ANCHO_MINIMO_SELECCION,
+    alto_minimo: int = ALTO_MINIMO_SELECCION,
 ) -> Rectangulo:
     """Aplica un arrastre: mover todo, o mover los bordes de la manija dejando fijos los opuestos.
 
@@ -56,13 +64,13 @@ def arrastrar(
     izquierda, arriba = rect.izquierda, rect.arriba
     derecha, abajo = rect.izquierda + rect.ancho, rect.arriba + rect.alto
     if "o" in manija:
-        izquierda = _limitar(izquierda + dx, 0, derecha - ANCHO_MINIMO_SELECCION)
+        izquierda = _limitar(izquierda + dx, 0, derecha - ancho_minimo)
     if "e" in manija:
-        derecha = _limitar(derecha + dx, izquierda + ANCHO_MINIMO_SELECCION, ancho_monitor)
+        derecha = _limitar(derecha + dx, izquierda + ancho_minimo, ancho_monitor)
     if "n" in manija:
-        arriba = _limitar(arriba + dy, 0, abajo - ALTO_MINIMO_SELECCION)
+        arriba = _limitar(arriba + dy, 0, abajo - alto_minimo)
     if "s" in manija:
-        abajo = _limitar(abajo + dy, arriba + ALTO_MINIMO_SELECCION, alto_monitor)
+        abajo = _limitar(abajo + dy, arriba + alto_minimo, alto_monitor)
     return Rectangulo(izquierda, arriba, derecha - izquierda, abajo - arriba)
 
 

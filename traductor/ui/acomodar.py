@@ -21,11 +21,17 @@ from PySide6.QtGui import QColor, QFont, QKeyEvent, QMouseEvent, QPainter, QPen
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
 
 from traductor.captura import Monitor
-from traductor.configuracion import ConfigOverlay, Configuracion
+from traductor.configuracion import LIMITES_OVERLAY, ConfigOverlay, Configuracion
 from traductor.ui.geometria import Manija, arrastrar, desplazar, manija_en
 from traductor.ui.menu.escritor import EscritorConfig
 from traductor.ui.menu.ventana import ESTILO
-from traductor.ui.modelo_overlay import Rectangulo, Vista, calcular_rectangulo
+from traductor.ui.modelo_overlay import (
+    ALTO_MINIMO_SELECCION,
+    ANCHO_MINIMO_SELECCION,
+    Rectangulo,
+    Vista,
+    calcular_rectangulo,
+)
 from traductor.ui.overlay import dibujar_overlay, excluir_de_captura, rectangulo_logico
 from traductor.ui.pantallas import pantalla_del_monitor
 
@@ -61,6 +67,8 @@ class MarcoEditable(QWidget):
     seleccionado = Signal()
     guardar_pedido = Signal()
     cancelar_pedido = Signal()
+    TAMANO_MINIMO = (ANCHO_MINIMO_SELECCION, ALTO_MINIMO_SELECCION)
+    """Ancho y alto mínimos (píxeles físicos) al redimensionar."""
 
     def __init__(self, rectangulo: Rectangulo, monitor: Monitor, etiqueta: str) -> None:
         super().__init__()
@@ -118,8 +126,12 @@ class MarcoEditable(QWidget):
         # El mouse se mueve en píxeles lógicos; la geometría trabaja en físicos.
         delta = evento.globalPosition() - inicio
         dx, dy = round(delta.x() * self._escala), round(delta.y() * self._escala)
+        ancho_minimo, alto_minimo = self.TAMANO_MINIMO
         self.cambiar_rectangulo(
-            arrastrar(base, manija, dx, dy, self._monitor.ancho, self._monitor.alto)
+            arrastrar(
+                base, manija, dx, dy, self._monitor.ancho, self._monitor.alto,
+                ancho_minimo=ancho_minimo, alto_minimo=alto_minimo,
+            )
         )
 
     def mouseReleaseEvent(self, _evento: QMouseEvent) -> None:  # noqa: N802
@@ -209,6 +221,9 @@ class MarcoRegion(MarcoEditable):
 
 class MarcoOverlay(MarcoEditable):
     """El overlay, dibujado tal como se verá en el juego."""
+
+    # Lo que acepta [overlay]: más chico, Guardar fallaría (y no guardaría ni la región).
+    TAMANO_MINIMO = (LIMITES_OVERLAY["ancho"][0], LIMITES_OVERLAY["alto"][0])
 
     def __init__(self, rectangulo: Rectangulo, monitor: Monitor, vista: Vista, config: ConfigOverlay) -> None:
         super().__init__(rectangulo, monitor, "Overlay")

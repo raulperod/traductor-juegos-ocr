@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from traductor.captura import Monitor, listar_monitores
-from traductor.configuracion import ConfigCaptura, Configuracion, Valor
+from traductor.configuracion import LIMITES_OVERLAY, ConfigCaptura, Configuracion, Valor
 from traductor.ui.menu.controles import crear_deslizador, crear_spinbox
 from traductor.ui.menu.escritor import EscritorConfig
 from traductor.ui.modelo_overlay import ALTO_MINIMO_SELECCION, ANCHO_MINIMO_SELECCION
@@ -105,7 +105,7 @@ class PestanaPantalla(QWidget):
         self.overlay_posicion.currentIndexChanged.connect(self._al_cambiar_posicion)
         formulario.addRow("Posición", self.overlay_posicion)
 
-        self.overlay_alto = crear_spinbox(40, 4000, " px")
+        self.overlay_alto = crear_spinbox(*LIMITES_OVERLAY["alto"], " px")
         self.overlay_alto.setToolTip("Para encima, debajo y personalizada")
         self.overlay_alto.valueChanged.connect(lambda valor: self._cambiar("overlay", "alto", valor))
         formulario.addRow("Alto", self.overlay_alto)

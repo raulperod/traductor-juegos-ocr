@@ -72,3 +72,10 @@ def test_desplazar_en_el_borde_no_sale_del_monitor():
     en_el_borde = Rectangulo(ANCHO - 400, 0, 400, 200)
     assert desplazar(en_el_borde, "derecha", True, ANCHO, ALTO) == en_el_borde
     assert desplazar(en_el_borde, "arriba", False, ANCHO, ALTO) == en_el_borde
+
+
+def test_arrastrar_respeta_un_minimo_propio():
+    rect = Rectangulo(100, 100, 300, 200)
+    assert arrastrar(rect, "s", 0, -1000, 3840, 2160, alto_minimo=40).alto == 40
+    assert arrastrar(rect, "n", 0, 1000, 3840, 2160, alto_minimo=40) == Rectangulo(100, 260, 300, 40)
+    assert arrastrar(rect, "e", -1000, 0, 3840, 2160, ancho_minimo=60).ancho == 60

@@ -144,3 +144,17 @@ def test_no_abre_si_no_se_puede_excluir(app, ruta, monkeypatch):
     assert modo.abrir() is False
     assert not modo.marco_region.isVisible()
     assert not modo.marco_overlay.isVisible()
+
+
+def test_achicar_el_overlay_no_baja_del_alto_que_acepta_config(modo_encima, ruta):
+    # [overlay].alto exige al menos 40 px: un marco más bajo hacía fallar todo el guardado.
+    marco = modo_encima.marco_overlay
+    borde = QPoint(marco.width() // 2, marco.height() - 1)
+    QTest.mousePress(marco, Qt.MouseButton.LeftButton, pos=borde)
+    QTest.mouseMove(marco, borde - QPoint(0, marco.height() * 2))
+    QTest.mouseRelease(marco, Qt.MouseButton.LeftButton, pos=borde - QPoint(0, marco.height() * 2))
+    assert marco.rectangulo.alto == 40
+
+    modo_encima.guardar()
+    overlay = cargar_configuracion(ruta).overlay
+    assert (overlay.posicion, overlay.alto) == ("personalizada", 40)
