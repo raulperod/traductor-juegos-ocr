@@ -26,6 +26,7 @@ from traductor.configuracion import (
 from traductor.ui.acomodar import ModoAcomodar
 from traductor.ui.menu.escritor import EscritorConfig
 from traductor.ui.menu.lectura import PestanaLectura, TrabajadorVistaPrevia
+from traductor.ui.menu.traduccion import PestanaTraduccion, TrabajadorPrueba
 from traductor.ui.menu.pantalla import PestanaPantalla
 from traductor.ui.menu.ventana import VentanaAjustes
 from traductor.ui.modelo_overlay import EstadoOverlay, Vista, calcular_rectangulo, url_websocket
@@ -139,10 +140,15 @@ class AppPanel(QObject):
         self.escritor = EscritorConfig(self.ruta_config)
         self.pestana_pantalla = PestanaPantalla(self.escritor)
         self.pestana_lectura = PestanaLectura(self.escritor, TrabajadorVistaPrevia())
+        self.pestana_traduccion = PestanaTraduccion(self.escritor, TrabajadorPrueba())
         self.ventana_ajustes = VentanaAjustes(
             self.escritor,
             config,
-            [("Pantalla", self.pestana_pantalla), ("Lectura", self.pestana_lectura)],
+            [
+                ("Pantalla", self.pestana_pantalla),
+                ("Lectura", self.pestana_lectura),
+                ("Traducción", self.pestana_traduccion),
+            ],
         )
         # El overlay sigue a los controles en el acto; el archivo se escribe después.
         self.pestana_pantalla.vista_previa.connect(self.aplicar_configuracion)

@@ -2,8 +2,22 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtWidgets import QDoubleSpinBox, QFrame, QScrollArea, QSlider, QSpinBox, QWidget
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QDoubleSpinBox,
+    QFrame,
+    QLineEdit,
+    QScrollArea,
+    QSlider,
+    QSpinBox,
+    QWidget,
+)
+
+from traductor.configuracion import Valor
 
 
 def crear_spinbox(minimo: int, maximo: int, sufijo: str = "") -> QSpinBox:
@@ -48,3 +62,43 @@ def crear_deslizador(minimo: int, maximo: int) -> QSlider:
     deslizador = QSlider(Qt.Orientation.Horizontal)
     deslizador.setRange(minimo, maximo)
     return deslizador
+
+
+def conectar_control(control: QWidget, avisar: Callable[[Valor], None]) -> None:
+    """Llama a avisar(valor) cada vez que el control cambia, con el valor como va en
+    config.toml (decimales redondeados, el dato del combo, el texto sin espacios)."""
+    if isinstance(control, QDoubleSpinBox):
+        control.valueChanged.connect(lambda valor: avisar(round(valor, control.decimals())))
+    elif isinstance(control, QSpinBox):
+        control.valueChanged.connect(avisar)
+    elif isinstance(control, QCheckBox):
+        control.toggled.connect(avisar)
+    elif isinstance(control, QComboBox):
+        control.currentIndexChanged.connect(lambda _indice: avisar(control.currentData()))
+    elif isinstance(control, QLineEdit):
+        control.editingFinished.connect(lambda: avisar(control.text().strip()))
+    else:
+        raise TypeError(f"Control no soportado: {type(control).__name__}")
+
+
+def mostrar_valor(control: QWidget, valor: Valor) -> None:
+    """Muestra el valor en el control; un combo agrega el valor si no lo tiene."""
+    if isinstance(control, (QSpinBox, QDoubleSpinBox)):
+        control.setValue(valor)
+    elif isinstance(control, QCheckBox):
+        control.setChecked(bool(valor))
+    elif isinstance(control, QComboBox):
+        if control.findData(valor) < 0:
+            control.addItem(str(valor), valor)
+        control.setCurrentIndex(control.findData(valor))
+    elif isinstance(control, QLineEdit):
+        control.setText(str(valor))
+    else:
+        raise TypeError(f"Control no soportado: {type(control).__name__}")
+
+
+def cambiar_tono(etiqueta: QWidget, tono: str) -> None:
+    """Cambia la propiedad "tono" que usa la hoja de estilos y repinta."""
+    etiqueta.setProperty("tono", tono)
+    etiqueta.style().unpolish(etiqueta)
+    etiqueta.style().polish(etiqueta)

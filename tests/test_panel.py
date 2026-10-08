@@ -145,10 +145,12 @@ def test_acomodar_y_guardar_actualiza_el_menu_y_el_overlay(panel, ruta):
     assert panel.overlay.isVisible()
 
 
-def test_el_menu_tiene_la_pestana_lectura(panel):
+def test_el_menu_tiene_las_tres_pestanas(panel):
     pestanas = panel.ventana_ajustes.findChild(QTabWidget)
-    assert [pestanas.tabText(i) for i in range(pestanas.count())] == ["Pantalla", "Lectura"]
+    nombres = [pestanas.tabText(i) for i in range(pestanas.count())]
+    assert nombres == ["Pantalla", "Lectura", "Traducción"]
     assert pestanas.widget(1) is panel.pestana_lectura
+    assert pestanas.widget(2) is panel.pestana_traduccion
 
 
 def test_la_vista_previa_de_lectura_sigue_a_la_region(panel):

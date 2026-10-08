@@ -20,13 +20,11 @@ from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
-    QDoubleSpinBox,
     QGridLayout,
     QGroupBox,
     QLabel,
     QPlainTextEdit,
     QSizePolicy,
-    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
@@ -43,8 +41,11 @@ from traductor.ocr import ErrorOCR, MotorOCR, OCRWindows
 from traductor.preprocesado import preprocesar
 from traductor.ui.menu.controles import (
     DesplazableVertical,
+    cambiar_tono,
+    conectar_control,
     crear_spinbox,
     crear_spinbox_decimal,
+    mostrar_valor,
 )
 from traductor.ui.menu.escritor import EscritorConfig
 
@@ -264,18 +265,7 @@ class PestanaLectura(QWidget):
             cuadricula.addWidget(control, fila, columna + 1)
         setattr(self, clave, control)
         self._controles[(seccion, clave)] = control
-
-        def avisar(valor: Valor) -> None:
-            self._cambiar(seccion, clave, valor)
-
-        if isinstance(control, QDoubleSpinBox):
-            control.valueChanged.connect(lambda valor: avisar(round(valor, control.decimals())))
-        elif isinstance(control, QSpinBox):
-            control.valueChanged.connect(avisar)
-        elif isinstance(control, QCheckBox):
-            control.toggled.connect(avisar)
-        elif isinstance(control, QComboBox):
-            control.currentIndexChanged.connect(lambda _indice: avisar(control.currentData()))
+        conectar_control(control, lambda valor: self._cambiar(seccion, clave, valor))
 
     # ---- Carga y cambios ----
 
@@ -285,13 +275,7 @@ class PestanaLectura(QWidget):
         try:
             self._config = config
             for (seccion, clave), control in self._controles.items():
-                valor = getattr(getattr(config, seccion), clave)
-                if isinstance(control, (QSpinBox, QDoubleSpinBox)):
-                    control.setValue(valor)
-                elif isinstance(control, QCheckBox):
-                    control.setChecked(valor)
-                elif isinstance(control, QComboBox):
-                    control.setCurrentIndex(max(control.findData(valor), 0))
+                mostrar_valor(control, getattr(getattr(config, seccion), clave))
             self._habilitar_umbral()
         finally:
             self._cargando = False
@@ -354,9 +338,7 @@ class PestanaLectura(QWidget):
         else:
             texto, tono = "(no se leyó texto)", "vacio"
         self.texto.setPlainText(texto)
-        self.texto.setProperty("tono", tono)
-        self.texto.style().unpolish(self.texto)
-        self.texto.style().polish(self.texto)
+        cambiar_tono(self.texto, tono)
 
         medidas = []
         if resultado.procesada is not None:

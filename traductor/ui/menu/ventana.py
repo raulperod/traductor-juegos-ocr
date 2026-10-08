@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 )
 
 from traductor.configuracion import Configuracion, ErrorConfiguracion, cargar_configuracion
+from traductor.ui.menu.controles import cambiar_tono
 from traductor.ui.menu.escritor import EscritorConfig
 from traductor.ui.overlay import crear_icono, excluir_de_captura
 
@@ -67,6 +68,14 @@ QPlainTextEdit#texto_ocr { background: #1a1712; border: 1px solid #2a261f; borde
 QPlainTextEdit#texto_ocr[tono="error"] { color: #e4694c; }
 QPlainTextEdit#texto_ocr[tono="vacio"] { color: #6f6656; }
 QLabel#medidas { color: #b3a88f; font-size: 9pt; }
+QLabel#estado_ollama[tono="ok"] { color: #9cc46f; }
+QLabel#estado_ollama[tono="aviso"] { color: #f0a43a; }
+QLabel#estado_ollama[tono="error"] { color: #e4694c; }
+QLabel#resultado_prueba { font-size: 11pt; }
+QLabel#resultado_prueba[tono="error"] { color: #e4694c; }
+QLabel#resultado_prueba[tono="vacio"] { color: #6f6656; }
+QLabel#detalle_prueba { color: #b3a88f; font-size: 9pt; }
+QWidget:disabled { color: #5e574a; }
 """
 
 
@@ -215,6 +224,4 @@ class VentanaAjustes(QWidget):
                 tono = "aviso"
             texto = " · ".join(partes)
         self._etiqueta_estado.setText(texto)
-        self._etiqueta_estado.setProperty("tono", tono)
-        self._etiqueta_estado.style().unpolish(self._etiqueta_estado)
-        self._etiqueta_estado.style().polish(self._etiqueta_estado)
+        cambiar_tono(self._etiqueta_estado, tono)

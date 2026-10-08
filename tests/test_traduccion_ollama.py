@@ -264,3 +264,21 @@ def test_traduccion_real(ollama_real):
     traduccion = traducir(ollama_real, "Welcome, traveler! Would you like to see my wares?")
     assert "viajer" in traduccion.lower()
     assert "Welcome" not in traduccion
+
+
+def test_listar_modelos(falso):
+    assert crear(falso.url).listar_modelos() == ["qwen2.5:7b"]
+
+
+def test_listar_modelos_sin_ollama():
+    servidor = ServidorOllamaFalso()
+    url = servidor.url
+    servidor.cerrar()
+    with pytest.raises(ErrorTraduccion, match="no responde"):
+        crear(url).listar_modelos()
+
+
+def test_modelo_instalado_tolera_la_etiqueta_latest(falso):
+    traductor = TraductorOllama(falso.url, "qwen2.5", "español", 0.2, 5.0)
+    assert traductor.modelo_instalado(["qwen2.5:latest", "gemma2:9b"])
+    assert not traductor.modelo_instalado(["gemma2:9b"])

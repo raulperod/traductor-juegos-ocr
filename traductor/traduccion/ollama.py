@@ -110,16 +110,24 @@ class TraductorOllama:
     def verificar(self) -> str | None:
         """None si Ollama responde y tiene el modelo; si no, qué hacer para solucionarlo."""
         try:
-            respuesta = self._pedir("/api/tags", None, ESPERA_VERIFICACION_S)
+            instalados = self.listar_modelos()
         except ErrorTraduccion as error:
             return (
                 f"{error}. Abre Ollama (o ejecuta 'ollama serve'); si no está instalado: "
                 "winget install Ollama.Ollama"
             )
-        instalados = {modelo.get("name", "") for modelo in respuesta.get("models", [])}
-        if _con_etiqueta(self.modelo) not in {_con_etiqueta(nombre) for nombre in instalados}:
+        if not self.modelo_instalado(instalados):
             return f"Ollama no tiene el modelo {self.modelo}. Descárgalo con: ollama pull {self.modelo}"
         return None
+
+    def listar_modelos(self) -> list[str]:
+        """Modelos descargados en Ollama (/api/tags); ErrorTraduccion si no responde."""
+        respuesta = self._pedir("/api/tags", None, ESPERA_VERIFICACION_S)
+        return [str(modelo.get("name", "")) for modelo in respuesta.get("models", [])]
+
+    def modelo_instalado(self, instalados: Sequence[str]) -> bool:
+        """Indica si el modelo está entre los nombres dados ("qwen2.5" = "qwen2.5:latest")."""
+        return _con_etiqueta(self.modelo) in {_con_etiqueta(nombre) for nombre in instalados}
 
     def modelo_cargado(self) -> bool:
         """Indica si el modelo está en memoria (listo para responder rápido)."""

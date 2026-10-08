@@ -29,6 +29,12 @@ LIMITES_BUCLE = {
     "min_caracteres": (1, 100),
     "similitud_repetida": (0.5, 1.0),
 }
+LIMITES_OLLAMA = {
+    "contexto": (0, 30),
+    "tiempo_espera_s": (1.0, 300.0),
+    "reintento_s": (0.0, 3600.0),
+    "temperatura": (0.0, 2.0),
+}
 
 Valor = int | float | bool | str
 BOM = "﻿"
@@ -304,10 +310,10 @@ def _leer_ollama(valores: dict[str, Any]) -> ConfigOllama:
         url=seccion.texto("url"),
         modelo=seccion.texto("modelo"),
         variante=seccion.texto("variante"),
-        contexto=seccion.entero("contexto", minimo=0, maximo=30),
-        tiempo_espera_s=seccion.decimal("tiempo_espera_s", minimo=1.0, maximo=300.0),
-        reintento_s=seccion.decimal("reintento_s", minimo=0.0, maximo=3600.0),
-        temperatura=seccion.decimal("temperatura", minimo=0.0, maximo=2.0),
+        contexto=seccion.entero("contexto", *LIMITES_OLLAMA["contexto"]),
+        tiempo_espera_s=seccion.decimal("tiempo_espera_s", *LIMITES_OLLAMA["tiempo_espera_s"]),
+        reintento_s=seccion.decimal("reintento_s", *LIMITES_OLLAMA["reintento_s"]),
+        temperatura=seccion.decimal("temperatura", *LIMITES_OLLAMA["temperatura"]),
     )
 
 
