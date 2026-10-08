@@ -1,4 +1,5 @@
 import asyncio
+import threading
 
 import pytest
 
@@ -70,6 +71,16 @@ def test_no_guarda_traducciones_vacias(ruta):
     cache = TraductorConCache(TraductorVacio(), ruta)
     traducir(cache, "Hello")
     assert cache.buscar("Hello") is None
+
+
+def test_cache_creada_en_un_hilo_se_usa_en_otro(ruta):
+    # El servidor arma el traductor nuevo en otro hilo y lo usa desde el bucle de eventos.
+    creada = []
+    hilo = threading.Thread(target=lambda: creada.append(TraductorConCache(TraductorFalso(), ruta)))
+    hilo.start()
+    hilo.join()
+    assert traducir(creada[0], "Hello") == "falso:Hello"
+    assert creada[0].buscar("Hello") == "falso:Hello"
 
 
 def test_archivo_danado(ruta):

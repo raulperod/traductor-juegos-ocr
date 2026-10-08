@@ -25,7 +25,8 @@ class TraductorConCache:
     La clave es el nombre del motor más el texto original, así que las
     traducciones de motores distintos no se mezclan. El contexto no forma
     parte de la clave: una línea repetida reutiliza su primera traducción.
-    Debe usarse desde el mismo hilo que la creó (el del bucle de eventos).
+    Se usa desde un hilo a la vez (el servidor la crea en otro hilo al
+    recargar la configuración y después la usa desde el bucle de eventos).
     """
 
     def __init__(self, traductor: Traductor, ruta: Path) -> None:
@@ -33,7 +34,8 @@ class TraductorConCache:
         self.nombre = traductor.nombre
         try:
             ruta.parent.mkdir(parents=True, exist_ok=True)
-            self._conexion = sqlite3.connect(ruta)
+            # check_same_thread=False: se crea en un hilo y se usa en otro, nunca a la vez.
+            self._conexion = sqlite3.connect(ruta, check_same_thread=False)
             self._conexion.execute(_ESQUEMA)
         except (sqlite3.Error, OSError) as error:
             raise ErrorTraduccion(

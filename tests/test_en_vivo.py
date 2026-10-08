@@ -1,0 +1,167 @@
+"""Pruebas de la captura reconfigurable con capturador y OCR falsos."""
+
+import asyncio
+from dataclasses import replace
+
+import numpy as np
+import pytest
+
+from tests.ayudantes import CONFIG_VALIDA
+from traductor.captura import ErrorCaptura
+from traductor.configuracion import cargar_configuracion_desde_texto
+from traductor.en_vivo import CapturaEnVivo, secciones_cambiadas
+from traductor.estabilizador import Dialogo
+from traductor.ocr import ResultadoOCR
+
+
+class CapturadorFalso:
+    def __init__(self, region):
+        self.region = region
+        self.cerrado = False
+
+    def capturar(self) -> np.ndarray:
+        return np.full((40, 200, 3), 80, np.uint8)
+
+    def cerrar(self) -> None:
+        self.cerrado = True
+
+
+class FabricaCapturadores:
+    def __init__(self, fallar_desde: int | None = None):
+        self.creados: list[CapturadorFalso] = []
+        self._fallar_desde = fallar_desde
+
+    def __call__(self, region):
+        if self._fallar_desde is not None and len(self.creados) + 1 >= self._fallar_desde:
+            raise ErrorCaptura("La región se sale del monitor")
+        capturador = CapturadorFalso(region)
+        self.creados.append(capturador)
+        return capturador
+
+
+class MotorFijo:
+    def __init__(self, idioma: str):
+        self.idioma = idioma
+
+    async def reconocer(self, imagen) -> ResultadoOCR:
+        return ResultadoOCR(lineas=("Hello there",))
+
+
+class FabricaMotores:
+    def __init__(self):
+        self.idiomas: list[str] = []
+
+    def __call__(self, idioma: str) -> MotorFijo:
+        self.idiomas.append(idioma)
+        return MotorFijo(idioma)
+
+
+@pytest.fixture
+def config(tmp_path):
+    base = cargar_configuracion_desde_texto(CONFIG_VALIDA, tmp_path)
+    # Bucle rápido para que las pruebas no esperen.
+    return replace(base, bucle=replace(base.bucle, intervalo_ms=50, tiempo_estable_ms=100))
+
+
+def con_cambios(config, **secciones):
+    return replace(
+        config, **{nombre: replace(getattr(config, nombre), **campos) for nombre, campos in secciones.items()}
+    )
+
+
+def correr(corrutina):
+    return asyncio.run(asyncio.wait_for(corrutina, timeout=5))
+
+
+def test_secciones_cambiadas(config):
+    nueva = con_cambios(config, overlay={"tamano_letra": 40}, bucle={"intervalo_ms": 500})
+    assert secciones_cambiadas(config, nueva) == {"overlay", "bucle"}
+    assert secciones_cambiadas(config, config) == set()
+
+
+def test_eventos_emite_dialogos_del_bucle(config):
+    capturadores, motores = FabricaCapturadores(), FabricaMotores()
+    captura = CapturaEnVivo(config, capturadores, motores)
+
+    async def primer_evento():
+        eventos = captura.eventos()
+        evento = await anext(eventos)
+        await eventos.aclose()
+        return evento
+
+    evento = correr(primer_evento())
+    assert isinstance(evento, Dialogo)
+    assert evento.texto == "Hello there"
+    assert motores.idiomas == ["en-US"]
+    assert capturadores.creados[0].cerrado  # se cierra al terminar
+
+
+def test_aplicar_antes_de_empezar_solo_guarda(config):
+    capturadores = FabricaCapturadores()
+    captura = CapturaEnVivo(config, capturadores, FabricaMotores())
+    nueva = con_cambios(config, captura={"izquierda": 50})
+    captura.aplicar(nueva)
+    assert capturadores.creados == []
+    assert captura.config == nueva
+
+    async def primer_evento():
+        eventos = captura.eventos()
+        await anext(eventos)
+        await eventos.aclose()
+
+    correr(primer_evento())
+    assert capturadores.creados[0].region == nueva.captura
+
+
+async def con_bucle_en_marcha(captura, accion):
+    """Arranca los eventos, ejecuta accion() con el bucle vivo y devuelve el siguiente ciclo."""
+    eventos = captura.eventos()
+    tarea = asyncio.ensure_future(anext(eventos))
+    await asyncio.sleep(0.2)  # el primer diálogo ya se emitió; el bucle sigue
+    try:
+        accion()
+    finally:
+        tarea.cancel()
+        await eventos.aclose()
+
+
+def test_aplicar_captura_crea_capturador_nuevo_y_cierra_el_anterior(config):
+    capturadores = FabricaCapturadores()
+    captura = CapturaEnVivo(config, capturadores, FabricaMotores())
+    nueva = con_cambios(config, captura={"izquierda": 50})
+    correr(con_bucle_en_marcha(captura, lambda: captura.aplicar(nueva)))
+    primero, segundo = capturadores.creados
+    assert primero.cerrado
+    assert segundo.region == nueva.captura
+    assert captura.config == nueva
+
+
+def test_aplicar_region_invalida_no_cambia_nada(config):
+    capturadores = FabricaCapturadores(fallar_desde=2)
+    captura = CapturaEnVivo(config, capturadores, FabricaMotores())
+    nueva = con_cambios(config, captura={"izquierda": 50}, bucle={"min_caracteres": 5})
+
+    def aplicar_y_verificar():
+        with pytest.raises(ErrorCaptura):
+            captura.aplicar(nueva)
+        assert not capturadores.creados[0].cerrado
+        assert captura.config == config
+
+    correr(con_bucle_en_marcha(captura, aplicar_y_verificar))
+
+
+def test_aplicar_preprocesado_no_crea_capturador(config):
+    capturadores = FabricaCapturadores()
+    captura = CapturaEnVivo(config, capturadores, FabricaMotores())
+    nueva = con_cambios(config, preprocesado={"invertir": True})
+    correr(con_bucle_en_marcha(captura, lambda: captura.aplicar(nueva)))
+    assert len(capturadores.creados) == 1
+    assert captura.config == nueva
+
+
+def test_aplicar_ocr_crea_motor_nuevo(config):
+    motores = FabricaMotores()
+    captura = CapturaEnVivo(config, FabricaCapturadores(), motores)
+    nueva = con_cambios(config, ocr={"idioma": "es-MX"})
+    correr(con_bucle_en_marcha(captura, lambda: captura.aplicar(nueva)))
+    assert motores.idiomas == ["en-US", "es-MX"]
