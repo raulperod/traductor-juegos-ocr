@@ -1,0 +1,14 @@
+# Configuración del traductor de diálogos.
+# Las secciones de OCR, traducción y servidor se agregarán en sus fases.
+
+[captura]
+# Número de monitor (1 = principal). Ver: python scripts\probar_captura.py --listar-monitores
+monitor = 1
+
+# Región donde aparece el diálogo, en píxeles físicos relativos al monitor.
+# Con escalado de Windows (125 %, 150 %...) usa la resolución real del monitor,
+# no la escalada. Valores iniciales: franja inferior de un monitor 3840x2160.
+izquierda = 0
+arriba = 1600
+ancho = 3840
+alto = 520

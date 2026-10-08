@@ -1,0 +1,85 @@
+# Traductor de diálogos de juegos
+
+Captura una región fija de la pantalla donde un juego muestra diálogos en inglés,
+extrae el texto con OCR, lo traduce al español y lo muestra en una página web
+local en tiempo real. Uso local en Windows, sin servicios de pago.
+
+## Reglas del proyecto
+
+- **Todo en español**: nombres de módulos, clases, funciones y variables,
+  comentarios, docstrings, mensajes e interfaz. Solo quedan en inglés las
+  palabras clave de Python, las APIs de bibliotecas y las claves que exigen
+  terceros (p. ej. `left`/`top` de mss).
+- **Trabajo por fases** (ver abajo). Antes de cada fase: resumen del plan y
+  esperar confirmación. Al terminar: indicar cómo probarla manualmente.
+- **Cambios mínimos y enfocados.** No adelantar trabajo de fases posteriores:
+  ni módulos, ni secciones de `config.toml`, ni dependencias.
+- **Sin inyección en el proceso del juego**: solo captura de pantalla estándar.
+- **El servidor escucha solo en 127.0.0.1** por defecto.
+
+## Entorno y comandos
+
+Python 3.12 (3.14 es demasiado reciente para algunas dependencias de fases
+futuras). Comandos en PowerShell desde la raíz del proyecto:
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements-dev.txt
+
+python scripts\probar_captura.py --listar-monitores
+python scripts\probar_captura.py --retraso 5
+pytest
+```
+
+## Arquitectura
+
+Flujo de datos: captura → preprocesado → OCR → estabilizador → traducción → servidor web.
+
+| Ruta | Responsabilidad |
+|---|---|
+| `config.toml` | Configuración del usuario. Una sección por componente. |
+| `traductor/configuracion.py` | Lee `config.toml` y lo convierte en dataclasses inmutables validadas. |
+| `traductor/captura.py` | `CapturadorRegion`: captura la región con mss y devuelve un arreglo BGR. |
+| `traductor/imagen.py` | Utilidades de imagen compartidas (`guardar_png`). |
+| `scripts/` | Scripts de prueba y diagnóstico, ejecutables directamente. |
+| `tests/` | Pruebas con pytest. |
+| `capturas/` | Salida de los scripts (ignorada por git). |
+
+## Convenciones
+
+- Estilo: `snake_case` para módulos, funciones y variables; `PascalCase` para
+  clases; `MAYUSCULAS` para constantes. Anotaciones de tipo en funciones públicas.
+- **Imágenes**: arreglos numpy `uint8` BGR de forma `(alto, ancho, 3)`, el
+  formato de OpenCV, en todo el flujo.
+- **Coordenadas**: píxeles físicos relativos al monitor elegido. mss activa la
+  conciencia de DPI, así que el escalado de Windows no las afecta.
+- **Configuración**: cada sección de `config.toml` se corresponde con una
+  dataclass `frozen` en `configuracion.py`, validada al cargar con mensajes
+  claros. Las secciones nuevas se agregan en la fase que las usa.
+- **Errores del usuario** (config inválido, región fuera del monitor) usan
+  excepciones propias (`ErrorConfiguracion`, `ErrorCaptura`). Los scripts las
+  muestran como un mensaje sin traceback.
+- **Guardar imágenes** con `guardar_png`, no con `cv2.imwrite`: este falla en
+  silencio con rutas no ASCII en Windows.
+- **Scripts**: agregan la raíz del proyecto a `sys.path` para importar
+  `traductor` sin instalarlo.
+- **Pruebas**: cubren la lógica pura (configuración, cálculos, estabilización);
+  la captura de pantalla real y el OCR se verifican con los scripts de diagnóstico.
+
+## Notas
+
+- Los juegos en **pantalla completa exclusiva** pueden capturarse en negro con
+  captura estándar. Solución: usar modo ventana sin bordes.
+
+## Fases
+
+1. ✅ Estructura, `CLAUDE.md`, `config.toml` y script de captura de prueba.
+2. OCR (Windows OCR nativo vía winrt; plan B RapidOCR) con preprocesado
+   ajustable y script de diagnóstico. Verificar que el OCR en inglés esté instalado.
+3. Bucle de captura con detección de cambio y de texto estabilizado (el diálogo
+   aparece letra por letra); no reprocesar líneas repetidas.
+4. Interfaz `Traductor`, motor Argos Translate en→es y caché de traducciones.
+5. FastAPI + WebSocket + página HTML/JS con original, traducción e historial.
+6. Motor Ollama con contexto de líneas previas y respaldo automático a Argos.
+7. (Opcional) Selector visual de región y overlay transparente con PySide6.
