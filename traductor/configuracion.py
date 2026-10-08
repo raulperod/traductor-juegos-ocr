@@ -50,10 +50,22 @@ class ConfigOCR:
 
 
 @dataclass(frozen=True)
+class ConfigBucle:
+    """Ritmo de captura y criterios para emitir un diálogo (ver traductor/bucle.py)."""
+
+    intervalo_ms: int
+    umbral_cambio: float
+    tiempo_estable_ms: int
+    min_caracteres: int
+    similitud_repetida: float
+
+
+@dataclass(frozen=True)
 class Configuracion:
     captura: ConfigCaptura
     preprocesado: ConfigPreprocesado
     ocr: ConfigOCR
+    bucle: ConfigBucle
 
 
 def cargar_configuracion(ruta: Path | str = RUTA_PREDETERMINADA) -> Configuracion:
@@ -71,6 +83,7 @@ def cargar_configuracion(ruta: Path | str = RUTA_PREDETERMINADA) -> Configuracio
         captura=_leer_captura(_obtener_seccion(datos, "captura")),
         preprocesado=_leer_preprocesado(_obtener_seccion(datos, "preprocesado")),
         ocr=_leer_ocr(_obtener_seccion(datos, "ocr")),
+        bucle=_leer_bucle(_obtener_seccion(datos, "bucle")),
     )
 
 
@@ -105,6 +118,17 @@ def _leer_preprocesado(valores: dict[str, Any]) -> ConfigPreprocesado:
 def _leer_ocr(valores: dict[str, Any]) -> ConfigOCR:
     seccion = _LectorSeccion("ocr", valores)
     return ConfigOCR(idioma=seccion.texto("idioma"))
+
+
+def _leer_bucle(valores: dict[str, Any]) -> ConfigBucle:
+    seccion = _LectorSeccion("bucle", valores)
+    return ConfigBucle(
+        intervalo_ms=seccion.entero("intervalo_ms", minimo=50, maximo=5000),
+        umbral_cambio=seccion.decimal("umbral_cambio", minimo=0.0, maximo=255.0),
+        tiempo_estable_ms=seccion.entero("tiempo_estable_ms", minimo=0, maximo=10_000),
+        min_caracteres=seccion.entero("min_caracteres", minimo=1, maximo=100),
+        similitud_repetida=seccion.decimal("similitud_repetida", minimo=0.5, maximo=1.0),
+    )
 
 
 def _obtener_seccion(datos: dict[str, Any], nombre: str) -> dict[str, Any]:

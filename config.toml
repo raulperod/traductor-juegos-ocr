@@ -32,3 +32,22 @@ invertir = false
 [ocr]
 # Idioma del texto del juego. Debe estar instalado como idioma de OCR en Windows.
 idioma = "en-US"
+
+[bucle]
+# Para ver cada ciclo y ajustar estos valores: python scripts\ejecutar_bucle.py --detalle
+
+# Tiempo entre capturas (50 a 5000).
+intervalo_ms = 200
+# Diferencia máxima de gris (0 a 255) entre la captura y la imagen del último
+# OCR, medida en bloques pequeños, a partir de la cual se vuelve a ejecutar el
+# OCR. Una letra nueva suele dar más de 100; una imagen quieta da 0.
+# Bájalo si el texto tiene poco contraste y no se detectan letras nuevas.
+umbral_cambio = 12
+# Tiempo que el texto debe mantenerse igual para considerarlo completo.
+# Súbelo si el juego hace pausas largas a mitad de frase.
+tiempo_estable_ms = 500
+# Las lecturas con menos letras o números se descartan como ruido.
+min_caracteres = 3
+# Similitud (0.5 a 1.0) a partir de la cual un texto se considera repetición
+# del último diálogo (tolera pequeñas variaciones del OCR).
+similitud_repetida = 0.9

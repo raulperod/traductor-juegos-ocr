@@ -4,6 +4,7 @@ import pytest
 
 from traductor.configuracion import (
     RUTA_PREDETERMINADA,
+    ConfigBucle,
     ConfigCaptura,
     ConfigOCR,
     ConfigPreprocesado,
@@ -30,6 +31,13 @@ invertir = false
 
 [ocr]
 idioma = "en-US"
+
+[bucle]
+intervalo_ms = 200
+umbral_cambio = 2.5
+tiempo_estable_ms = 500
+min_caracteres = 3
+similitud_repetida = 0.9
 """
 
 
@@ -56,6 +64,13 @@ def test_carga_todas_las_secciones(tmp_path):
         invertir=False,
     )
     assert config.ocr == ConfigOCR(idioma="en-US")
+    assert config.bucle == ConfigBucle(
+        intervalo_ms=200,
+        umbral_cambio=2.5,
+        tiempo_estable_ms=500,
+        min_caracteres=3,
+        similitud_repetida=0.9,
+    )
 
 
 def test_escala_entera_se_convierte_a_decimal(tmp_path):
@@ -83,7 +98,7 @@ def test_sintaxis_invalida(tmp_path):
         cargar_configuracion(escribir_config(tmp_path, "[captura\nmonitor = 1"))
 
 
-@pytest.mark.parametrize("seccion", ["captura", "preprocesado", "ocr"])
+@pytest.mark.parametrize("seccion", ["captura", "preprocesado", "ocr", "bucle"])
 def test_falta_seccion(tmp_path, seccion):
     with pytest.raises(ErrorConfiguracion, match=rf"Falta la sección \[{seccion}\]"):
         cargar_con_cambio(tmp_path, f"[{seccion}]", "[otra]")
@@ -111,6 +126,11 @@ def test_rechaza_valores_no_enteros(tmp_path, valor):
         ("escala = 2", "escala = 0.1"),
         ("contraste = 1.5", "contraste = 0"),
         ("umbral = 128", "umbral = -1"),
+        ("intervalo_ms = 200", "intervalo_ms = 10"),
+        ("umbral_cambio = 2.5", "umbral_cambio = -1"),
+        ("tiempo_estable_ms = 500", "tiempo_estable_ms = -1"),
+        ("min_caracteres = 3", "min_caracteres = 0"),
+        ("similitud_repetida = 0.9", "similitud_repetida = 0.3"),
     ],
 )
 def test_rechaza_valores_bajo_el_minimo(tmp_path, original, invalido):
@@ -124,6 +144,8 @@ def test_rechaza_valores_bajo_el_minimo(tmp_path, original, invalido):
         ("escala = 2", "escala = 5"),
         ("contraste = 1.5", "contraste = 6"),
         ("umbral = 128", "umbral = 256"),
+        ("intervalo_ms = 200", "intervalo_ms = 6000"),
+        ("similitud_repetida = 0.9", "similitud_repetida = 1.5"),
     ],
 )
 def test_rechaza_valores_sobre_el_maximo(tmp_path, original, invalido):

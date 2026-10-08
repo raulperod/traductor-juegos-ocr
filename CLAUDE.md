@@ -31,6 +31,7 @@ python scripts\probar_captura.py --listar-monitores
 python scripts\probar_captura.py --retraso 5
 python scripts\diagnosticar_ocr.py --retraso 5
 python scripts\diagnosticar_ocr.py --imagen capturas\region_<fecha>.png --escala 2 --invertir
+python scripts\ejecutar_bucle.py --detalle
 pytest
 ```
 
@@ -45,6 +46,9 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
 | `traductor/captura.py` | `CapturadorRegion`: captura la región con mss y devuelve un arreglo BGR. |
 | `traductor/preprocesado.py` | `preprocesar()`: escala → grises → contraste → binarización → inversión, según `[preprocesado]`. |
 | `traductor/ocr.py` | `OCRWindows` (Windows.Media.Ocr vía winrt): verifica el idioma al crearse y devuelve `ResultadoOCR` con las líneas. `MotorOCR` es la interfaz para otros motores. |
+| `traductor/cambios.py` | `DetectorCambios`: diferencia máxima entre bloques de la captura y la imagen del último OCR. |
+| `traductor/estabilizador.py` | `EstabilizadorTexto` (lógica pura): emite un `Dialogo` cuando el texto deja de cambiar, sin repetir el último. |
+| `traductor/bucle.py` | `BucleCaptura`: une captura → cambio → preprocesado → OCR → estabilizador; `ejecutar()` es un generador async con un `ResultadoCiclo` por vuelta. |
 | `traductor/imagen.py` | Utilidades de imagen compartidas (`leer_imagen`, `guardar_png`). |
 | `scripts/` | Scripts de prueba y diagnóstico, ejecutables directamente. |
 | `tests/` | Pruebas con pytest. |
@@ -61,6 +65,13 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
   y el servidor de la fase 5 también). Desde código síncrono usar `asyncio.run`.
 - **Límite de tamaño**: el OCR de Windows acepta como máximo 10 000 px por lado;
   región × escala no debe superarlo.
+- **Detección de cambios**: usar la diferencia **máxima** por bloques, nunca la
+  media de toda la región. Una letra nueva en 3840×520 mueve la media ~0.05
+  pero el máximo >100; con la media el bucle emitía diálogos a medio escribir.
+  Un falso positivo solo cuesta un OCR extra; un falso negativo emite texto
+  incompleto.
+- **Tiempo inyectable**: la lógica que depende del tiempo (`EstabilizadorTexto`,
+  `BucleCaptura`) recibe el instante o un `reloj` para probarse sin esperas.
 - **Coordenadas**: píxeles físicos relativos al monitor elegido. mss activa la
   conciencia de DPI, así que el escalado de Windows no las afecta.
 - **Configuración**: cada sección de `config.toml` se corresponde con una
@@ -88,7 +99,7 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
 1. ✅ Estructura, `CLAUDE.md`, `config.toml` y script de captura de prueba.
 2. ✅ OCR (Windows OCR nativo vía winrt; plan B RapidOCR, aún no implementado)
    con preprocesado ajustable y script de diagnóstico.
-3. Bucle de captura con detección de cambio y de texto estabilizado (el diálogo
+3. ✅ Bucle de captura con detección de cambio y de texto estabilizado (el diálogo
    aparece letra por letra); no reprocesar líneas repetidas.
 4. Interfaz `Traductor`, motor Argos Translate en→es y caché de traducciones.
 5. FastAPI + WebSocket + página HTML/JS con original, traducción e historial.
