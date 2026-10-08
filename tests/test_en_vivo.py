@@ -9,7 +9,7 @@ import pytest
 from tests.ayudantes import CONFIG_VALIDA
 from traductor.captura import ErrorCaptura
 from traductor.configuracion import cargar_configuracion_desde_texto
-from traductor.en_vivo import CapturaEnVivo, secciones_cambiadas
+from traductor.en_vivo import CapturaEnVivo, lineas_de_contexto, secciones_cambiadas
 from traductor.estabilizador import Dialogo
 from traductor.ocr import ResultadoOCR
 
@@ -165,3 +165,9 @@ def test_aplicar_ocr_crea_motor_nuevo(config):
     nueva = con_cambios(config, ocr={"idioma": "es-MX"})
     correr(con_bucle_en_marcha(captura, lambda: captura.aplicar(nueva)))
     assert motores.idiomas == ["en-US", "es-MX"]
+
+
+def test_lineas_de_contexto_solo_con_ollama(config):
+    assert lineas_de_contexto(config) == 0  # CONFIG_VALIDA usa argos
+    con_ollama = con_cambios(config, traduccion={"motor": "ollama"}, ollama={"contexto": 4})
+    assert lineas_de_contexto(con_ollama) == 4

@@ -5,6 +5,9 @@ captura y que el puerto esté libre, para avisar de cualquier problema con un
 mensaje claro. Con el motor Ollama, si no está listo solo avisa (se traduce
 con Argos mientras tanto) y, si lo está, carga el modelo en segundo plano.
 
+Mientras corre, los cambios en config.toml se aplican en vivo (salvo los de
+[servidor], que requieren reiniciar).
+
 Uso:
     python scripts/iniciar_servidor.py
     python scripts/iniciar_servidor.py --no-abrir      no abre el navegador
@@ -36,12 +39,18 @@ from traductor.configuracion import (  # noqa: E402
     ErrorConfiguracion,
     cargar_configuracion,
 )
+from traductor.en_vivo import (  # noqa: E402
+    CapturaEnVivo,
+    ReferenciaTraductor,
+    lineas_de_contexto,
+)
 from traductor.ocr import ErrorOCR, OCRWindows  # noqa: E402
 from traductor.servidor import (  # noqa: E402
+    Recarga,
     crear_app,
-    fuente_de_captura,
     nombres_host_permitidos,
 )
+from traductor.vigilancia import VigilanteConfiguracion  # noqa: E402
 from traductor.traduccion import (  # noqa: E402
     ErrorTraduccion,
     crear_traductor,
@@ -122,7 +131,7 @@ def main() -> int:
     argumentos = leer_argumentos()
     try:
         config = cargar_configuracion(argumentos.config)
-        motor_ocr = OCRWindows(config.ocr.idioma)
+        OCRWindows(config.ocr.idioma)  # valida ahora que el idioma de OCR esté instalado
         traductor = crear_traductor(config)
         # Valida el monitor y la región ahora; la captura real empieza con el servidor.
         CapturadorRegion(config.captura).cerrar()
@@ -137,17 +146,16 @@ def main() -> int:
             f"Advertencia: el servidor escucha en {config.servidor.host}; otros equipos de la "
             "red podrán ver los diálogos."
         )
-    usa_ollama = config.traduccion.motor == "ollama"
-    if usa_ollama:
+    if config.traduccion.motor == "ollama":
         preparar_ollama(config.ollama)
 
     canal = CanalDialogos(config.servidor.historial)
     app = crear_app(
         canal,
-        fuente_de_captura(config, motor_ocr),
-        traductor,
+        CapturaEnVivo(config),
+        ReferenciaTraductor(traductor, lineas_de_contexto(config)),
         nombres_host,
-        lineas_contexto=config.ollama.contexto if usa_ollama else 0,
+        Recarga(VigilanteConfiguracion(argumentos.config), config),
     )
     servidor = uvicorn.Server(
         uvicorn.Config(

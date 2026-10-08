@@ -1,28 +1,78 @@
 """Pruebas del servidor con fuente de diálogos y traductor falsos (sin pantalla ni OCR)."""
 
 import asyncio
+import queue
+import time
 
 import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
+from tests.ayudantes import CONFIG_VALIDA, escribir_config
+from traductor.captura import ErrorCaptura
 from traductor.canal import CanalDialogos
+from traductor.configuracion import cargar_configuracion, guardar_valores, hash_configuracion
+from traductor.en_vivo import ReferenciaTraductor
 from traductor.estabilizador import Dialogo, FinDialogo
 from traductor.servidor import (
+    AVISO_SERVIDOR,
     NOMBRES_LOCALES,
+    Recarga,
     crear_app,
     nombres_host_permitidos,
     origen_valido,
 )
+from traductor.traduccion.base import ErrorTraduccion
+from traductor.vigilancia import VigilanteConfiguracion
+
+ESTADO_CONFIG_INICIAL = {"config_aplicada": None, "config_error": None, "config_aviso": None}
 
 
 class TraductorFalso:
-    nombre = "falso"
+    def __init__(self, nombre: str = "falso", prefijo: str = "ES"):
+        self.nombre = nombre
+        self._prefijo = prefijo
 
     async def traducir(self, texto, contexto=()):
         if "falla" in texto:
             raise RuntimeError("motor caído")
-        return f"ES:{texto}"
+        return f"{self._prefijo}:{texto}"
+
+
+class FuenteFija:
+    """FuenteReconfigurable de prueba: los eventos salen del generador dado."""
+
+    def __init__(self, generador, error_al_aplicar: Exception | None = None):
+        self._generador = generador
+        self._error_al_aplicar = error_al_aplicar
+        self.aplicadas = []
+
+    def eventos(self):
+        return self._generador()
+
+    def aplicar(self, config):
+        if self._error_al_aplicar is not None:
+            raise self._error_al_aplicar
+        self.aplicadas.append(config)
+
+
+class FuenteControlada(FuenteFija):
+    """Emite los eventos que la prueba le pasa con poner(), en cualquier momento."""
+
+    def __init__(self, error_al_aplicar: Exception | None = None):
+        self._pendientes: queue.Queue = queue.Queue()
+
+        async def generador():
+            while True:
+                try:
+                    yield self._pendientes.get_nowait()
+                except queue.Empty:
+                    await asyncio.sleep(0.01)
+
+        super().__init__(generador, error_al_aplicar)
+
+    def poner(self, evento) -> None:
+        self._pendientes.put(evento)
 
 
 def dialogo(texto: str, amplia_anterior: bool = False) -> Dialogo:
@@ -41,16 +91,34 @@ def fuente_tras_conexion(canal: CanalDialogos, dialogos: list[Dialogo | FinDialo
             raise error
         await asyncio.Event().wait()  # sin más diálogos
 
-    return fuente
+    return FuenteFija(fuente)
+
+
+def app_con(canal, fuente, traductor=None, lineas_contexto=0, nombres_host=None, recarga=None):
+    referencia = ReferenciaTraductor(traductor or TraductorFalso(), lineas_contexto)
+    return crear_app(canal, fuente, referencia, nombres_host, recarga)
 
 
 def recibir(websocket, cantidad: int) -> list[dict]:
     return [websocket.receive_json() for _ in range(cantidad)]
 
 
+def esperar(condicion, segundos: float = 3.0) -> None:
+    limite = time.monotonic() + segundos
+    while time.monotonic() < limite:
+        if condicion():
+            return
+        time.sleep(0.02)
+    raise AssertionError("la condición no se cumplió a tiempo")
+
+
+def traduccion_de(canal: CanalDialogos, original: str) -> str | None:
+    return next((e.traduccion for e in canal.entradas if e.original == original), None)
+
+
 def test_sirve_la_pagina():
     canal = CanalDialogos(limite=5)
-    app = crear_app(canal, fuente_tras_conexion(canal, []), TraductorFalso())
+    app = app_con(canal, fuente_tras_conexion(canal, []), nombres_host=NOMBRES_LOCALES)
     with TestClient(app) as cliente:
         respuesta = cliente.get("/")
         assert respuesta.status_code == 200
@@ -61,7 +129,7 @@ def test_sirve_la_pagina():
 def test_flujo_completo_con_ampliacion():
     canal = CanalDialogos(limite=5)
     dialogos = [dialogo("Hello"), dialogo("Hello there, friend.", amplia_anterior=True)]
-    app = crear_app(canal, fuente_tras_conexion(canal, dialogos), TraductorFalso(), None)
+    app = app_con(canal, fuente_tras_conexion(canal, dialogos))
     with TestClient(app) as cliente, cliente.websocket_connect("/ws") as websocket:
         estado, historial, primero, segundo, traduccion = recibir(websocket, 5)
 
@@ -71,6 +139,7 @@ def test_flujo_completo_con_ampliacion():
         "motor": "falso",
         "error": None,
         "dialogo_visible": False,
+        **ESTADO_CONFIG_INICIAL,
     }
     assert historial["entradas"] == []
     assert (primero["tipo"], primero["id"], primero["original"]) == ("dialogo", 1, "Hello")
@@ -87,7 +156,7 @@ def test_flujo_completo_con_ampliacion():
 def test_cierre_de_la_caja_llega_como_estado():
     canal = CanalDialogos(limite=5)
     eventos = [dialogo("Hello"), FinDialogo(instante=1.0)]
-    app = crear_app(canal, fuente_tras_conexion(canal, eventos), TraductorFalso(), None)
+    app = app_con(canal, fuente_tras_conexion(canal, eventos))
     with TestClient(app) as cliente, cliente.websocket_connect("/ws") as websocket:
         mensajes = recibir(websocket, 5)
 
@@ -100,7 +169,7 @@ def test_cierre_de_la_caja_llega_como_estado():
 def test_error_del_traductor_se_informa_y_sigue_traduciendo():
     canal = CanalDialogos(limite=5)
     dialogos = [dialogo("esto falla"), dialogo("Goodbye")]
-    app = crear_app(canal, fuente_tras_conexion(canal, dialogos), TraductorFalso(), None)
+    app = app_con(canal, fuente_tras_conexion(canal, dialogos))
     with TestClient(app) as cliente, cliente.websocket_connect("/ws") as websocket:
         mensajes = recibir(websocket, 6)
 
@@ -114,7 +183,7 @@ def test_error_del_traductor_se_informa_y_sigue_traduciendo():
 def test_fallo_de_la_captura_se_muestra_en_el_estado():
     canal = CanalDialogos(limite=5)
     fuente = fuente_tras_conexion(canal, [], error=RuntimeError("monitor desconectado"))
-    app = crear_app(canal, fuente, TraductorFalso(), None)
+    app = app_con(canal, fuente)
     with TestClient(app) as cliente, cliente.websocket_connect("/ws") as websocket:
         _, _, estado = recibir(websocket, 3)
         assert cliente.get("/").status_code == 200  # el servidor sigue en pie
@@ -141,7 +210,7 @@ def test_pasa_el_contexto_y_actualiza_el_motor_activo():
     canal = CanalDialogos(limite=5)
     traductor = TraductorCambiante()
     dialogos = [dialogo("Hello"), dialogo("Goodbye")]
-    app = crear_app(canal, fuente_tras_conexion(canal, dialogos), traductor, None, lineas_contexto=3)
+    app = app_con(canal, fuente_tras_conexion(canal, dialogos), traductor, lineas_contexto=3)
     with TestClient(app) as cliente, cliente.websocket_connect("/ws") as websocket:
         mensajes = recibir(websocket, 7)
 
@@ -153,7 +222,7 @@ def test_pasa_el_contexto_y_actualiza_el_motor_activo():
 
 def test_rechaza_websocket_de_otro_origen():
     canal = CanalDialogos(limite=5)
-    app = crear_app(canal, fuente_tras_conexion(canal, []), TraductorFalso(), None)
+    app = app_con(canal, fuente_tras_conexion(canal, []))
     with TestClient(app) as cliente:
         with pytest.raises(WebSocketDisconnect):
             with cliente.websocket_connect("/ws", headers={"origin": "http://sitio-malo.com"}):
@@ -184,3 +253,112 @@ def test_nombres_host_permitidos():
     assert nombres_host_permitidos("127.0.0.1") == NOMBRES_LOCALES
     assert nombres_host_permitidos("localhost") == NOMBRES_LOCALES
     assert nombres_host_permitidos("0.0.0.0") is None
+
+
+# --- Recarga en vivo de config.toml ---
+
+
+@pytest.fixture
+def ruta(tmp_path):
+    return escribir_config(tmp_path, CONFIG_VALIDA)
+
+
+def iniciar_con_recarga(ruta, fuente, fabrica=None, traductor=None):
+    canal = CanalDialogos(limite=10)
+    recarga = Recarga(
+        VigilanteConfiguracion(ruta),
+        cargar_configuracion(ruta),
+        fabrica or (lambda config: TraductorFalso("nuevo", "nuevo")),
+    )
+    app = app_con(canal, fuente, traductor or TraductorFalso("viejo", "viejo"), recarga=recarga)
+    return canal, TestClient(app)
+
+
+def test_recarga_publica_config_aplicada_con_el_hash_del_archivo(ruta):
+    canal, cliente = iniciar_con_recarga(ruta, FuenteControlada())
+    with cliente:
+        esperar(lambda: canal.estado["config_aplicada"] == hash_configuracion(ruta.read_bytes()))
+        nuevo_hash = guardar_valores(ruta, {"overlay": {"tamano_letra": 40}})
+        esperar(lambda: canal.estado["config_aplicada"] == nuevo_hash)
+
+
+def test_recarga_aplica_preprocesado_a_la_captura(ruta):
+    fuente = FuenteControlada()
+    canal, cliente = iniciar_con_recarga(ruta, fuente)
+    with cliente:
+        esperar(lambda: canal.estado["config_aplicada"] is not None)
+        assert fuente.aplicadas == []  # la primera revisión no trae cambios
+        guardar_valores(ruta, {"preprocesado": {"invertir": True}})
+        esperar(lambda: fuente.aplicadas and fuente.aplicadas[-1].preprocesado.invertir)
+
+
+def test_recarga_sin_cambios_de_captura_no_llama_a_aplicar(ruta):
+    fuente = FuenteControlada()
+    canal, cliente = iniciar_con_recarga(ruta, fuente)
+    with cliente:
+        nuevo_hash = guardar_valores(ruta, {"overlay": {"tamano_letra": 40}})
+        esperar(lambda: canal.estado["config_aplicada"] == nuevo_hash)
+        assert fuente.aplicadas == []
+
+
+def test_recarga_intercambia_el_traductor(ruta):
+    fuente = FuenteControlada()
+    canal, cliente = iniciar_con_recarga(ruta, fuente)
+    with cliente:
+        esperar(lambda: canal.estado["motor"] == "viejo")
+        guardar_valores(ruta, {"argos": {"hilos": 2}})
+        esperar(lambda: canal.estado["motor"] == "nuevo")
+        fuente.poner(dialogo("Hello"))
+        esperar(lambda: traduccion_de(canal, "Hello") == "nuevo:Hello")
+
+
+def test_recarga_invalida_publica_config_error_y_conserva_todo(ruta):
+    fuente = FuenteControlada()
+    canal, cliente = iniciar_con_recarga(ruta, fuente)
+    with cliente:
+        hash_inicial = hash_configuracion(ruta.read_bytes())
+        esperar(lambda: canal.estado["config_aplicada"] == hash_inicial)
+        # A mano, sin pasar por la validación de guardar_valores.
+        escribir_config(ruta.parent, CONFIG_VALIDA.replace("intervalo_ms = 200", "intervalo_ms = 10"))
+        esperar(lambda: "intervalo_ms" in (canal.estado["config_error"] or ""))
+        assert canal.estado["config_aplicada"] == hash_inicial
+        assert fuente.aplicadas == []
+        # Al corregirlo, el error desaparece.
+        escribir_config(ruta.parent, CONFIG_VALIDA)
+        esperar(lambda: canal.estado["config_error"] is None)
+
+
+def test_recarga_error_al_aplicar_publica_config_error(ruta):
+    fuente = FuenteControlada(error_al_aplicar=ErrorCaptura("La región se sale del monitor"))
+    canal, cliente = iniciar_con_recarga(ruta, fuente)
+    with cliente:
+        hash_inicial = hash_configuracion(ruta.read_bytes())
+        esperar(lambda: canal.estado["config_aplicada"] == hash_inicial)
+        guardar_valores(ruta, {"captura": {"izquierda": 50}})
+        esperar(lambda: "se sale del monitor" in (canal.estado["config_error"] or ""))
+        assert canal.estado["config_aplicada"] == hash_inicial
+
+
+def test_recarga_falla_del_traductor_conserva_el_anterior(ruta):
+    def fabrica_rota(config):
+        raise ErrorTraduccion("falta el modelo")
+
+    fuente = FuenteControlada()
+    canal, cliente = iniciar_con_recarga(ruta, fuente, fabrica=fabrica_rota)
+    with cliente:
+        esperar(lambda: canal.estado["config_aplicada"] is not None)
+        guardar_valores(ruta, {"argos": {"hilos": 2}})
+        esperar(lambda: "falta el modelo" in (canal.estado["config_error"] or ""))
+        fuente.poner(dialogo("Hello"))
+        esperar(lambda: traduccion_de(canal, "Hello") == "viejo:Hello")
+
+
+def test_cambio_en_servidor_publica_aviso(ruta):
+    canal, cliente = iniciar_con_recarga(ruta, FuenteControlada())
+    with cliente:
+        esperar(lambda: canal.estado["config_aplicada"] is not None)
+        guardar_valores(ruta, {"servidor": {"historial": 10}})
+        esperar(lambda: canal.estado["config_aviso"] == AVISO_SERVIDOR)
+        assert AVISO_SERVIDOR == "Los cambios de [servidor] se aplican al reiniciar"
+        guardar_valores(ruta, {"servidor": {"historial": 50}})
+        esperar(lambda: canal.estado["config_aviso"] is None)

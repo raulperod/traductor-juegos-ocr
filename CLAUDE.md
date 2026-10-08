@@ -32,6 +32,7 @@ ollama pull gemma2:9b                        # modelo de [ollama].modelo (~5.4 G
 
 python scripts\seleccionar_region.py         # marcar la caja de diálogo con el mouse
 python scripts\iniciar_servidor.py           # todo junto: abre http://127.0.0.1:8765/
+                                             # (config.toml se aplica en vivo mientras corre)
 python scripts\iniciar_servidor.py --overlay # además, traducción encima del juego
 python scripts\iniciar_overlay.py            # solo el overlay (servidor ya en marcha)
 
@@ -67,7 +68,9 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
 | `traductor/traduccion/cache.py` | `TraductorConCache`: envuelve cualquier `Traductor`; caché SQLite con clave (motor, texto). |
 | `traductor/traduccion/__init__.py` | `crear_traductor(config)`: Argos, o Ollama con respaldo a Argos; cada motor con su propia caché. |
 | `traductor/canal.py` | `CanalDialogos` (lógica pura): historial con ids, ampliaciones, traducciones pendientes y una cola de mensajes por cliente. Documenta el protocolo JSON. |
-| `traductor/servidor.py` | `crear_app()`: FastAPI con `/` (página) y `/ws`; al arrancar lanza la tarea de captura y la de traducción (en orden, de a una). `fuente_de_captura()` conecta el bucle real. |
+| `traductor/servidor.py` | `crear_app()`: FastAPI con `/` (página) y `/ws`; al arrancar lanza las tareas de captura, traducción (en orden, de a una) y, con una `Recarga`, vigilancia de `config.toml`. |
+| `traductor/en_vivo.py` | `CapturaEnVivo` (captura → OCR → estabilizador, `aplicar(config)` sin cortar), `ReferenciaTraductor` (traductor intercambiable), `secciones_cambiadas`, `lineas_de_contexto`. |
+| `traductor/vigilancia.py` | `VigilanteConfiguracion.revisar()`: configuración nueva, error o `None` si el contenido (hash) no cambió. |
 | `traductor/web/` | Página sin frameworks: `index.html`, `estilos.css`, `app.js` (WebSocket con reconexión). |
 | `traductor/ui/modelo_overlay.py` | Lógica sin Qt: `EstadoOverlay` (qué mostrar según los mensajes), geometría del overlay, correspondencia monitor↔pantalla, coordenadas del selector. |
 | `traductor/ui/overlay.py` | `VentanaOverlay` (transparente, sin clics, excluida de la captura), `ClienteWebSocket` (QThread) e ícono en la bandeja. |
@@ -96,12 +99,23 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
   `BucleCaptura`) recibe el instante o un `reloj` para probarse sin esperas.
 - **Traducción asíncrona**: `Traductor.traducir()` es `async`; el trabajo de CPU
   va en `asyncio.to_thread` para no bloquear el bucle ni el servidor. La caché
-  SQLite se usa desde el hilo del bucle de eventos.
+  SQLite se usa desde un hilo a la vez (`check_same_thread=False`: al recargar
+  se crea en otro hilo).
 - **Servidor**: la captura y la traducción son tareas separadas unidas por una
   cola de ids; la captura nunca espera a la traducción. Un fallo en cualquiera
   de las dos se informa en el canal (estado o entrada con `error`) y el
   servidor sigue en pie. Los registros de uvicorn se silencian (`warning`); los
   scripts muestran sus propios mensajes en español.
+- **Configuración en vivo**: `config.toml` es la única fuente de verdad. El
+  servidor lo revisa cada 0.5 s (`VigilanteConfiguracion`, por hash) y aplica
+  **por secciones** (`secciones_cambiadas`): `[captura]`/`[preprocesado]`/
+  `[bucle]`/`[ocr]` → `CapturaEnVivo.aplicar` (el estabilizador **conserva su
+  memoria**, así el diálogo en pantalla no se reemite); `[traduccion]`/
+  `[ollama]`/`[argos]` → traductor nuevo armado en otro hilo e intercambiado
+  entre dos traducciones; `[servidor]` → solo `config_aviso` (requiere
+  reiniciar). Primero se arma todo lo que puede fallar; si algo falla se
+  publica `config_error` y sigue la configuración anterior. `config_aplicada`
+  es el hash de lo aplicado.
 - **Contexto de traducción**: lo arma el servidor desde el historial del canal
   (`contexto_para`), no el motor: así incluye las líneas que salieron de la
   caché o del respaldo y excluye las reemplazadas por ampliaciones.
@@ -127,9 +141,12 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
   lógicos (físicos / `devicePixelRatio`; esta PC: 4K al 300 %). El selector
   calcula sobre la captura misma, así que no depende del escalado.
   `tamano_letra` del overlay está en píxeles lógicos (como cualquier texto).
-- **Editar config.toml**: `guardar_region()` reemplaza solo los valores de
-  `[captura]` línea por línea, conservando comentarios y finales de línea; no
-  usar un serializador TOML (borraría los comentarios).
+- **Editar config.toml**: `guardar_valores(ruta, {seccion: {clave: valor}})`
+  reemplaza solo valores línea por línea, conservando comentarios, BOM y
+  finales de línea; agrega las claves que faltan al final de su sección; valida
+  antes de escribir y escribe de forma atómica (reintenta si el archivo está en
+  uso). Devuelve el hash. `guardar_region()` la usa. No usar un serializador
+  TOML (borraría los comentarios).
 - **Seguridad del WebSocket**: `origen_valido()` exige Origin == `http://{Host}`
   y, si se escucha solo en 127.0.0.1, que Host sea un nombre local (evita que
   otros sitios o un DNS rebinding lean los diálogos).

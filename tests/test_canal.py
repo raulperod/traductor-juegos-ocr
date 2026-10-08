@@ -139,6 +139,9 @@ def test_actualizar_estado_combina_y_difunde(canal):
         "motor": "argos",
         "error": None,
         "dialogo_visible": False,
+        "config_aplicada": None,
+        "config_error": None,
+        "config_aviso": None,
     }
     assert vaciar(canal.suscribir())[0] == ultimo
 
@@ -158,7 +161,18 @@ def test_visibilidad_del_dialogo(canal):
             "motor": None,
             "error": None,
             "dialogo_visible": False,
+            "config_aplicada": None,
+            "config_error": None,
+            "config_aviso": None,
         }
     ]
     canal.publicar_fin_dialogo()  # sin cambios: no se repite
     assert vaciar(cliente) == []
+
+
+def test_estado_devuelve_una_copia(canal):
+    canal.actualizar_estado(motor="argos")
+    estado = canal.estado
+    estado["motor"] = "otro"
+    assert canal.estado["motor"] == "argos"
+    assert canal.estado["config_error"] is None

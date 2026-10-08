@@ -138,7 +138,7 @@ function procesar(mensaje) {
 function pintarEstado() {
   const contenedor = $("estado");
   const texto = $("estado-texto");
-  const { capturando, motor, error } = estado.servidor;
+  const { capturando, motor, error, config_error, config_aviso } = estado.servidor;
   let clase;
   let mensaje;
 
@@ -148,6 +148,10 @@ function pintarEstado() {
   } else if (error) {
     clase = "error";
     mensaje = error;
+  } else if (config_error) {
+    // config.toml tiene un error: el traductor sigue con la configuración anterior.
+    clase = "error";
+    mensaje = `Configuración: ${config_error}`;
   } else if (capturando) {
     clase = "conectado";
     mensaje = motor ? `Capturando · ${motor}` : "Capturando";
@@ -158,7 +162,7 @@ function pintarEstado() {
 
   contenedor.dataset.estado = clase;
   texto.textContent = mensaje;
-  contenedor.title = mensaje;
+  contenedor.title = estado.conectado && config_aviso ? `${mensaje}\n${config_aviso}` : mensaje;
 }
 
 // Atenúa el diálogo actual cuando la caja del juego ya se cerró.

@@ -23,6 +23,11 @@ def secciones_cambiadas(anterior: Configuracion, nueva: Configuracion) -> set[st
     }
 
 
+def lineas_de_contexto(config: Configuracion) -> int:
+    """Diálogos anteriores que recibe el traductor; solo Ollama aprovecha el contexto."""
+    return config.ollama.contexto if config.traduccion.motor == "ollama" else 0
+
+
 @dataclass
 class ReferenciaTraductor:
     """Traductor vigente; la tarea de traducción lo lee en cada vuelta, así se

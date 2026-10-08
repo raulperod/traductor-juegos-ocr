@@ -1,10 +1,12 @@
 """Servidor web: página local y WebSocket con los diálogos y sus traducciones.
 
-Al arrancar lanza dos tareas en el mismo bucle de eventos:
+Al arrancar lanza, en el mismo bucle de eventos:
   - captura: recorre la fuente de diálogos y los publica en el canal;
   - traducción: traduce de a uno y en orden los diálogos pendientes, así la
-    captura no se detiene mientras un motor lento traduce.
-Si la captura falla, el servidor sigue en pie y la página muestra el error.
+    captura no se detiene mientras un motor lento traduce;
+  - vigilancia (si se da una Recarga): cada INTERVALO_VIGILANCIA_S revisa
+    config.toml y aplica en vivo las secciones que cambiaron.
+Si algo falla, el servidor sigue en pie y la página muestra el motivo.
 """
 
 from __future__ import annotations
@@ -12,52 +14,77 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import aclosing, asynccontextmanager
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Protocol
 
 from fastapi import FastAPI, WebSocket, status
 from fastapi.staticfiles import StaticFiles
 
-from traductor.bucle import BucleCaptura
 from traductor.canal import CanalDialogos, Mensaje
-from traductor.captura import CapturadorRegion
-from traductor.configuracion import Configuracion
+from traductor.configuracion import Configuracion, ErrorConfiguracion
+from traductor.en_vivo import ReferenciaTraductor, lineas_de_contexto, secciones_cambiadas
 from traductor.estabilizador import Dialogo, FinDialogo
-from traductor.ocr import MotorOCR
+from traductor.traduccion import crear_traductor, crear_traductor_ollama
 from traductor.traduccion.base import Traductor
+from traductor.vigilancia import VigilanteConfiguracion
 
 CARPETA_WEB = Path(__file__).resolve().parent / "web"
 NOMBRES_LOCALES = frozenset({"127.0.0.1", "localhost", "[::1]"})
+INTERVALO_VIGILANCIA_S = 0.5
+AVISO_SERVIDOR = "Los cambios de [servidor] se aplican al reiniciar"
+SECCIONES_CAPTURA = frozenset({"captura", "preprocesado", "bucle", "ocr"})
+SECCIONES_TRADUCCION = frozenset({"traduccion", "ollama", "argos"})
 
 registro = logging.getLogger(__name__)
 
-FuenteDialogos = Callable[[], AsyncIterator[Dialogo | FinDialogo]]
+
+class FuenteReconfigurable(Protocol):
+    """De dónde salen los diálogos (en producción, CapturaEnVivo)."""
+
+    def eventos(self) -> AsyncIterator[Dialogo | FinDialogo]: ...
+
+    def aplicar(self, config: Configuracion) -> None: ...
+
+
+@dataclass
+class Recarga:
+    """Lo necesario para aplicar config.toml en vivo."""
+
+    vigilante: VigilanteConfiguracion
+    config: Configuracion
+    """Configuración vigente; se actualiza cada vez que se aplica una nueva."""
+    fabrica_traductor: Callable[[Configuracion], Traductor] = crear_traductor
 
 
 def crear_app(
     canal: CanalDialogos,
-    fuente: FuenteDialogos,
-    traductor: Traductor,
+    captura: FuenteReconfigurable,
+    referencia: ReferenciaTraductor,
     nombres_host: frozenset[str] | None = NOMBRES_LOCALES,
-    lineas_contexto: int = 0,
+    recarga: Recarga | None = None,
 ) -> FastAPI:
     """Crea la aplicación.
 
     nombres_host son los nombres con los que se acepta que el navegador llegue
     al servidor (protege contra DNS rebinding); None acepta cualquiera.
-    lineas_contexto es cuántos diálogos anteriores recibe el traductor.
+    Sin recarga, config.toml no se vigila.
     """
 
     @asynccontextmanager
     async def ciclo_de_vida(_app: FastAPI) -> AsyncIterator[None]:
         pendientes: asyncio.Queue[int] = asyncio.Queue()
-        canal.actualizar_estado(motor=traductor.nombre)
+        canal.actualizar_estado(motor=referencia.traductor.nombre)
         tareas = [
-            asyncio.create_task(_capturar(fuente, canal, pendientes)),
-            asyncio.create_task(_traducir(traductor, canal, pendientes, lineas_contexto)),
+            asyncio.create_task(_capturar(captura, canal, pendientes)),
+            asyncio.create_task(_traducir(referencia, canal, pendientes)),
         ]
+        if recarga is not None:
+            tareas.append(
+                asyncio.create_task(_vigilar(recarga, captura, referencia, canal, recarga.config))
+            )
         try:
             yield
         finally:
@@ -91,21 +118,6 @@ def crear_app(
     return app
 
 
-def fuente_de_captura(config: Configuracion, motor_ocr: MotorOCR) -> FuenteDialogos:
-    """Fuente real: captura de pantalla → OCR → estabilizador."""
-
-    async def dialogos() -> AsyncIterator[Dialogo | FinDialogo]:
-        with CapturadorRegion(config.captura) as capturador:
-            bucle = BucleCaptura(capturador, motor_ocr, config.preprocesado, config.bucle)
-            async for resultado in bucle.ejecutar():
-                if resultado.dialogo is not None:
-                    yield resultado.dialogo
-                elif resultado.fin_dialogo:
-                    yield FinDialogo(instante=time.monotonic())
-
-    return dialogos
-
-
 def nombres_host_permitidos(host: str) -> frozenset[str] | None:
     """Si el servidor escucha solo en esta PC, el navegador debe llegar por un nombre local."""
     if host in NOMBRES_LOCALES or host == "::1":
@@ -134,11 +146,11 @@ def origen_valido(
 
 
 async def _capturar(
-    fuente: FuenteDialogos, canal: CanalDialogos, pendientes: asyncio.Queue[int]
+    captura: FuenteReconfigurable, canal: CanalDialogos, pendientes: asyncio.Queue[int]
 ) -> None:
     canal.actualizar_estado(capturando=True, error=None)
     try:
-        async with aclosing(fuente()) as eventos:
+        async with aclosing(captura.eventos()) as eventos:
             async for evento in eventos:
                 if isinstance(evento, FinDialogo):
                     canal.publicar_fin_dialogo()
@@ -153,17 +165,16 @@ async def _capturar(
 
 
 async def _traducir(
-    traductor: Traductor,
-    canal: CanalDialogos,
-    pendientes: asyncio.Queue[int],
-    lineas_contexto: int,
+    referencia: ReferenciaTraductor, canal: CanalDialogos, pendientes: asyncio.Queue[int]
 ) -> None:
     while True:
         id_entrada = await pendientes.get()
         original = canal.pendiente(id_entrada)
         if original is None:  # fue reemplazada por una ampliación
             continue
-        contexto = canal.contexto_para(id_entrada, lineas_contexto)
+        # Se lee en cada vuelta: la vigilancia puede haber cambiado el traductor.
+        traductor = referencia.traductor
+        contexto = canal.contexto_para(id_entrada, referencia.lineas_contexto)
         try:
             traduccion = await traductor.traducir(original, contexto)
         except Exception as error:  # un fallo del motor no debe detener las traducciones siguientes
@@ -172,7 +183,62 @@ async def _traducir(
         else:
             canal.publicar_traduccion(id_entrada, traduccion)
         # Un motor con respaldo cambia de nombre cuando usa el respaldo.
-        canal.actualizar_estado(motor=traductor.nombre)
+        canal.actualizar_estado(motor=referencia.traductor.nombre)
+
+
+async def _vigilar(
+    recarga: Recarga,
+    captura: FuenteReconfigurable,
+    referencia: ReferenciaTraductor,
+    canal: CanalDialogos,
+    config_arranque: Configuracion,
+) -> None:
+    while True:
+        resultado = recarga.vigilante.revisar()
+        if isinstance(resultado, ErrorConfiguracion):
+            canal.actualizar_estado(config_error=str(resultado))
+        elif resultado is not None:
+            await _aplicar_configuracion(
+                resultado, recarga, captura, referencia, canal, config_arranque
+            )
+        await asyncio.sleep(INTERVALO_VIGILANCIA_S)
+
+
+async def _aplicar_configuracion(
+    nueva: Configuracion,
+    recarga: Recarga,
+    captura: FuenteReconfigurable,
+    referencia: ReferenciaTraductor,
+    canal: CanalDialogos,
+    config_arranque: Configuracion,
+) -> None:
+    cambios = secciones_cambiadas(recarga.config, nueva)
+    nuevo_traductor = None
+    try:
+        # Primero lo que puede fallar, sin efectos si falla: armar el traductor
+        # nuevo (en otro hilo, cargar un modelo tarda) y aplicar la captura.
+        if cambios & SECCIONES_TRADUCCION:
+            nuevo_traductor = await asyncio.to_thread(recarga.fabrica_traductor, nueva)
+        if cambios & SECCIONES_CAPTURA:
+            captura.aplicar(nueva)
+    except Exception as error:  # la configuración anterior sigue funcionando; la página lo muestra
+        registro.warning("No se pudo aplicar la configuración nueva: %s", error)
+        canal.actualizar_estado(config_error=f"No se pudo aplicar la configuración: {error}")
+        return
+
+    if nuevo_traductor is not None:
+        # El anterior no se cierra: puede estar terminando una traducción.
+        referencia.traductor = nuevo_traductor
+        if nueva.traduccion.motor == "ollama":
+            crear_traductor_ollama(nueva.ollama).cargar_en_segundo_plano()
+    referencia.lineas_contexto = lineas_de_contexto(nueva)
+    recarga.config = nueva
+    canal.actualizar_estado(
+        motor=referencia.traductor.nombre,
+        config_aplicada=recarga.vigilante.hash_actual,
+        config_error=None,
+        config_aviso=AVISO_SERVIDOR if nueva.servidor != config_arranque.servidor else None,
+    )
 
 
 async def _enviar_mensajes(websocket: WebSocket, cola: asyncio.Queue[Mensaje]) -> None:

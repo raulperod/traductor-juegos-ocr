@@ -5,12 +5,16 @@ que el canal deja en la cola de ese cliente. Mensajes (diccionarios JSON):
 
     {"tipo": "historial", "entradas": [...], "limite": N}    al suscribirse
     {"tipo": "estado", "capturando": bool, "motor": str|None, "error": str|None,
-     "dialogo_visible": bool}
+     "dialogo_visible": bool, "config_aplicada": str|None, "config_error": str|None,
+     "config_aviso": str|None}
     {"tipo": "dialogo", "id", "original", "traduccion", "error", "hora", "reemplaza": id|None}
     {"tipo": "traduccion", "id", "traduccion", "error"}
 
 dialogo_visible indica si el último diálogo sigue en pantalla: un "dialogo" lo
 pone en true y, cuando la caja del juego se cierra, llega un "estado" con false.
+config_aplicada es el hash de la versión de config.toml que el servidor aplicó;
+config_error, por qué la última versión no se pudo aplicar; config_aviso, un
+cambio que requiere reiniciar.
 """
 
 from __future__ import annotations
@@ -54,7 +58,15 @@ class CanalDialogos:
             "motor": None,
             "error": None,
             "dialogo_visible": False,
+            "config_aplicada": None,
+            "config_error": None,
+            "config_aviso": None,
         }
+
+    @property
+    def estado(self) -> Mensaje:
+        """Copia del último estado difundido."""
+        return dict(self._estado)
 
     @property
     def entradas(self) -> list[Entrada]:
