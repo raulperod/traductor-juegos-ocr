@@ -30,7 +30,10 @@ python scripts\instalar_modelo_argos.py      # modelo en→es (87.5 MB) en model
 winget install Ollama.Ollama                 # opcional, motor "ollama"
 ollama pull gemma2:9b                        # modelo de [ollama].modelo (~5.4 GB)
 
+python scripts\seleccionar_region.py         # marcar la caja de diálogo con el mouse
 python scripts\iniciar_servidor.py           # todo junto: abre http://127.0.0.1:8765/
+python scripts\iniciar_servidor.py --overlay # además, traducción encima del juego
+python scripts\iniciar_overlay.py            # solo el overlay (servidor ya en marcha)
 
 python scripts\probar_captura.py --listar-monitores
 python scripts\probar_captura.py --retraso 5
@@ -66,6 +69,9 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
 | `traductor/canal.py` | `CanalDialogos` (lógica pura): historial con ids, ampliaciones, traducciones pendientes y una cola de mensajes por cliente. Documenta el protocolo JSON. |
 | `traductor/servidor.py` | `crear_app()`: FastAPI con `/` (página) y `/ws`; al arrancar lanza la tarea de captura y la de traducción (en orden, de a una). `fuente_de_captura()` conecta el bucle real. |
 | `traductor/web/` | Página sin frameworks: `index.html`, `estilos.css`, `app.js` (WebSocket con reconexión). |
+| `traductor/ui/modelo_overlay.py` | Lógica sin Qt: `EstadoOverlay` (qué mostrar según los mensajes), geometría del overlay, correspondencia monitor↔pantalla, coordenadas del selector. |
+| `traductor/ui/overlay.py` | `VentanaOverlay` (transparente, sin clics, excluida de la captura), `ClienteWebSocket` (QThread) e ícono en la bandeja. |
+| `traductor/ui/selector_region.py` | `SelectorRegion`: arrastrar un rectángulo sobre una captura congelada del monitor. |
 | `scripts/` | Scripts de prueba y diagnóstico, ejecutables directamente. |
 | `tests/` | Pruebas con pytest. |
 | `capturas/`, `modelos/`, `cache/` | Salida de scripts, modelos descargados y caché de traducciones (ignorados por git). |
@@ -109,6 +115,21 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
     es un dato para el modelo, no código ni interfaz; medido con qwen2.5:7b, en
     español cometía errores de concordancia y de sentido que en inglés no.
   - urllib sin proxies (`ProxyHandler({})`): Ollama es local.
+- **Fin de diálogo**: cuando la región lleva `tiempo_estable_ms` sin texto, el
+  estabilizador emite `FinDialogo` y el canal difunde `estado` con
+  `dialogo_visible: false` (el overlay se vacía, la página atenúa). Tras un
+  cierre, un diálogo igual al anterior se vuelve a emitir (nueva aparición).
+- **Overlay y captura**: el overlay usa `SetWindowDisplayAffinity(...,
+  WDA_EXCLUDEFROMCAPTURE)`; si falla, se niega a ponerse "sobre_region" porque
+  el OCR leería la traducción. `tests/test_ui_qt.py` verifica que mss no lo ve.
+- **Qt y DPI**: crear `QApplication` **antes** de usar mss (Qt fija la
+  conciencia de DPI del proceso). La región está en píxeles físicos; Qt usa
+  lógicos (físicos / `devicePixelRatio`; esta PC: 4K al 300 %). El selector
+  calcula sobre la captura misma, así que no depende del escalado.
+  `tamano_letra` del overlay está en píxeles lógicos (como cualquier texto).
+- **Editar config.toml**: `guardar_region()` reemplaza solo los valores de
+  `[captura]` línea por línea, conservando comentarios y finales de línea; no
+  usar un serializador TOML (borraría los comentarios).
 - **Seguridad del WebSocket**: `origen_valido()` exige Origin == `http://{Host}`
   y, si se escucha solo en 127.0.0.1, que Host sea un nombre local (evita que
   otros sitios o un DNS rebinding lean los diálogos).
@@ -139,7 +160,8 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
   (se omite si falta el idioma); la traducción, con el modelo real (se omite si
   no está instalado); Ollama, contra un servidor falso que imita su API (y
   con el real si está corriendo); el servidor, con `TestClient` y
-  fuente/traductor falsos.
+  fuente/traductor falsos; el overlay, con ventanas Qt reales durante menos de
+  un segundo (`test_ui_qt.py`).
   La captura de pantalla real se verifica con los scripts de diagnóstico.
 
 ## Notas
@@ -171,4 +193,4 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
 4. ✅ Interfaz `Traductor`, motor Argos Translate en→es y caché de traducciones.
 5. ✅ FastAPI + WebSocket + página HTML/JS con original, traducción e historial.
 6. ✅ Motor Ollama con contexto de líneas previas y respaldo automático a Argos.
-7. (Opcional) Selector visual de región y overlay transparente con PySide6.
+7. ✅ (Opcional) Selector visual de región y overlay transparente con PySide6.

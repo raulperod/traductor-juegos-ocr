@@ -300,8 +300,19 @@ main {
 }
 
 .caja[data-vacio] .siguiente,
-.caja[data-traduciendo] .siguiente {
+.caja[data-traduciendo] .siguiente,
+.caja[data-cerrado] .siguiente {
   visibility: hidden;
+}
+
+/* La caja del juego se cerró: el último diálogo queda atenuado. */
+.caja {
+  transition: opacity 400ms ease, border-left-color 400ms ease;
+}
+
+.caja[data-cerrado] {
+  opacity: 0.55;
+  border-left-color: var(--apagado);
 }
 
 .caja.entra {

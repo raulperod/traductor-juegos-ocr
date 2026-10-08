@@ -1,0 +1,102 @@
+"""Pruebas con ventanas reales de Qt: exclusión de la captura y dibujo del overlay.
+
+Abren ventanas durante menos de un segundo. Solo en Windows.
+"""
+
+import sys
+
+import numpy as np
+import pytest
+
+pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="solo en Windows")
+
+from PySide6.QtCore import QEventLoop, QPoint, QRect, QTimer  # noqa: E402
+from PySide6.QtGui import QColor  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+from traductor.configuracion import ConfigOverlay  # noqa: E402
+from traductor.ui.modelo_overlay import Vista  # noqa: E402
+from traductor.ui.overlay import VentanaOverlay, excluir_de_captura  # noqa: E402
+from traductor.ui.selector_region import SelectorRegion  # noqa: E402
+
+CONFIG = ConfigOverlay(
+    posicion="sobre_region", alto=260, tamano_letra=34, opacidad_fondo=1.0, mostrar_original=True
+)
+VISTA = Vista(traduccion="¡Bienvenido, viajero!", original="Welcome, traveler!", pendiente=False)
+
+
+@pytest.fixture(scope="module")
+def app():
+    # QApplication va antes que mss: Qt fija la conciencia de DPI del proceso.
+    return QApplication.instance() or QApplication([])
+
+
+def procesar_eventos(milisegundos: int) -> None:
+    bucle = QEventLoop()
+    QTimer.singleShot(milisegundos, bucle.quit)
+    bucle.exec()
+
+
+def capturar_centro(ventana) -> np.ndarray:
+    import mss
+
+    escala = ventana.screen().devicePixelRatio()
+    centro = ventana.geometry().center()
+    with mss.MSS() as sesion:
+        rectangulo = {
+            "left": round((centro.x() - 40) * escala),
+            "top": round((centro.y() - 20) * escala),
+            "width": round(80 * escala),
+            "height": round(40 * escala),
+        }
+        return np.asarray(sesion.grab(rectangulo))[:, :, :3]
+
+
+def crear_overlay(vista: Vista | None) -> VentanaOverlay:
+    ventana = VentanaOverlay(QRect(120, 120, 700, 180), 1.0, CONFIG)
+    ventana.mostrar(vista)
+    ventana.show()
+    return ventana
+
+
+def tiene_fondo_del_overlay(imagen: np.ndarray) -> bool:
+    # Fondo opaco (14, 13, 11) en BGR: (11, 13, 14).
+    return bool(np.all(np.abs(imagen.astype(int) - [11, 13, 14]) <= 3, axis=-1).mean() > 0.3)
+
+
+def test_el_overlay_se_dibuja(app):
+    ventana = crear_overlay(VISTA)
+    try:
+        procesar_eventos(400)
+        assert tiene_fondo_del_overlay(capturar_centro(ventana))
+    finally:
+        ventana.close()
+
+
+def test_el_overlay_excluido_no_aparece_en_la_captura(app):
+    # Garantía clave: con el overlay sobre la región, el OCR no puede leer la traducción.
+    ventana = crear_overlay(VISTA)
+    try:
+        assert excluir_de_captura(ventana)
+        procesar_eventos(400)
+        assert not tiene_fondo_del_overlay(capturar_centro(ventana))
+    finally:
+        ventana.close()
+
+
+def test_sin_vista_la_ventana_es_transparente(app):
+    ventana = crear_overlay(None)
+    try:
+        procesar_eventos(400)
+        assert not tiene_fondo_del_overlay(capturar_centro(ventana))
+    finally:
+        ventana.close()
+
+
+def test_selector_convierte_la_seleccion_a_pixeles_de_la_captura(app):
+    captura = np.zeros((2160, 3840, 3), np.uint8)
+    selector = SelectorRegion(captura, QRect(10, 20, 300, 100))
+    selector.resize(1920, 1080)  # la ventana muestra la captura a la mitad
+    assert selector._a_imagen(100, 50) == QPoint(200, 100)
+    assert selector._en_ventana(QRect(200, 100, 400, 200)).toRect() == QRect(100, 50, 200, 100)
+    assert QColor(selector._imagen.pixel(0, 0)) == QColor(0, 0, 0)

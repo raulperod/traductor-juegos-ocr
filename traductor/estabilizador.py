@@ -2,7 +2,8 @@
 
 Los juegos suelen mostrar el diálogo letra por letra. El estabilizador recibe
 el texto leído en cada ciclo y solo emite un Dialogo cuando ese texto lleva
-un tiempo sin cambiar, sin repetir el último diálogo emitido.
+un tiempo sin cambiar, sin repetir el último diálogo emitido. Cuando la
+región se queda sin texto, emite un FinDialogo (la caja del juego se cerró).
 """
 
 from __future__ import annotations
@@ -22,6 +23,13 @@ class Dialogo:
     """True si completa el diálogo anterior (el juego hizo una pausa a mitad de frase)."""
     instante: float
     """Momento de la emisión, según el reloj del estabilizador."""
+
+
+@dataclass(frozen=True)
+class FinDialogo:
+    """La región lleva tiempo_estable_s sin texto: el diálogo mostrado se cerró."""
+
+    instante: float
 
 
 def normalizar(lineas: Sequence[str]) -> str:
@@ -48,6 +56,11 @@ class EstabilizadorTexto:
       - es solo un fragmento inicial del último emitido.
     Si empieza con el último emitido y agrega al menos min_caracteres letras o
     números, se emite marcado como ampliación de ese diálogo.
+
+    Si con un diálogo en pantalla la región se queda sin texto (o solo ruido)
+    durante tiempo_estable_s, se emite un FinDialogo. Un parpadeo más corto no
+    cuenta. Después de un cierre, un diálogo igual al anterior es una nueva
+    aparición y se vuelve a emitir.
     """
 
     def __init__(
@@ -62,9 +75,10 @@ class EstabilizadorTexto:
         # El candidato ya se emitió o se descartó; no hay que volver a evaluarlo.
         self._resuelto = True
         self._ultimo_emitido: str | None = None
+        self._dialogo_visible = False
 
-    def procesar(self, lineas: Sequence[str], instante: float) -> Dialogo | None:
-        """Recibe las líneas leídas en un ciclo y devuelve un Dialogo si corresponde emitirlo."""
+    def procesar(self, lineas: Sequence[str], instante: float) -> Dialogo | FinDialogo | None:
+        """Recibe las líneas leídas en un ciclo y devuelve el evento a emitir, si hay alguno."""
         texto = normalizar(lineas)
         if texto != self._candidato:
             self._candidato = texto
@@ -77,17 +91,25 @@ class EstabilizadorTexto:
 
         self._resuelto = True
         if contar_alfanumericos(texto) < self.min_caracteres:
-            return None
+            return self._cerrar_dialogo(instante)
         amplia_anterior = self._amplia_ultimo(texto)
         if not amplia_anterior and self._repite_ultimo(texto):
             return None
         self._ultimo_emitido = texto
+        self._dialogo_visible = True
         return Dialogo(
             texto=texto,
             lineas=self._lineas_candidato,
             amplia_anterior=amplia_anterior,
             instante=instante,
         )
+
+    def _cerrar_dialogo(self, instante: float) -> FinDialogo | None:
+        if not self._dialogo_visible:
+            return None
+        self._dialogo_visible = False
+        self._ultimo_emitido = None
+        return FinDialogo(instante)
 
     def _amplia_ultimo(self, texto: str) -> bool:
         ultimo = self._ultimo_emitido

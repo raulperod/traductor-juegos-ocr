@@ -8,6 +8,7 @@ con Argos mientras tanto) y, si lo está, carga el modelo en segundo plano.
 Uso:
     python scripts/iniciar_servidor.py
     python scripts/iniciar_servidor.py --no-abrir      no abre el navegador
+    python scripts/iniciar_servidor.py --overlay       inicia también el overlay
 Detener con Ctrl+C.
 """
 
@@ -16,6 +17,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import socket
+import subprocess
 import sys
 import webbrowser
 from pathlib import Path
@@ -62,6 +64,11 @@ def leer_argumentos() -> argparse.Namespace:
     analizador.add_argument(
         "--no-abrir", action="store_true", help="no abre la página en el navegador"
     )
+    analizador.add_argument(
+        "--overlay",
+        action="store_true",
+        help="inicia también el overlay con la traducción encima del juego",
+    )
     return analizador.parse_args()
 
 
@@ -88,23 +95,27 @@ def preparar_ollama(config: ConfigOllama) -> None:
     ollama.cargar_en_segundo_plano()
 
 
-def direccion_pagina(config: ConfigServidor) -> str:
-    # 0.0.0.0 y :: significan "todas las interfaces"; desde esta PC se entra por 127.0.0.1.
-    host = "127.0.0.1" if config.host in ("0.0.0.0", "::") else config.host
-    if ":" in host and not host.startswith("["):
-        host = f"[{host}]"
-    return f"http://{host}:{config.puerto}/"
-
-
-async def servir(servidor: uvicorn.Server, direccion: str, abrir_navegador: bool) -> None:
+async def servir(
+    servidor: uvicorn.Server,
+    direccion: str,
+    abrir_navegador: bool,
+    comando_overlay: list[str] | None,
+) -> None:
     tarea = asyncio.create_task(servidor.serve())
     while not servidor.started and not tarea.done():
         await asyncio.sleep(0.05)
+    overlay = None
     if servidor.started:
         print(f"Traductor en marcha: {direccion}   (Ctrl+C para detener)")
         if abrir_navegador:
             await asyncio.to_thread(webbrowser.open, direccion)
-    await tarea
+        if comando_overlay is not None:
+            overlay = subprocess.Popen(comando_overlay)
+    try:
+        await tarea
+    finally:
+        if overlay is not None and overlay.poll() is None:
+            overlay.terminate()
 
 
 def main() -> int:
@@ -148,8 +159,14 @@ def main() -> int:
         )
     )
     abrir = config.servidor.abrir_navegador and not argumentos.no_abrir
+    comando_overlay = None
+    if argumentos.overlay:
+        script = RAIZ / "scripts" / "iniciar_overlay.py"
+        comando_overlay = [sys.executable, str(script), "--config", str(argumentos.config)]
     try:
-        asyncio.run(servir(servidor, direccion_pagina(config.servidor), abrir))
+        asyncio.run(
+            servir(servidor, config.servidor.direccion() + "/", abrir, comando_overlay)
+        )
     except KeyboardInterrupt:
         pass
     print("Traductor detenido.")

@@ -4,9 +4,13 @@ No sabe nada de red: el servidor solo traslada a cada WebSocket los mensajes
 que el canal deja en la cola de ese cliente. Mensajes (diccionarios JSON):
 
     {"tipo": "historial", "entradas": [...], "limite": N}    al suscribirse
-    {"tipo": "estado", "capturando": bool, "motor": str|None, "error": str|None}
+    {"tipo": "estado", "capturando": bool, "motor": str|None, "error": str|None,
+     "dialogo_visible": bool}
     {"tipo": "dialogo", "id", "original", "traduccion", "error", "hora", "reemplaza": id|None}
     {"tipo": "traduccion", "id", "traduccion", "error"}
+
+dialogo_visible indica si el último diálogo sigue en pantalla: un "dialogo" lo
+pone en true y, cuando la caja del juego se cierra, llega un "estado" con false.
 """
 
 from __future__ import annotations
@@ -44,7 +48,13 @@ class CanalDialogos:
         self._entradas: deque[Entrada] = deque(maxlen=limite)
         self._siguiente_id = 1
         self._clientes: set[asyncio.Queue[Mensaje]] = set()
-        self._estado: Mensaje = {"tipo": "estado", "capturando": False, "motor": None, "error": None}
+        self._estado: Mensaje = {
+            "tipo": "estado",
+            "capturando": False,
+            "motor": None,
+            "error": None,
+            "dialogo_visible": False,
+        }
 
     @property
     def entradas(self) -> list[Entrada]:
@@ -79,8 +89,14 @@ class CanalDialogos:
         entrada = Entrada(id=self._siguiente_id, original=original, hora=self._obtener_hora())
         self._siguiente_id += 1
         self._entradas.append(entrada)
+        # El mensaje "dialogo" ya implica que está visible; no hace falta difundir el estado.
+        self._estado["dialogo_visible"] = True
         self._difundir({"tipo": "dialogo", **asdict(entrada), "reemplaza": reemplaza})
         return entrada
+
+    def publicar_fin_dialogo(self) -> None:
+        """La caja de diálogo del juego se cerró."""
+        self.actualizar_estado(dialogo_visible=False)
 
     def pendiente(self, id_entrada: int) -> str | None:
         """Texto original a traducir, o None si la entrada ya no está o ya se tradujo."""

@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from traductor.canal import CanalDialogos
-from traductor.estabilizador import Dialogo
+from traductor.estabilizador import Dialogo, FinDialogo
 from traductor.servidor import (
     NOMBRES_LOCALES,
     crear_app,
@@ -29,7 +29,7 @@ def dialogo(texto: str, amplia_anterior: bool = False) -> Dialogo:
     return Dialogo(texto=texto, lineas=(texto,), amplia_anterior=amplia_anterior, instante=0.0)
 
 
-def fuente_tras_conexion(canal: CanalDialogos, dialogos: list[Dialogo], error=None):
+def fuente_tras_conexion(canal: CanalDialogos, dialogos: list[Dialogo | FinDialogo], error=None):
     """Emite los diálogos cuando hay un cliente conectado, para que los reciba en vivo."""
 
     async def fuente():
@@ -65,7 +65,13 @@ def test_flujo_completo_con_ampliacion():
     with TestClient(app) as cliente, cliente.websocket_connect("/ws") as websocket:
         estado, historial, primero, segundo, traduccion = recibir(websocket, 5)
 
-    assert estado == {"tipo": "estado", "capturando": True, "motor": "falso", "error": None}
+    assert estado == {
+        "tipo": "estado",
+        "capturando": True,
+        "motor": "falso",
+        "error": None,
+        "dialogo_visible": False,
+    }
     assert historial["entradas"] == []
     assert (primero["tipo"], primero["id"], primero["original"]) == ("dialogo", 1, "Hello")
     assert (segundo["id"], segundo["reemplaza"]) == (2, 1)
@@ -76,6 +82,19 @@ def test_flujo_completo_con_ampliacion():
         "traduccion": "ES:Hello there, friend.",
         "error": None,
     }
+
+
+def test_cierre_de_la_caja_llega_como_estado():
+    canal = CanalDialogos(limite=5)
+    eventos = [dialogo("Hello"), FinDialogo(instante=1.0)]
+    app = crear_app(canal, fuente_tras_conexion(canal, eventos), TraductorFalso(), None)
+    with TestClient(app) as cliente, cliente.websocket_connect("/ws") as websocket:
+        mensajes = recibir(websocket, 5)
+
+    tipos = [m["tipo"] for m in mensajes]
+    assert tipos.count("dialogo") == 1
+    estados = [m for m in mensajes if m["tipo"] == "estado"]
+    assert estados[-1]["dialogo_visible"] is False
 
 
 def test_error_del_traductor_se_informa_y_sigue_traduciendo():

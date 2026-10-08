@@ -1,0 +1,133 @@
+"""Lógica del overlay y del selector que no depende de Qt: qué mostrar y dónde."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from traductor.captura import Monitor
+from traductor.configuracion import ConfigCaptura, ConfigOverlay, ConfigServidor
+
+# Selección mínima aceptada por el selector de región, en píxeles físicos.
+ANCHO_MINIMO_SELECCION = 40
+ALTO_MINIMO_SELECCION = 20
+
+
+@dataclass(frozen=True)
+class Rectangulo:
+    """En píxeles físicos, relativo al monitor."""
+
+    izquierda: int
+    arriba: int
+    ancho: int
+    alto: int
+
+
+@dataclass(frozen=True)
+class Vista:
+    """Lo que el overlay tiene que dibujar."""
+
+    traduccion: str
+    original: str
+    pendiente: bool
+    """La traducción todavía no llegó."""
+
+
+def calcular_rectangulo(
+    region: ConfigCaptura, monitor: Monitor, config: ConfigOverlay
+) -> Rectangulo:
+    """Dónde va el overlay según [overlay].posicion, sin salirse del monitor."""
+    if config.posicion == "sobre_region":
+        return Rectangulo(region.izquierda, region.arriba, region.ancho, region.alto)
+    alto = min(config.alto, monitor.alto)
+    if config.posicion == "encima_de_region":
+        arriba = max(0, region.arriba - alto)
+    else:
+        arriba = min(region.arriba + region.alto, monitor.alto - alto)
+    return Rectangulo(region.izquierda, arriba, region.ancho, alto)
+
+
+def url_websocket(config: ConfigServidor) -> str:
+    return config.direccion("ws") + "/ws"
+
+
+def elegir_pantalla(monitor: Monitor, pantallas: Sequence[tuple[int, int, int, int, float]]) -> int:
+    """Índice de la pantalla de Qt que corresponde al monitor de mss.
+
+    Cada pantalla es (x, y, ancho, alto, escala): geometría lógica de Qt y su
+    factor de escala. Se compara el tamaño físico y, si hay varias iguales, la
+    posición. Si ninguna coincide, devuelve 0 (la principal).
+    """
+
+    def fisico(pantalla: tuple[int, int, int, int, float]) -> tuple[int, int, int, int]:
+        x, y, ancho, alto, escala = pantalla
+        return round(x * escala), round(y * escala), round(ancho * escala), round(alto * escala)
+
+    candidatas = [
+        indice
+        for indice, pantalla in enumerate(pantallas)
+        if fisico(pantalla)[2:] == (monitor.ancho, monitor.alto)
+    ]
+    if not candidatas:
+        return 0
+    return min(
+        candidatas,
+        key=lambda indice: abs(fisico(pantallas[indice])[0] - monitor.izquierda)
+        + abs(fisico(pantallas[indice])[1] - monitor.arriba),
+    )
+
+
+def a_coordenadas_de_imagen(
+    x: float, y: float, tamano_ventana: tuple[int, int], tamano_imagen: tuple[int, int]
+) -> tuple[int, int]:
+    """Convierte un punto de la ventana del selector a píxeles de la captura (físicos)."""
+    ancho_ventana, alto_ventana = tamano_ventana
+    ancho_imagen, alto_imagen = tamano_imagen
+    columna = round(x * ancho_imagen / ancho_ventana)
+    fila = round(y * alto_imagen / alto_ventana)
+    return min(max(columna, 0), ancho_imagen), min(max(fila, 0), alto_imagen)
+
+
+def seleccion_valida(ancho: int, alto: int) -> bool:
+    return ancho >= ANCHO_MINIMO_SELECCION and alto >= ALTO_MINIMO_SELECCION
+
+
+class EstadoOverlay:
+    """Sigue los mensajes del WebSocket (ver traductor/canal.py) y decide qué mostrar."""
+
+    def __init__(self) -> None:
+        self.conectado = False
+        self._dialogo_visible = False
+        self._actual: dict[str, Any] | None = None
+
+    def procesar(self, mensaje: dict[str, Any]) -> None:
+        tipo = mensaje.get("tipo")
+        if tipo == "estado":
+            self._dialogo_visible = bool(mensaje.get("dialogo_visible"))
+        elif tipo == "historial":
+            entradas = mensaje.get("entradas") or []
+            self._actual = dict(entradas[-1]) if entradas else None
+        elif tipo == "dialogo":
+            self._actual = dict(mensaje)
+            self._dialogo_visible = True
+        elif tipo == "traduccion" and self._actual and mensaje.get("id") == self._actual["id"]:
+            self._actual["traduccion"] = mensaje.get("traduccion")
+            self._actual["error"] = mensaje.get("error")
+
+    def cambiar_conexion(self, conectado: bool) -> None:
+        self.conectado = conectado
+
+    @property
+    def vista(self) -> Vista | None:
+        """None si no hay que mostrar nada (sin conexión o sin diálogo en pantalla)."""
+        if not (self.conectado and self._dialogo_visible and self._actual):
+            return None
+        original = self._actual.get("original", "")
+        traduccion = self._actual.get("traduccion")
+        if self._actual.get("error"):
+            # Si no se pudo traducir, mejor el original que un mensaje de error encima del juego.
+            return Vista(traduccion=original, original=original, pendiente=False)
+        if traduccion is None:
+            return Vista(traduccion="", original=original, pendiente=True)
+        return Vista(traduccion=traduccion, original=original, pendiente=False)

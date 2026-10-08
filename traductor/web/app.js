@@ -15,7 +15,7 @@ const estado = {
   limite: 50,
   conectado: false,
   intentos: 0,
-  servidor: { capturando: false, motor: null, error: null },
+  servidor: { capturando: false, motor: null, error: null, dialogo_visible: false },
 };
 
 // ---------- Preferencias (guardadas en este navegador) ----------
@@ -98,12 +98,14 @@ function procesar(mensaje) {
     case "estado":
       estado.servidor = mensaje;
       pintarEstado();
+      pintarVisibilidad();
       break;
 
     case "historial":
       estado.entradas = mensaje.entradas;
       estado.limite = mensaje.limite;
       pintarTodo({ animar: false });
+      pintarVisibilidad();
       break;
 
     case "dialogo": {
@@ -114,7 +116,9 @@ function procesar(mensaje) {
       const { id, original, hora, traduccion, error } = mensaje;
       estado.entradas.push({ id, original, hora, traduccion, error });
       estado.entradas = estado.entradas.slice(-estado.limite);
+      estado.servidor.dialogo_visible = true;
       pintarTodo({ animar: !esAmpliacion });
+      pintarVisibilidad();
       break;
     }
 
@@ -155,6 +159,16 @@ function pintarEstado() {
   contenedor.dataset.estado = clase;
   texto.textContent = mensaje;
   contenedor.title = mensaje;
+}
+
+// Atenúa el diálogo actual cuando la caja del juego ya se cerró.
+function pintarVisibilidad() {
+  const caja = $("actual");
+  if (estado.servidor.dialogo_visible || estado.entradas.length === 0) {
+    delete caja.dataset.cerrado;
+  } else {
+    caja.dataset.cerrado = "";
+  }
 }
 
 function pintarTodo({ animar }) {

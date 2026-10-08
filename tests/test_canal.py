@@ -133,5 +133,32 @@ def test_actualizar_estado_combina_y_difunde(canal):
     canal.actualizar_estado(motor="argos")
     canal.actualizar_estado(capturando=True)
     ultimo = vaciar(cliente)[-1]
-    assert ultimo == {"tipo": "estado", "capturando": True, "motor": "argos", "error": None}
+    assert ultimo == {
+        "tipo": "estado",
+        "capturando": True,
+        "motor": "argos",
+        "error": None,
+        "dialogo_visible": False,
+    }
     assert vaciar(canal.suscribir())[0] == ultimo
+
+
+def test_visibilidad_del_dialogo(canal):
+    cliente = canal.suscribir()
+    assert vaciar(cliente)[0]["dialogo_visible"] is False
+    canal.publicar_dialogo("Hello")
+    assert [m["tipo"] for m in vaciar(cliente)] == ["dialogo"]  # ya implica visible
+    assert vaciar(canal.suscribir())[0]["dialogo_visible"] is True
+
+    canal.publicar_fin_dialogo()
+    assert vaciar(cliente) == [
+        {
+            "tipo": "estado",
+            "capturando": False,
+            "motor": None,
+            "error": None,
+            "dialogo_visible": False,
+        }
+    ]
+    canal.publicar_fin_dialogo()  # sin cambios: no se repite
+    assert vaciar(cliente) == []

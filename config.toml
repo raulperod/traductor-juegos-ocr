@@ -2,6 +2,7 @@
 # Las rutas relativas se toman desde la carpeta de este archivo.
 
 [captura]
+# Para marcar la región con el mouse: python scripts\seleccionar_region.py
 # Número de monitor (1 = principal). Ver: python scripts\probar_captura.py --listar-monitores
 monitor = 1
 
@@ -94,3 +95,19 @@ puerto = 8765
 # Diálogos que guarda el servidor y muestra la página.
 historial = 50
 abrir_navegador = true
+
+[overlay]
+# Traducción encima del juego: python scripts\iniciar_overlay.py
+# (o python scripts\iniciar_servidor.py --overlay). Requiere el juego en
+# ventana sin bordes; el overlay no recibe clics y el OCR no lo ve.
+# "sobre_region": tapa el texto en inglés del juego con la traducción.
+# "encima_de_region" / "debajo_de_region": al lado, sin taparlo.
+posicion = "sobre_region"
+# Alto en píxeles, solo para encima_de_region y debajo_de_region.
+alto = 260
+# Tamaño de la traducción, como el de cualquier texto de Windows (respeta el
+# escalado de pantalla). Se reduce solo si no entra.
+tamano_letra = 28
+# 0 = sin fondo, 1 = fondo opaco.
+opacidad_fondo = 0.8
+mostrar_original = false

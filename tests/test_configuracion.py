@@ -9,11 +9,13 @@ from traductor.configuracion import (
     ConfigCaptura,
     ConfigOCR,
     ConfigOllama,
+    ConfigOverlay,
     ConfigPreprocesado,
     ConfigServidor,
     ConfigTraduccion,
     ErrorConfiguracion,
     cargar_configuracion,
+    guardar_region,
     reemplazar_preprocesado,
 )
 
@@ -66,6 +68,13 @@ host = "127.0.0.1"
 puerto = 8765
 historial = 50
 abrir_navegador = true
+
+[overlay]
+posicion = "sobre_region"
+alto = 260
+tamano_letra = 34
+opacidad_fondo = 0.8
+mostrar_original = false
 """
 
 
@@ -117,6 +126,82 @@ def test_carga_todas_las_secciones(tmp_path):
         reintento_s=30.0,
         temperatura=0.2,
     )
+
+
+def test_carga_overlay(tmp_path):
+    config = cargar_configuracion(escribir_config(tmp_path, CONFIG_VALIDA))
+    assert config.overlay == ConfigOverlay(
+        posicion="sobre_region",
+        alto=260,
+        tamano_letra=34,
+        opacidad_fondo=0.8,
+        mostrar_original=False,
+    )
+
+
+def test_rechaza_posicion_de_overlay_desconocida(tmp_path):
+    with pytest.raises(ErrorConfiguracion, match=r"\[overlay\]\.posicion debe ser uno de"):
+        cargar_con_cambio(tmp_path, 'posicion = "sobre_region"', 'posicion = "centro"')
+
+
+@pytest.mark.parametrize(
+    "host, esquema, esperado",
+    [
+        ("127.0.0.1", "http", "http://127.0.0.1:8765"),
+        ("0.0.0.0", "ws", "ws://127.0.0.1:8765"),
+        ("::1", "http", "http://[::1]:8765"),
+        ("localhost", "ws", "ws://localhost:8765"),
+    ],
+)
+def test_direccion_del_servidor(host, esquema, esperado):
+    servidor = ConfigServidor(host=host, puerto=8765, historial=50, abrir_navegador=True)
+    assert servidor.direccion(esquema) == esperado
+
+
+# --- guardar_region ---
+
+REGION_NUEVA = ConfigCaptura(monitor=2, izquierda=100, arriba=1500, ancho=3000, alto=480)
+
+
+def test_guardar_region_reemplaza_solo_los_valores(tmp_path):
+    contenido = CONFIG_VALIDA.replace(
+        "[captura]\nmonitor = 1",
+        "[captura]\n# comentario de la sección\nmonitor = 1   # el principal",
+    )
+    ruta = escribir_config(tmp_path, contenido)
+    guardar_region(ruta, REGION_NUEVA)
+
+    nuevo = ruta.read_text(encoding="utf-8")
+    assert "# comentario de la sección\nmonitor = 2   # el principal\n" in nuevo
+    assert cargar_configuracion(ruta).captura == REGION_NUEVA
+    # El resto del archivo queda igual.
+    assert nuevo.split("[preprocesado]")[1] == contenido.split("[preprocesado]")[1]
+
+
+def test_guardar_region_no_toca_claves_iguales_de_otras_secciones(tmp_path):
+    # [overlay] también tiene "alto"; solo debe cambiar el de [captura].
+    ruta = escribir_config(tmp_path, CONFIG_VALIDA)
+    guardar_region(ruta, REGION_NUEVA)
+    config = cargar_configuracion(ruta)
+    assert config.captura.alto == 480
+    assert config.overlay.alto == 260
+
+
+def test_guardar_region_conserva_finales_de_linea_crlf(tmp_path):
+    ruta = tmp_path / "config.toml"
+    ruta.write_bytes(CONFIG_VALIDA.replace("\n", "\r\n").encode("utf-8"))
+    guardar_region(ruta, REGION_NUEVA)
+    datos = ruta.read_bytes()
+    assert b"izquierda = 100\r\n" in datos
+    assert datos.count(b"\r\n") == CONFIG_VALIDA.count("\n")
+
+
+def test_guardar_region_con_clave_faltante_no_escribe(tmp_path):
+    ruta = escribir_config(tmp_path, CONFIG_VALIDA.replace("alto = 400\n", ""))
+    antes = ruta.read_text(encoding="utf-8")
+    with pytest.raises(ErrorConfiguracion, match="Falta alto en la sección"):
+        guardar_region(ruta, REGION_NUEVA)
+    assert ruta.read_text(encoding="utf-8") == antes
 
 
 def test_acepta_motor_ollama(tmp_path):
@@ -172,7 +257,17 @@ def test_sintaxis_invalida(tmp_path):
 
 @pytest.mark.parametrize(
     "seccion",
-    ["captura", "preprocesado", "ocr", "bucle", "traduccion", "argos", "ollama", "servidor"],
+    [
+        "captura",
+        "preprocesado",
+        "ocr",
+        "bucle",
+        "traduccion",
+        "argos",
+        "ollama",
+        "servidor",
+        "overlay",
+    ],
 )
 def test_falta_seccion(tmp_path, seccion):
     with pytest.raises(ErrorConfiguracion, match=rf"Falta la sección \[{seccion}\]"):

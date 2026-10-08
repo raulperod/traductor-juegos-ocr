@@ -1,6 +1,6 @@
 import pytest
 
-from traductor.estabilizador import EstabilizadorTexto, normalizar
+from traductor.estabilizador import Dialogo, EstabilizadorTexto, FinDialogo, normalizar
 
 TIEMPO_ESTABLE = 0.5
 PASO = 0.2
@@ -15,14 +15,17 @@ class Simulacion:
         )
         self.estabilizador = EstabilizadorTexto(**(valores | opciones))
         self.instante = 0.0
-        self.emitidos = []
+        self.emitidos: list[Dialogo] = []
+        self.cierres = 0
 
     def leer(self, texto: str, veces: int = 1):
         for _ in range(veces):
             lineas = texto.split("\n") if texto else []
-            dialogo = self.estabilizador.procesar(lineas, self.instante)
-            if dialogo is not None:
-                self.emitidos.append(dialogo)
+            evento = self.estabilizador.procesar(lineas, self.instante)
+            if isinstance(evento, Dialogo):
+                self.emitidos.append(evento)
+            elif isinstance(evento, FinDialogo):
+                self.cierres += 1
             self.instante += PASO
         return self
 
@@ -76,8 +79,36 @@ def test_descarta_ruido_con_pocos_caracteres():
 
 
 def test_parpadeo_no_repite_el_dialogo():
-    simulacion = Simulacion().mantener("Hello there").mantener("").mantener("Hello there")
+    # La caja desaparece 0.4 s, menos que tiempo_estable: no cuenta como cierre.
+    simulacion = Simulacion().mantener("Hello there").leer("", veces=2).mantener("Hello there")
     assert simulacion.textos == ["Hello there"]
+    assert simulacion.cierres == 0
+
+
+def test_cierre_de_la_caja_emite_fin_dialogo():
+    simulacion = Simulacion().mantener("Hello there").mantener("")
+    assert simulacion.textos == ["Hello there"]
+    assert simulacion.cierres == 1
+
+
+def test_sin_dialogo_previo_no_hay_cierre():
+    assert Simulacion().mantener("").mantener("| -").cierres == 0
+
+
+def test_ruido_estable_tambien_cierra_el_dialogo():
+    assert Simulacion().mantener("Hello there").mantener("| -").cierres == 1
+
+
+def test_el_cierre_se_emite_una_sola_vez():
+    simulacion = Simulacion().mantener("Hello there").mantener("").mantener("| -").mantener("")
+    assert simulacion.cierres == 1
+
+
+def test_dialogo_que_reaparece_tras_cerrarse_se_emite_otra_vez():
+    simulacion = Simulacion().mantener("Hello there").mantener("").mantener("Hello there")
+    assert simulacion.textos == ["Hello there", "Hello there"]
+    assert simulacion.cierres == 1
+    assert simulacion.emitidos[1].amplia_anterior is False
 
 
 def test_dialogo_que_vuelve_despues_de_otro_se_emite_otra_vez():

@@ -17,7 +17,7 @@ import numpy as np
 
 from traductor.cambios import DetectorCambios
 from traductor.configuracion import ConfigBucle, ConfigPreprocesado
-from traductor.estabilizador import Dialogo, EstabilizadorTexto, normalizar
+from traductor.estabilizador import Dialogo, EstabilizadorTexto, FinDialogo, normalizar
 from traductor.ocr import MotorOCR
 from traductor.preprocesado import preprocesar
 
@@ -36,6 +36,8 @@ class ResultadoCiclo:
     """Texto vigente en este ciclo (leído ahora o reutilizado)."""
     dialogo: Dialogo | None
     """Diálogo emitido en este ciclo, si lo hubo."""
+    fin_dialogo: bool = False
+    """True si en este ciclo se detectó que el diálogo en pantalla se cerró."""
 
 
 class BucleCaptura:
@@ -71,9 +73,13 @@ class BucleCaptura:
             resultado = await self._motor.reconocer(preprocesar(imagen, self._config_preprocesado))
             ocr_ms = (time.perf_counter() - inicio) * 1000
             self._lineas = resultado.lineas
-        dialogo = self._estabilizador.procesar(self._lineas, self._reloj())
+        evento = self._estabilizador.procesar(self._lineas, self._reloj())
         return ResultadoCiclo(
-            diferencia=diferencia, ocr_ms=ocr_ms, texto=normalizar(self._lineas), dialogo=dialogo
+            diferencia=diferencia,
+            ocr_ms=ocr_ms,
+            texto=normalizar(self._lineas),
+            dialogo=evento if isinstance(evento, Dialogo) else None,
+            fin_dialogo=isinstance(evento, FinDialogo),
         )
 
     async def ejecutar(self) -> AsyncIterator[ResultadoCiclo]:

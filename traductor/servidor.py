@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import aclosing, asynccontextmanager
 from pathlib import Path
@@ -23,7 +24,7 @@ from traductor.bucle import BucleCaptura
 from traductor.canal import CanalDialogos, Mensaje
 from traductor.captura import CapturadorRegion
 from traductor.configuracion import Configuracion
-from traductor.estabilizador import Dialogo
+from traductor.estabilizador import Dialogo, FinDialogo
 from traductor.ocr import MotorOCR
 from traductor.traduccion.base import Traductor
 
@@ -32,7 +33,7 @@ NOMBRES_LOCALES = frozenset({"127.0.0.1", "localhost", "[::1]"})
 
 registro = logging.getLogger(__name__)
 
-FuenteDialogos = Callable[[], AsyncIterator[Dialogo]]
+FuenteDialogos = Callable[[], AsyncIterator[Dialogo | FinDialogo]]
 
 
 def crear_app(
@@ -93,12 +94,14 @@ def crear_app(
 def fuente_de_captura(config: Configuracion, motor_ocr: MotorOCR) -> FuenteDialogos:
     """Fuente real: captura de pantalla → OCR → estabilizador."""
 
-    async def dialogos() -> AsyncIterator[Dialogo]:
+    async def dialogos() -> AsyncIterator[Dialogo | FinDialogo]:
         with CapturadorRegion(config.captura) as capturador:
             bucle = BucleCaptura(capturador, motor_ocr, config.preprocesado, config.bucle)
             async for resultado in bucle.ejecutar():
                 if resultado.dialogo is not None:
                     yield resultado.dialogo
+                elif resultado.fin_dialogo:
+                    yield FinDialogo(instante=time.monotonic())
 
     return dialogos
 
@@ -135,9 +138,12 @@ async def _capturar(
 ) -> None:
     canal.actualizar_estado(capturando=True, error=None)
     try:
-        async with aclosing(fuente()) as dialogos:
-            async for dialogo in dialogos:
-                entrada = canal.publicar_dialogo(dialogo.texto, dialogo.amplia_anterior)
+        async with aclosing(fuente()) as eventos:
+            async for evento in eventos:
+                if isinstance(evento, FinDialogo):
+                    canal.publicar_fin_dialogo()
+                    continue
+                entrada = canal.publicar_dialogo(evento.texto, evento.amplia_anterior)
                 pendientes.put_nowait(entrada.id)
     except Exception as error:  # el servidor sigue en pie; la página muestra el motivo
         registro.exception("La captura se detuvo")

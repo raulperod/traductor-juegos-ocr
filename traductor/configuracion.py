@@ -7,6 +7,7 @@ ErrorConfiguracion y un mensaje en español que indica qué corregir.
 
 from __future__ import annotations
 
+import re
 import tomllib
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -16,6 +17,16 @@ RUTA_PREDETERMINADA = Path(__file__).resolve().parent.parent / "config.toml"
 
 BINARIZACIONES = ("ninguna", "otsu", "umbral")
 MOTORES_TRADUCCION = ("argos", "ollama")
+POSICIONES_OVERLAY = ("sobre_region", "encima_de_region", "debajo_de_region")
+
+# Para guardar_region: líneas de config.toml que se reconocen al editarlo.
+_CABECERA_CAPTURA = re.compile(r"^\s*\[captura\]\s*(#.*)?$")
+_CABECERA_SECCION = re.compile(r"^\s*\[")
+# "clave = valor  # comentario": se conserva todo menos el valor.
+_CLAVE_VALOR = re.compile(
+    r"^(?P<antes>\s*(?P<clave>\w+)\s*=\s*)(?P<valor>[^#\r\n]*?)"
+    r"(?P<despues>\s*(#[^\r\n]*)?\r?\n?)$"
+)
 
 
 class ErrorConfiguracion(Exception):
@@ -99,6 +110,25 @@ class ConfigServidor:
     """Cantidad de diálogos que guarda el servidor y muestra la página."""
     abrir_navegador: bool
 
+    def direccion(self, esquema: str = "http") -> str:
+        """Dirección con la que se llega al servidor desde esta PC (sin barra final)."""
+        # 0.0.0.0 y :: significan "todas las interfaces"; desde esta PC se entra por 127.0.0.1.
+        host = "127.0.0.1" if self.host in ("0.0.0.0", "::") else self.host
+        if ":" in host and not host.startswith("["):
+            host = f"[{host}]"
+        return f"{esquema}://{host}:{self.puerto}"
+
+
+@dataclass(frozen=True)
+class ConfigOverlay:
+    posicion: str
+    alto: int
+    """Alto en píxeles físicos; solo para encima_de_region y debajo_de_region."""
+    tamano_letra: int
+    """Tamaño de la traducción en píxeles lógicos (respeta el escalado de Windows)."""
+    opacidad_fondo: float
+    mostrar_original: bool
+
 
 @dataclass(frozen=True)
 class Configuracion:
@@ -110,6 +140,7 @@ class Configuracion:
     argos: ConfigArgos
     ollama: ConfigOllama
     servidor: ConfigServidor
+    overlay: ConfigOverlay
 
 
 def cargar_configuracion(ruta: Path | str = RUTA_PREDETERMINADA) -> Configuracion:
@@ -132,7 +163,46 @@ def cargar_configuracion(ruta: Path | str = RUTA_PREDETERMINADA) -> Configuracio
         argos=_leer_argos(_obtener_seccion(datos, "argos"), ruta.parent),
         ollama=_leer_ollama(_obtener_seccion(datos, "ollama")),
         servidor=_leer_servidor(_obtener_seccion(datos, "servidor")),
+        overlay=_leer_overlay(_obtener_seccion(datos, "overlay")),
     )
+
+
+def guardar_region(ruta: Path | str, region: ConfigCaptura) -> None:
+    """Escribe la región en [captura] conservando el resto del archivo, comentarios incluidos.
+
+    Solo reemplaza el valor de cada clave dentro de [captura]; si alguna falta,
+    no escribe nada.
+    """
+    ruta = Path(ruta)
+    # Se decodifican los bytes (y no read_text) para conservar los finales de línea \r\n.
+    lineas = ruta.read_bytes().decode("utf-8-sig").splitlines(keepends=True)
+    inicio = next(
+        (i for i, linea in enumerate(lineas) if _CABECERA_CAPTURA.match(linea)), None
+    )
+    if inicio is None:
+        raise ErrorConfiguracion(f"Falta la sección [captura] en {ruta}")
+    fin = next(
+        (i for i in range(inicio + 1, len(lineas)) if _CABECERA_SECCION.match(lineas[i])),
+        len(lineas),
+    )
+
+    valores = asdict(region)
+    pendientes = set(valores)
+    for indice in range(inicio + 1, fin):
+        coincidencia = _CLAVE_VALOR.match(lineas[indice])
+        if coincidencia and coincidencia["clave"] in valores:
+            clave = coincidencia["clave"]
+            lineas[indice] = (
+                f"{coincidencia['antes']}{valores[clave]}{coincidencia['despues']}"
+            )
+            pendientes.discard(clave)
+    if pendientes:
+        faltan = ", ".join(sorted(pendientes))
+        raise ErrorConfiguracion(f"Falta {faltan} en la sección [captura] de {ruta}")
+
+    temporal = ruta.with_name(ruta.name + ".tmp")
+    temporal.write_text("".join(lineas), encoding="utf-8", newline="")
+    temporal.replace(ruta)
 
 
 def reemplazar_preprocesado(base: ConfigPreprocesado, **cambios: Any) -> ConfigPreprocesado:
@@ -206,6 +276,17 @@ def _leer_ollama(valores: dict[str, Any]) -> ConfigOllama:
         tiempo_espera_s=seccion.decimal("tiempo_espera_s", minimo=1.0, maximo=300.0),
         reintento_s=seccion.decimal("reintento_s", minimo=0.0, maximo=3600.0),
         temperatura=seccion.decimal("temperatura", minimo=0.0, maximo=2.0),
+    )
+
+
+def _leer_overlay(valores: dict[str, Any]) -> ConfigOverlay:
+    seccion = _LectorSeccion("overlay", valores)
+    return ConfigOverlay(
+        posicion=seccion.opcion("posicion", POSICIONES_OVERLAY),
+        alto=seccion.entero("alto", minimo=40, maximo=4000),
+        tamano_letra=seccion.entero("tamano_letra", minimo=10, maximo=200),
+        opacidad_fondo=seccion.decimal("opacidad_fondo", minimo=0.0, maximo=1.0),
+        mostrar_original=seccion.booleano("mostrar_original"),
     )
 
 

@@ -35,6 +35,18 @@ def listar_monitores() -> list[Monitor]:
         return _monitores_de_sesion(sesion)
 
 
+def buscar_monitor(numero: int) -> Monitor:
+    """El monitor indicado (numerado desde 1); lanza ErrorCaptura si no existe."""
+    return _buscar_monitor(listar_monitores(), numero)
+
+
+def capturar_monitor(numero: int) -> tuple[Monitor, np.ndarray]:
+    """Captura el monitor completo como BGR, sin depender de la región configurada."""
+    with mss.MSS() as sesion:
+        monitor = _buscar_monitor(_monitores_de_sesion(sesion), numero)
+        return monitor, _a_bgr(sesion.grab(_rectangulo_del_monitor(monitor)))
+
+
 def calcular_region(config: ConfigCaptura, monitor: Monitor) -> dict[str, int]:
     """Convierte la región relativa al monitor en coordenadas absolutas para mss.
 
@@ -79,14 +91,7 @@ class CapturadorRegion:
 
     def capturar_monitor(self) -> np.ndarray:
         """Devuelve el monitor completo como arreglo BGR (útil para diagnóstico)."""
-        return self._capturar_rectangulo(
-            {
-                "left": self.monitor.izquierda,
-                "top": self.monitor.arriba,
-                "width": self.monitor.ancho,
-                "height": self.monitor.alto,
-            }
-        )
+        return self._capturar_rectangulo(_rectangulo_del_monitor(self.monitor))
 
     def cerrar(self) -> None:
         self._sesion.close()
@@ -98,10 +103,22 @@ class CapturadorRegion:
         self.cerrar()
 
     def _capturar_rectangulo(self, rectangulo: dict[str, int]) -> np.ndarray:
-        captura = self._sesion.grab(rectangulo)
-        # mss entrega BGRA; se descarta el canal alfa y se copia a memoria
-        # contigua porque OpenCV lo requiere.
-        return np.ascontiguousarray(np.asarray(captura)[:, :, :3])
+        return _a_bgr(self._sesion.grab(rectangulo))
+
+
+def _a_bgr(captura: object) -> np.ndarray:
+    # mss entrega BGRA; se descarta el canal alfa y se copia a memoria
+    # contigua porque OpenCV lo requiere.
+    return np.ascontiguousarray(np.asarray(captura)[:, :, :3])
+
+
+def _rectangulo_del_monitor(monitor: Monitor) -> dict[str, int]:
+    return {
+        "left": monitor.izquierda,
+        "top": monitor.arriba,
+        "width": monitor.ancho,
+        "height": monitor.alto,
+    }
 
 
 def _monitores_de_sesion(sesion: mss.MSS) -> list[Monitor]:

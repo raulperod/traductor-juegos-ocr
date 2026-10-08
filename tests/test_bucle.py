@@ -115,6 +115,15 @@ def test_cambio_lento_acumulado_vuelve_a_ejecutar_ocr():
     assert resultados[3].texto == "Hello there"
 
 
+def test_avisa_cuando_la_caja_se_cierra():
+    textos = {10: "Hello there", 20: ""}
+    bucle, _, reloj = crear_bucle([10] * 5 + [20] * 5, textos)
+    resultados = ejecutar_ciclos(bucle, reloj, 10)
+    cierres = [indice for indice, resultado in enumerate(resultados) if resultado.fin_dialogo]
+    assert len(cierres) == 1
+    assert cierres[0] > 5  # después del diálogo, cuando la región lleva 500 ms vacía
+
+
 def test_dialogos_consecutivos():
     textos = {10: "Hello there", 20: "", 30: "Goodbye now"}
     valores = [10] * 5 + [20] * 5 + [30] * 5
