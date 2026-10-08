@@ -63,7 +63,8 @@ def main() -> int:
         return 1
 
     # QApplication va antes que mss: Qt fija la conciencia de DPI del proceso.
-    app = QApplication(sys.argv)
+    # Se guarda en una variable para que viva mientras se usa el selector.
+    _app = QApplication(sys.argv)
     numero = argumentos.monitor or config.captura.monitor
     for restante in range(argumentos.retraso, 0, -1):
         print(f"Cambia al juego; la pantalla se congela en {restante}...")
@@ -80,7 +81,7 @@ def main() -> int:
         if actual.monitor == numero
         else None
     )
-    seleccion = seleccionar_region(app, captura, monitor, inicial)
+    seleccion = seleccionar_region(captura, monitor, inicial)
     if seleccion is None:
         print("Cancelado: no se cambió la configuración.")
         return 0

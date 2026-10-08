@@ -49,6 +49,10 @@ class EscritorConfig(QObject):
         self._pendientes.setdefault(seccion, {})[clave] = valor
         self._temporizador.start()
 
+    def descartar_pendientes(self) -> None:
+        self._temporizador.stop()
+        self._pendientes.clear()
+
     def escribir_ya(self) -> None:
         self._temporizador.stop()
         if not self._pendientes:

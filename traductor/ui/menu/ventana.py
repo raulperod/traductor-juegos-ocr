@@ -1,0 +1,213 @@
+"""Ventana de ajustes: pestañas que escriben config.toml y una barra de estado.
+
+La barra dice si el último cambio se guardó y si el servidor ya lo aplicó
+(comparando el hash escrito con el config_aplicada que informa el servidor).
+"""
+
+from __future__ import annotations
+
+from dataclasses import asdict
+from pathlib import Path
+from typing import Protocol
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from traductor.configuracion import Configuracion, ErrorConfiguracion, cargar_configuracion
+from traductor.ui.menu.escritor import EscritorConfig
+from traductor.ui.overlay import crear_icono, excluir_de_captura
+
+TEXTO_GUARDANDO = "Guardando…"
+TEXTO_ESPERANDO = "Guardado; esperando al servidor…"
+TEXTO_APLICADO = "✓ El servidor lo aplicó"
+TEXTO_SIN_CONEXION = "Servidor sin conexión: guardado en config.toml"
+# Secciones que edita el menú; "Restaurar al abrir" solo toca estas.
+SECCIONES_EDITABLES = ("captura", "overlay", "preprocesado", "bucle", "traduccion", "ollama")
+
+ESTILO = """
+QWidget { background: #0e0d0b; color: #f1e8d4; font-family: "Bahnschrift", "Segoe UI";
+          font-size: 10pt; }
+QTabWidget::pane { border: 1px solid #2a261f; border-radius: 6px; top: -1px; }
+QTabBar::tab { background: transparent; color: #b3a88f; padding: 8px 16px;
+               border-bottom: 2px solid transparent; }
+QTabBar::tab:selected { color: #f0a43a; border-bottom: 2px solid #f0a43a; }
+QGroupBox { border: 1px solid #2a261f; border-radius: 6px; margin-top: 14px; padding: 10px; }
+QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 4px; color: #b3a88f;
+                   letter-spacing: 1px; }
+QSpinBox, QDoubleSpinBox, QComboBox, QLineEdit { background: #1a1712; border: 1px solid #3a342a;
+          border-radius: 4px; padding: 3px 6px; selection-background-color: #f0a43a;
+          selection-color: #0e0d0b; }
+QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus, QLineEdit:focus { border-color: #f0a43a; }
+QComboBox QAbstractItemView { background: #1a1712; border: 1px solid #3a342a;
+          selection-background-color: #3a2a12; }
+QPushButton { background: #1a1712; border: 1px solid #3a342a; border-radius: 4px;
+              padding: 6px 12px; }
+QPushButton:hover { border-color: #f0a43a; color: #f0a43a; }
+QSlider::groove:horizontal { height: 4px; background: #3a342a; border-radius: 2px; }
+QSlider::sub-page:horizontal { background: #f0a43a; border-radius: 2px; }
+QSlider::handle:horizontal { background: #f1e8d4; width: 14px; margin: -6px 0; border-radius: 7px; }
+QCheckBox::indicator { width: 16px; height: 16px; border: 1px solid #3a342a; border-radius: 3px;
+                       background: #1a1712; }
+QCheckBox::indicator:checked { background: #f0a43a; border-color: #f0a43a; }
+QLabel#estado { color: #b3a88f; padding: 4px 2px; }
+QLabel#estado[tono="ok"] { color: #9cc46f; }
+QLabel#estado[tono="error"] { color: #e4694c; }
+QLabel#estado[tono="aviso"] { color: #f0a43a; }
+"""
+
+
+class PestanaMenu(Protocol):
+    def cargar(self, config: Configuracion) -> None:
+        """Muestra la configuración en los controles sin escribir nada."""
+        ...
+
+
+class VentanaAjustes(QWidget):
+    def __init__(
+        self,
+        escritor: EscritorConfig,
+        config: Configuracion,
+        pestanas: list[tuple[str, PestanaMenu]],
+    ) -> None:
+        super().__init__()
+        self.setWindowTitle("Traductor · Ajustes")
+        self.setWindowIcon(crear_icono())
+        # Encima del juego mientras se ajusta; se cierra o se minimiza como cualquier ventana.
+        self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint)
+        self.setStyleSheet(ESTILO)
+        self.resize(560, 620)
+
+        self._escritor = escritor
+        self._pestanas = [pestana for _, pestana in pestanas]
+        self._config = config
+        self._config_al_abrir = config
+        self._excluida = False
+        # Datos de la barra de estado.
+        self._conectado: bool | None = None
+        self._estado_servidor: dict = {}
+        self._ultimo_hash: str | None = None
+        self._guardando = False
+        self._fallo: str | None = None
+
+        pestanas_qt = QTabWidget()
+        for nombre, pestana in pestanas:
+            pestanas_qt.addTab(pestana, nombre)
+        self._etiqueta_estado = QLabel()
+        self._etiqueta_estado.setObjectName("estado")
+        self._etiqueta_estado.setWordWrap(True)
+        self.boton_restaurar = QPushButton("Restaurar al abrir")
+        self.boton_restaurar.setToolTip("Vuelve a los valores que había al abrir esta ventana")
+        self.boton_restaurar.clicked.connect(self.restaurar_al_abrir)
+        barra = QHBoxLayout()
+        barra.addWidget(self._etiqueta_estado, 1)
+        barra.addWidget(self.boton_restaurar)
+        diseno = QVBoxLayout(self)
+        diseno.addWidget(pestanas_qt, 1)
+        diseno.addLayout(barra)
+
+        escritor.guardando.connect(self._al_guardar)
+        escritor.guardado.connect(self._al_guardado)
+        escritor.fallo.connect(self._al_fallar)
+        self.cargar(config)
+        self._pintar_estado()
+
+    # ---- Configuración ----
+
+    def cargar(self, config: Configuracion) -> None:
+        self._config = config
+        for pestana in self._pestanas:
+            pestana.cargar(config)
+
+    def cambio_externo(self, config: Configuracion, hash_: str | None) -> None:
+        """config.toml cambió (lo vio la vigilancia): recarga los controles salvo que el
+        cambio sea propio o haya cambios del usuario sin escribir, para no pisarlos."""
+        if self._escritor.es_propio(hash_) or self._escritor.hay_pendientes:
+            self._config = config
+            return
+        self.cargar(config)
+
+    def restaurar_al_abrir(self) -> None:
+        self._escritor.descartar_pendientes()
+        # Se compara con el archivo tal como está ahora: self._config puede no reflejar
+        # todavía los cambios propios (llegan por la vigilancia, hasta 0.5 s después).
+        try:
+            en_archivo: Configuracion | None = cargar_configuracion(self._escritor.ruta)
+        except ErrorConfiguracion:
+            en_archivo = None  # ilegible: se escriben todos los valores de entonces
+        for seccion in SECCIONES_EDITABLES:
+            al_abrir = asdict(getattr(self._config_al_abrir, seccion))
+            actual = asdict(getattr(en_archivo, seccion)) if en_archivo else {}
+            for clave, valor in al_abrir.items():
+                # Las rutas no se tocan: en el archivo son relativas y aquí absolutas.
+                if not isinstance(valor, Path) and actual.get(clave) != valor:
+                    self._escritor.cambiar(seccion, clave, valor)
+        self._escritor.escribir_ya()
+        self.cargar(self._config_al_abrir)
+
+    def showEvent(self, evento) -> None:  # noqa: N802 (nombre de Qt)
+        self._config_al_abrir = self._config
+        if not self._excluida:
+            # Puede quedar encima de la región: el OCR no debe leer la ventana.
+            self._excluida = excluir_de_captura(self)
+        super().showEvent(evento)
+
+    # ---- Barra de estado ----
+
+    def mostrar_estado_servidor(self, estado: dict) -> None:
+        self._estado_servidor = estado
+        self._pintar_estado()
+
+    def cambiar_conexion(self, conectado: bool) -> None:
+        self._conectado = conectado
+        self._pintar_estado()
+
+    def texto_estado(self) -> str:
+        return self._etiqueta_estado.text()
+
+    def _al_guardar(self) -> None:
+        self._guardando = True
+        self._fallo = None
+        self._pintar_estado()
+
+    def _al_guardado(self, hash_: str) -> None:
+        self._guardando = False
+        self._ultimo_hash = hash_
+        self._pintar_estado()
+
+    def _al_fallar(self, motivo: str) -> None:
+        self._guardando = False
+        self._fallo = motivo
+        self._pintar_estado()
+
+    def _pintar_estado(self) -> None:
+        error_servidor = self._estado_servidor.get("config_error")
+        aviso = self._estado_servidor.get("config_aviso")
+        if self._fallo:
+            texto, tono = f"No se pudo guardar: {self._fallo}", "error"
+        elif self._guardando:
+            texto, tono = TEXTO_GUARDANDO, ""
+        elif self._conectado is False:
+            texto, tono = TEXTO_SIN_CONEXION, "aviso"
+        elif error_servidor:
+            texto, tono = f"⚠ {error_servidor}", "error"
+        else:
+            partes, tono = [], ""
+            if self._ultimo_hash is not None:
+                aplicado = self._estado_servidor.get("config_aplicada") == self._ultimo_hash
+                partes.append(TEXTO_APLICADO if aplicado else TEXTO_ESPERANDO)
+                tono = "ok" if aplicado else ""
+            if aviso:
+                partes.append(aviso)
+                tono = "aviso"
+            texto = " · ".join(partes)
+        self._etiqueta_estado.setText(texto)
+        self._etiqueta_estado.setProperty("tono", tono)
+        self._etiqueta_estado.style().unpolish(self._etiqueta_estado)
+        self._etiqueta_estado.style().polish(self._etiqueta_estado)

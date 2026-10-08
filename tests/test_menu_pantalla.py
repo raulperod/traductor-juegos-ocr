@@ -1,0 +1,181 @@
+"""Pruebas de la ventana de ajustes y la pestaña Pantalla, con Qt real."""
+
+import sys
+from dataclasses import replace
+
+import pytest
+
+pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="solo en Windows")
+
+from PySide6.QtWidgets import QAbstractSpinBox  # noqa: E402
+
+from tests.ayudantes import CONFIG_VALIDA, escribir_config  # noqa: E402
+from tests.conftest import esperar_qt, procesar_eventos  # noqa: E402
+from traductor.captura import Monitor  # noqa: E402
+from traductor.configuracion import cargar_configuracion  # noqa: E402
+from traductor.ui.menu.escritor import EscritorConfig  # noqa: E402
+from traductor.ui.menu.pantalla import PestanaPantalla  # noqa: E402
+from traductor.ui.menu.ventana import (  # noqa: E402
+    TEXTO_APLICADO,
+    TEXTO_SIN_CONEXION,
+    VentanaAjustes,
+)
+
+MONITORES = [Monitor(numero=1, izquierda=0, arriba=0, ancho=3840, alto=2160)]
+
+
+@pytest.fixture
+def ruta(tmp_path):
+    return escribir_config(tmp_path, CONFIG_VALIDA)
+
+
+@pytest.fixture
+def menu(app, ruta):
+    config = cargar_configuracion(ruta)
+    escritor = EscritorConfig(ruta, retardo_ms=200)
+    escritor.guardados = []
+    escritor.veces_guardando = []
+    escritor.guardado.connect(escritor.guardados.append)
+    escritor.guardando.connect(lambda: escritor.veces_guardando.append(1))
+    pestana = PestanaPantalla(escritor, MONITORES)
+    ventana = VentanaAjustes(escritor, config, [("Pantalla", pestana)])
+    yield ventana, pestana, escritor, config
+    ventana.close()
+
+
+def test_cambiar_spinbox_escribe_el_valor(menu, ruta):
+    _, pestana, _, _ = menu
+    pestana.region_arriba.setValue(1500)
+    procesar_eventos(500)
+    assert cargar_configuracion(ruta).captura.arriba == 1500
+
+
+def test_spinbox_no_escribe_mientras_se_teclea(menu):
+    _, pestana, _, _ = menu
+    spinboxes = pestana.findChildren(QAbstractSpinBox)
+    assert spinboxes
+    assert all(spinbox.keyboardTracking() is False for spinbox in spinboxes)
+
+
+def test_limites_de_la_region_segun_el_monitor(menu):
+    _, pestana, _, _ = menu
+    pestana.region_ancho.setValue(3000)
+    assert pestana.region_izquierda.maximum() == 3840 - 3000
+    pestana.region_izquierda.setValue(500)
+    assert pestana.region_ancho.maximum() == 3840 - 500
+
+
+def test_cargar_muestra_los_valores_y_no_escribe(menu):
+    ventana, pestana, escritor, config = menu
+    otra = replace(config, captura=replace(config.captura, arriba=900))
+    ventana.cargar(otra)
+    procesar_eventos(400)
+    assert pestana.region_arriba.value() == 900
+    assert escritor.veces_guardando == []
+
+
+def test_cambio_propio_no_recarga_controles(menu, ruta):
+    ventana, pestana, escritor, _ = menu
+    pestana.overlay_letra.setValue(40)
+    escritor.escribir_ya()
+    hash_propio = escritor.guardados[-1]
+    pestana.region_arriba.setValue(1500)  # el usuario sigue tocando; aún sin escribir
+    ventana.cambio_externo(cargar_configuracion(ruta), hash_propio)
+    assert pestana.region_arriba.value() == 1500
+
+
+def test_cambio_externo_recarga_controles(menu):
+    ventana, pestana, _, config = menu
+    externa = replace(config, captura=replace(config.captura, arriba=900))
+    ventana.cambio_externo(externa, "hashexterno0")
+    assert pestana.region_arriba.value() == 900
+
+
+def test_pegar_a_la_region(menu, ruta):
+    ventana, pestana, escritor, config = menu
+    ventana.cargar(replace(config, overlay=replace(config.overlay, posicion="personalizada")))
+    pestana.boton_pegar.click()
+    escritor.escribir_ya()
+    assert cargar_configuracion(ruta).overlay.posicion == "sobre_region"
+    assert pestana.overlay_posicion.currentData() == "sobre_region"
+
+
+def test_cambio_de_overlay_se_previsualiza_al_instante(menu):
+    _, pestana, escritor, _ = menu
+    vistas = []
+    pestana.vista_previa.connect(vistas.append)
+    pestana.overlay_letra.setValue(40)
+    assert vistas[-1].overlay.tamano_letra == 40
+    assert escritor.veces_guardando == []  # todavía no se escribió nada
+
+
+def test_cambio_de_region_se_previsualiza_al_instante(menu):
+    _, pestana, _, _ = menu
+    vistas = []
+    pestana.vista_previa.connect(vistas.append)
+    pestana.region_arriba.setValue(1500)
+    assert vistas[-1].captura.arriba == 1500
+
+
+def test_barra_de_estado(menu):
+    ventana, pestana, escritor, _ = menu
+    ventana.cambiar_conexion(True)
+    pestana.overlay_letra.setValue(40)
+    escritor.escribir_ya()
+    hash_escrito = escritor.guardados[-1]
+
+    ventana.mostrar_estado_servidor({"config_aplicada": hash_escrito, "config_error": None, "config_aviso": None})
+    assert TEXTO_APLICADO in ventana.texto_estado()
+    assert TEXTO_APLICADO == "✓ El servidor lo aplicó"
+
+    ventana.mostrar_estado_servidor({"config_aplicada": "viejo", "config_error": "región fuera del monitor", "config_aviso": None})
+    assert "región fuera del monitor" in ventana.texto_estado()
+
+    ventana.mostrar_estado_servidor({"config_aplicada": hash_escrito, "config_error": None, "config_aviso": "Los cambios de [servidor] se aplican al reiniciar"})
+    assert "se aplican al reiniciar" in ventana.texto_estado()
+
+    ventana.cambiar_conexion(False)
+    assert ventana.texto_estado() == TEXTO_SIN_CONEXION
+    assert TEXTO_SIN_CONEXION == "Servidor sin conexión: guardado en config.toml"
+
+
+def test_fallo_al_escribir_se_muestra(menu):
+    ventana, _, escritor, _ = menu
+    escritor.cambiar("bucle", "intervalo_ms", 10)
+    escritor.escribir_ya()
+    assert "intervalo_ms" in ventana.texto_estado()
+
+
+def test_restaurar_al_abrir(menu, ruta):
+    ventana, pestana, escritor, _ = menu
+    ventana.show()
+    pestana.overlay_letra.setValue(40)
+    escritor.escribir_ya()
+    ventana.cambio_externo(cargar_configuracion(ruta), escritor.guardados[-1])
+    assert cargar_configuracion(ruta).overlay.tamano_letra == 40
+
+    ventana.boton_restaurar.click()
+    esperar_qt(lambda: cargar_configuracion(ruta).overlay.tamano_letra == 34)
+    assert pestana.overlay_letra.value() == 34
+    # Restaurar no toca las rutas del archivo (siguen relativas a config.toml).
+    assert 'ruta_modelo = "modelos/argos-en_es"' in ruta.read_text(encoding="utf-8")
+
+
+def test_restaurar_sin_esperar_a_la_vigilancia(menu, ruta):
+    # Se restaura antes de que la vigilancia avise del cambio propio: igual debe restaurar.
+    ventana, pestana, escritor, _ = menu
+    ventana.show()
+    pestana.overlay_letra.setValue(40)
+    escritor.escribir_ya()
+    ventana.boton_restaurar.click()
+    assert cargar_configuracion(ruta).overlay.tamano_letra == 34
+    assert pestana.overlay_letra.value() == 34
+
+
+def test_alto_del_overlay_solo_activo_si_la_posicion_lo_usa(menu):
+    ventana, pestana, _, config = menu
+    assert not pestana.overlay_alto.isEnabled()  # CONFIG_VALIDA usa "sobre_region"
+    pestana.overlay_posicion.setCurrentIndex(pestana.overlay_posicion.findData("encima_de_region"))
+    assert pestana.overlay_alto.isEnabled()
+    ventana.cargar(config)
+    assert not pestana.overlay_alto.isEnabled()

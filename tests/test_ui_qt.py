@@ -109,3 +109,29 @@ def test_selector_convierte_la_seleccion_a_pixeles_de_la_captura(app):
     assert selector._a_imagen(100, 50) == QPoint(200, 100)
     assert selector._en_ventana(QRect(200, 100, 400, 200)).toRect() == QRect(100, 50, 200, 100)
     assert QColor(selector._imagen.pixel(0, 0)) == QColor(0, 0, 0)
+
+
+def test_seleccionar_region_corre_su_propio_bucle_y_devuelve_la_seleccion(app):
+    # Desde el panel ya hay un bucle de Qt corriendo: el selector no puede usar app.exec().
+    from PySide6.QtCore import QTimer, Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication
+
+    from traductor.captura import Monitor
+    from traductor.ui.selector_region import seleccionar_region
+
+    def confirmar():
+        selector = next(w for w in QApplication.topLevelWidgets() if isinstance(w, SelectorRegion))
+        QTest.keyClick(selector, Qt.Key.Key_Return)
+
+    captura = np.zeros((2160, 3840, 3), np.uint8)
+    monitor = Monitor(numero=1, izquierda=0, arriba=0, ancho=3840, alto=2160)
+    resultados = []
+
+    def elegir():  # se ejecuta con un bucle de eventos ya en marcha, como en el panel
+        QTimer.singleShot(300, confirmar)
+        resultados.append(seleccionar_region(captura, monitor, QRect(100, 200, 800, 300)))
+
+    QTimer.singleShot(0, elegir)
+    procesar_eventos(1500)
+    assert resultados == [QRect(100, 200, 800, 300)]

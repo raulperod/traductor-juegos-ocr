@@ -9,18 +9,23 @@
 from __future__ import annotations
 
 import signal
+from dataclasses import asdict, replace
 from pathlib import Path
 
-from PySide6.QtCore import QDir, QLockFile, QObject, QTimer, Signal
+from PySide6.QtCore import QDir, QLockFile, QObject, QRect, QTimer, Signal
 from PySide6.QtGui import QAction
-from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget
+from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
-from traductor.captura import ErrorCaptura, buscar_monitor
+from traductor.captura import ErrorCaptura, buscar_monitor, capturar_monitor
 from traductor.configuracion import (
+    ConfigCaptura,
     Configuracion,
     ErrorConfiguracion,
     cargar_configuracion,
 )
+from traductor.ui.menu.escritor import EscritorConfig
+from traductor.ui.menu.pantalla import PestanaPantalla
+from traductor.ui.menu.ventana import VentanaAjustes
 from traductor.ui.modelo_overlay import EstadoOverlay, calcular_rectangulo, url_websocket
 from traductor.ui.overlay import (
     ClienteWebSocket,
@@ -29,6 +34,7 @@ from traductor.ui.overlay import (
     excluir_de_captura,
     rectangulo_logico,
 )
+from traductor.ui.selector_region import seleccionar_region
 from traductor.vigilancia import VigilanteConfiguracion
 
 INTERVALO_VIGILANCIA_MS = 500
@@ -61,7 +67,6 @@ class AppPanel(QObject):
         self._app = app
         self.ruta_config = Path(ruta_config)
         self.config = config
-        self.ventana_ajustes: QWidget | None = None
         self.ultimo_error_config: str | None = None
         self._estado = EstadoOverlay()
 
@@ -83,6 +88,7 @@ class AppPanel(QObject):
             )
         self.overlay.setVisible(self._overlay_visible(config))
 
+        self._crear_menu(config)
         self._crear_icono()
         self._temporizador = QTimer(self)
         self._temporizador.timeout.connect(self._revisar_configuracion)
@@ -124,6 +130,55 @@ class AppPanel(QObject):
             self.aplicar_configuracion(resultado)
             self.configuracion_cambiada.emit(resultado)
 
+    # ---- Menú de ajustes ----
+
+    def _crear_menu(self, config: Configuracion) -> None:
+        self.escritor = EscritorConfig(self.ruta_config)
+        self.pestana_pantalla = PestanaPantalla(self.escritor)
+        self.ventana_ajustes = VentanaAjustes(
+            self.escritor, config, [("Pantalla", self.pestana_pantalla)]
+        )
+        # El overlay sigue a los controles en el acto; el archivo se escribe después.
+        self.pestana_pantalla.vista_previa.connect(self.aplicar_configuracion)
+        self.pestana_pantalla.elegir_sobre_captura_pedido.connect(self.elegir_sobre_captura)
+        self.configuracion_cambiada.connect(
+            lambda nueva: self.ventana_ajustes.cambio_externo(nueva, self.vigilante.hash_actual)
+        )
+        self.estado_servidor.connect(self.ventana_ajustes.mostrar_estado_servidor)
+        self.conexion_servidor.connect(self.ventana_ajustes.cambiar_conexion)
+
+    def elegir_sobre_captura(self) -> None:
+        """Congela el monitor y deja marcar la región con el selector."""
+        ajustes_visibles = self.ventana_ajustes.isVisible()
+        self.overlay.hide()
+        self.ventana_ajustes.hide()
+        try:
+            monitor, captura = capturar_monitor(self.config.captura.monitor)
+            actual = self.config.captura
+            seleccion = seleccionar_region(
+                captura, monitor, QRect(actual.izquierda, actual.arriba, actual.ancho, actual.alto)
+            )
+            if seleccion is not None:
+                region = ConfigCaptura(
+                    monitor=monitor.numero,
+                    izquierda=seleccion.x(),
+                    arriba=seleccion.y(),
+                    ancho=seleccion.width(),
+                    alto=seleccion.height(),
+                )
+                for clave, valor in asdict(region).items():
+                    self.escritor.cambiar("captura", clave, valor)
+                self.escritor.escribir_ya()
+                nueva = replace(self.config, captura=region)
+                self.ventana_ajustes.cargar(nueva)
+                self.aplicar_configuracion(nueva)
+        except ErrorCaptura as error:
+            self.ultimo_error_config = str(error)
+        finally:
+            self.overlay.setVisible(self._overlay_visible(self.config))
+            if ajustes_visibles:
+                self.ventana_ajustes.show()
+
     # ---- Servidor ----
 
     def recibir_mensaje(self, mensaje: dict) -> None:
@@ -163,10 +218,9 @@ class AppPanel(QObject):
             self.abrir_ajustes()
 
     def abrir_ajustes(self) -> None:
-        if self.ventana_ajustes is not None:
-            self.ventana_ajustes.show()
-            self.ventana_ajustes.raise_()
-            self.ventana_ajustes.activateWindow()
+        self.ventana_ajustes.show()
+        self.ventana_ajustes.raise_()
+        self.ventana_ajustes.activateWindow()
 
     def _alternar_overlay(self) -> None:
         self.overlay.alternar()
@@ -184,8 +238,8 @@ class AppPanel(QObject):
         self._temporizador.stop()
         if self._cliente is not None:
             self._cliente.detener()
-        if self.ventana_ajustes is not None:
-            self.ventana_ajustes.close()
+        self.escritor.escribir_ya()  # no perder cambios del menú aún sin escribir
+        self.ventana_ajustes.close()
         self.overlay.close()
         self.icono.hide()
 

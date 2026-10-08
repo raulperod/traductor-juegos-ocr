@@ -8,9 +8,9 @@ captura, así que sale en píxeles físicos aunque Windows tenga escalado.
 from __future__ import annotations
 
 import numpy as np
-from PySide6.QtCore import QPoint, QRect, QRectF, Qt
+from PySide6.QtCore import QEventLoop, QPoint, QRect, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QImage, QKeyEvent, QMouseEvent, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtWidgets import QWidget
 
 from traductor.captura import Monitor
 from traductor.ui.modelo_overlay import a_coordenadas_de_imagen, seleccion_valida
@@ -22,6 +22,8 @@ INSTRUCCIONES = "Arrastra para marcar la caja de diálogo  ·  Enter guarda  · 
 
 
 class SelectorRegion(QWidget):
+    cerrado = Signal()
+
     def __init__(self, captura: np.ndarray, inicial: QRect | None = None) -> None:
         super().__init__()
         alto, ancho = captura.shape[:2]
@@ -60,6 +62,10 @@ class SelectorRegion(QWidget):
                 self.close()
         elif evento.key() == Qt.Key.Key_Escape:
             self.close()
+
+    def closeEvent(self, evento) -> None:  # noqa: N802
+        super().closeEvent(evento)
+        self.cerrado.emit()
 
     def paintEvent(self, _evento) -> None:  # noqa: N802
         pintor = QPainter(self)
@@ -142,14 +148,20 @@ def _fuente(tamano: int) -> QFont:
 
 
 def seleccionar_region(
-    app: QApplication, captura: np.ndarray, monitor: Monitor, inicial: QRect | None
+    captura: np.ndarray, monitor: Monitor, inicial: QRect | None
 ) -> QRect | None:
-    """Abre el selector a pantalla completa sobre el monitor y devuelve la región elegida."""
+    """Abre el selector a pantalla completa sobre el monitor y devuelve la región elegida.
+
+    Corre su propio bucle de eventos hasta que se cierra, así funciona igual
+    desde un script como desde el panel, que ya tiene su bucle en marcha.
+    """
     pantalla = pantalla_del_monitor(monitor)
     selector = SelectorRegion(captura, inicial)
     selector.setScreen(pantalla)
     selector.setGeometry(pantalla.geometry())
+    bucle = QEventLoop()
+    selector.cerrado.connect(bucle.quit)
     selector.showFullScreen()
     selector.activateWindow()
-    app.exec()
+    bucle.exec()
     return selector.resultado

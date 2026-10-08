@@ -98,3 +98,24 @@ def test_segunda_instancia_se_niega(tmp_path):
     assert bloquear_instancia_unica(ruta_candado) is None
     primero.unlock()
     assert bloquear_instancia_unica(ruta_candado) is not None
+
+
+def test_el_panel_tiene_la_ventana_de_ajustes(panel):
+    assert panel.ventana_ajustes is not None
+    panel.abrir_ajustes()
+    assert panel.ventana_ajustes.isVisible()
+
+
+def test_la_vista_previa_de_la_pestana_mueve_el_overlay_al_instante(panel):
+    panel.pestana_pantalla.overlay_letra.setValue(60)
+    assert panel.config.overlay.tamano_letra == 60  # sin esperar al escritor ni a la vigilancia
+
+
+def test_un_cambio_externo_actualiza_la_pestana(panel, ruta):
+    guardar_valores(ruta, {"captura": {"arriba": 900}})
+    esperar_qt(lambda: panel.pestana_pantalla.region_arriba.value() == 900, milisegundos=1500)
+
+
+def test_el_estado_del_servidor_llega_a_la_barra(panel):
+    panel.cambiar_conexion(False)
+    assert "sin conexión" in panel.ventana_ajustes.texto_estado()
