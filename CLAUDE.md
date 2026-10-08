@@ -75,7 +75,7 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
 | `traductor/ui/modelo_overlay.py` | Lógica sin Qt: `EstadoOverlay` (qué mostrar según los mensajes), geometría del overlay, correspondencia monitor↔pantalla, coordenadas del selector. |
 | `traductor/ui/overlay.py` | `VentanaOverlay` (transparente, sin clics, excluida de la captura; `aplicar()` en vivo), `dibujar_overlay()`, `ClienteWebSocket` (QThread), `crear_icono()`. |
 | `traductor/ui/panel.py` | `AppPanel`: el proceso de escritorio (ícono ▼ en la bandeja, menú de ajustes, overlay, cliente WebSocket); vigila `config.toml` cada 0.5 s y aplica `[captura]`/`[overlay]` al overlay. `bloquear_instancia_unica()` evita dos paneles. |
-| `traductor/ui/menu/` | Menú de ajustes: `escritor.py` (`EscritorConfig`: junta cambios y escribe a los 500 ms), `ventana.py` (`VentanaAjustes`: pestañas, barra de estado, "Restaurar al abrir"), `pantalla.py` (pestaña Pantalla). |
+| `traductor/ui/menu/` | Menú de ajustes: `escritor.py` (`EscritorConfig`: junta cambios y escribe a los 500 ms), `ventana.py` (`VentanaAjustes`: pestañas, barra de estado, "Restaurar al abrir"), `pantalla.py` (pestaña Pantalla), `lectura.py` (pestaña Lectura: `[preprocesado]` y `[bucle]` con vista previa del OCR; `TrabajadorVistaPrevia` en un QThread), `controles.py` (spinboxes y área desplazable compartidos). |
 | `traductor/ui/acomodar.py` | Modo "Acomodar en pantalla": `MarcoEditable`/`MarcoRegion`/`MarcoOverlay` arrastrables sobre el juego y `ModoAcomodar` (Guardar/Cancelar). |
 | `traductor/ui/geometria.py` | Lógica sin Qt para arrastrar, redimensionar y mover con flechas (píxeles físicos). |
 | `traductor/ui/selector_region.py` | `SelectorRegion`: arrastrar un rectángulo sobre una captura congelada del monitor (corre su propio `QEventLoop`). |
@@ -146,6 +146,17 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
   "Restaurar al abrir" compara con el archivo leído en ese momento, no con
   una copia (la vigilancia llega hasta 0.5 s tarde). Los spinboxes usan
   `setKeyboardTracking(False)` para no guardar valores a medio teclear.
+- **Vista previa del OCR** (pestaña Lectura): corre en un `QThread`; se
+  comprobó que el OCR de WinRT y mss funcionan fuera del hilo principal. Un
+  pedido a la vez: los que llegan mientras el OCR trabaja se juntan en uno
+  (nunca una cola de pedidos viejos). Solo con la pestaña a la vista; cada
+  lectura abre su propia sesión de mss, y los errores vuelven en el resultado
+  (sin resultado la pestaña esperaría para siempre). El panel le pasa la región
+  con `usar_captura` y la detiene en `cerrar()` (destruir un `QThread` en
+  marcha cierra el proceso). El texto del OCR va en un `QPlainTextEdit`
+  (siempre texto plano).
+- **Límites de los valores**: `LIMITES_PREPROCESADO`/`LIMITES_BUCLE` de
+  `configuracion.py` validan el archivo y fijan el rango de los controles.
 - **Bucles anidados de Qt**: desde el panel ya hay un bucle en marcha; nunca
   llamar a `app.exec()` desde una acción (vuelve enseguida). Usar un
   `QEventLoop` local, como `seleccionar_region()`.

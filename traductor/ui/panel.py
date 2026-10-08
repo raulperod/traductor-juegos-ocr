@@ -25,6 +25,7 @@ from traductor.configuracion import (
 )
 from traductor.ui.acomodar import ModoAcomodar
 from traductor.ui.menu.escritor import EscritorConfig
+from traductor.ui.menu.lectura import PestanaLectura, TrabajadorVistaPrevia
 from traductor.ui.menu.pantalla import PestanaPantalla
 from traductor.ui.menu.ventana import VentanaAjustes
 from traductor.ui.modelo_overlay import EstadoOverlay, Vista, calcular_rectangulo, url_websocket
@@ -105,7 +106,8 @@ class AppPanel(QObject):
     # ---- Configuración ----
 
     def aplicar_configuracion(self, config: Configuracion) -> None:
-        """Aplica [captura] y [overlay] al overlay en vivo."""
+        """Aplica [captura] y [overlay] al overlay en vivo (y la región a la vista previa)."""
+        self.pestana_lectura.usar_captura(config.captura)
         try:
             monitor = buscar_monitor(config.captura.monitor)
         except ErrorCaptura as error:
@@ -136,8 +138,11 @@ class AppPanel(QObject):
     def _crear_menu(self, config: Configuracion) -> None:
         self.escritor = EscritorConfig(self.ruta_config)
         self.pestana_pantalla = PestanaPantalla(self.escritor)
+        self.pestana_lectura = PestanaLectura(self.escritor, TrabajadorVistaPrevia())
         self.ventana_ajustes = VentanaAjustes(
-            self.escritor, config, [("Pantalla", self.pestana_pantalla)]
+            self.escritor,
+            config,
+            [("Pantalla", self.pestana_pantalla), ("Lectura", self.pestana_lectura)],
         )
         # El overlay sigue a los controles en el acto; el archivo se escribe después.
         self.pestana_pantalla.vista_previa.connect(self.aplicar_configuracion)
@@ -275,6 +280,7 @@ class AppPanel(QObject):
     def cerrar(self) -> None:
         """Detiene la conexión y la vigilancia y cierra las ventanas."""
         self._temporizador.stop()
+        self.pestana_lectura.detener()
         if self.modo_acomodar is not None:
             self.modo_acomodar.cancelar()
         if self._cliente is not None:

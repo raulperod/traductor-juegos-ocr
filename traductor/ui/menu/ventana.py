@@ -60,6 +60,13 @@ QLabel#estado { color: #b3a88f; padding: 4px 2px; }
 QLabel#estado[tono="ok"] { color: #9cc46f; }
 QLabel#estado[tono="error"] { color: #e4694c; }
 QLabel#estado[tono="aviso"] { color: #f0a43a; }
+QLabel#imagen { background: #1a1712; border: 1px solid #2a261f; border-radius: 4px;
+                color: #6f6656; }
+QPlainTextEdit#texto_ocr { background: #1a1712; border: 1px solid #2a261f; border-radius: 4px;
+                           font-family: "Cascadia Mono", "Consolas"; font-size: 9pt; }
+QPlainTextEdit#texto_ocr[tono="error"] { color: #e4694c; }
+QPlainTextEdit#texto_ocr[tono="vacio"] { color: #6f6656; }
+QLabel#medidas { color: #b3a88f; font-size: 9pt; }
 """
 
 

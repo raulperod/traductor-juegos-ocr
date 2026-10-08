@@ -7,6 +7,8 @@ import pytest
 
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="solo en Windows")
 
+from PySide6.QtWidgets import QTabWidget  # noqa: E402
+
 from tests.ayudantes import CONFIG_VALIDA, escribir_config  # noqa: E402
 from tests.conftest import esperar_qt, procesar_eventos  # noqa: E402
 from traductor.captura import buscar_monitor  # noqa: E402
@@ -141,3 +143,25 @@ def test_acomodar_y_guardar_actualiza_el_menu_y_el_overlay(panel, ruta):
     assert panel.pestana_pantalla.region_izquierda.value() == 20
     assert panel.config.captura.izquierda == 20
     assert panel.overlay.isVisible()
+
+
+def test_el_menu_tiene_la_pestana_lectura(panel):
+    pestanas = panel.ventana_ajustes.findChild(QTabWidget)
+    assert [pestanas.tabText(i) for i in range(pestanas.count())] == ["Pantalla", "Lectura"]
+    assert pestanas.widget(1) is panel.pestana_lectura
+
+
+def test_la_vista_previa_de_lectura_sigue_a_la_region(panel):
+    panel.pestana_pantalla.region_izquierda.setValue(50)
+    assert panel.pestana_lectura.config.captura.izquierda == 50
+
+
+def test_cerrar_detiene_la_vista_previa(panel):
+    lectura = panel.pestana_lectura
+    panel.abrir_ajustes()
+    panel.ventana_ajustes.findChild(QTabWidget).setCurrentWidget(lectura)
+    # Captura y OCR reales de un rincón de la pantalla: basta con que llegue un resultado.
+    esperar_qt(lambda: lectura.texto.toPlainText() != "")
+    panel.cerrar()
+    assert not lectura.temporizador.isActive()
+    assert lectura._hilo is None  # el QThread terminó (destruirlo en marcha cierra el proceso)

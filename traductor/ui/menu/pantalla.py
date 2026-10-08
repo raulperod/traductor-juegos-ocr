@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -13,7 +13,6 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPushButton,
-    QSlider,
     QSpinBox,
     QVBoxLayout,
     QWidget,
@@ -21,6 +20,7 @@ from PySide6.QtWidgets import (
 
 from traductor.captura import Monitor, listar_monitores
 from traductor.configuracion import Configuracion, Valor
+from traductor.ui.menu.controles import crear_deslizador, crear_spinbox
 from traductor.ui.menu.escritor import EscritorConfig
 from traductor.ui.modelo_overlay import ALTO_MINIMO_SELECCION, ANCHO_MINIMO_SELECCION
 
@@ -30,21 +30,6 @@ POSICIONES = [
     ("debajo_de_region", "Debajo de la región"),
     ("personalizada", "Personalizada (se fija con Acomodar)"),
 ]
-
-
-def crear_spinbox(minimo: int, maximo: int, sufijo: str = "") -> QSpinBox:
-    """Spinbox que solo avisa el valor al confirmar (Enter o al salir), no a cada tecla."""
-    spinbox = QSpinBox()
-    spinbox.setRange(minimo, maximo)
-    spinbox.setSuffix(sufijo)
-    spinbox.setKeyboardTracking(False)  # escribir "3000" no debe guardar "3" por el camino
-    return spinbox
-
-
-def crear_deslizador(minimo: int, maximo: int) -> QSlider:
-    deslizador = QSlider(Qt.Orientation.Horizontal)
-    deslizador.setRange(minimo, maximo)
-    return deslizador
 
 
 class PestanaPantalla(QWidget):

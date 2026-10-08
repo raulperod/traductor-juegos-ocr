@@ -20,6 +20,15 @@ RUTA_PREDETERMINADA = Path(__file__).resolve().parent.parent / "config.toml"
 BINARIZACIONES = ("ninguna", "otsu", "umbral")
 MOTORES_TRADUCCION = ("argos", "ollama")
 POSICIONES_OVERLAY = ("sobre_region", "encima_de_region", "debajo_de_region", "personalizada")
+# Límites (mínimo, máximo) de los valores numéricos; el menú usa los mismos en sus controles.
+LIMITES_PREPROCESADO = {"escala": (0.25, 4.0), "contraste": (0.1, 5.0), "umbral": (0, 255)}
+LIMITES_BUCLE = {
+    "intervalo_ms": (50, 5000),
+    "umbral_cambio": (0.0, 255.0),
+    "tiempo_estable_ms": (0, 10_000),
+    "min_caracteres": (1, 100),
+    "similitud_repetida": (0.5, 1.0),
+}
 
 Valor = int | float | bool | str
 BOM = "﻿"
@@ -247,11 +256,11 @@ def _leer_captura(valores: dict[str, Any]) -> ConfigCaptura:
 def _leer_preprocesado(valores: dict[str, Any]) -> ConfigPreprocesado:
     seccion = _LectorSeccion("preprocesado", valores)
     return ConfigPreprocesado(
-        escala=seccion.decimal("escala", minimo=0.25, maximo=4.0),
+        escala=seccion.decimal("escala", *LIMITES_PREPROCESADO["escala"]),
         escala_grises=seccion.booleano("escala_grises"),
-        contraste=seccion.decimal("contraste", minimo=0.1, maximo=5.0),
+        contraste=seccion.decimal("contraste", *LIMITES_PREPROCESADO["contraste"]),
         binarizacion=seccion.opcion("binarizacion", BINARIZACIONES),
-        umbral=seccion.entero("umbral", minimo=0, maximo=255),
+        umbral=seccion.entero("umbral", *LIMITES_PREPROCESADO["umbral"]),
         invertir=seccion.booleano("invertir"),
     )
 
@@ -264,11 +273,11 @@ def _leer_ocr(valores: dict[str, Any]) -> ConfigOCR:
 def _leer_bucle(valores: dict[str, Any]) -> ConfigBucle:
     seccion = _LectorSeccion("bucle", valores)
     return ConfigBucle(
-        intervalo_ms=seccion.entero("intervalo_ms", minimo=50, maximo=5000),
-        umbral_cambio=seccion.decimal("umbral_cambio", minimo=0.0, maximo=255.0),
-        tiempo_estable_ms=seccion.entero("tiempo_estable_ms", minimo=0, maximo=10_000),
-        min_caracteres=seccion.entero("min_caracteres", minimo=1, maximo=100),
-        similitud_repetida=seccion.decimal("similitud_repetida", minimo=0.5, maximo=1.0),
+        intervalo_ms=seccion.entero("intervalo_ms", *LIMITES_BUCLE["intervalo_ms"]),
+        umbral_cambio=seccion.decimal("umbral_cambio", *LIMITES_BUCLE["umbral_cambio"]),
+        tiempo_estable_ms=seccion.entero("tiempo_estable_ms", *LIMITES_BUCLE["tiempo_estable_ms"]),
+        min_caracteres=seccion.entero("min_caracteres", *LIMITES_BUCLE["min_caracteres"]),
+        similitud_repetida=seccion.decimal("similitud_repetida", *LIMITES_BUCLE["similitud_repetida"]),
     )
 
 

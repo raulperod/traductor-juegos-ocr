@@ -1,0 +1,50 @@
+"""Controles compartidos por las pestañas del menú."""
+
+from __future__ import annotations
+
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtWidgets import QDoubleSpinBox, QFrame, QScrollArea, QSlider, QSpinBox, QWidget
+
+
+def crear_spinbox(minimo: int, maximo: int, sufijo: str = "") -> QSpinBox:
+    """Spinbox que solo avisa el valor al confirmar (Enter o al salir), no a cada tecla."""
+    spinbox = QSpinBox()
+    spinbox.setRange(minimo, maximo)
+    spinbox.setSuffix(sufijo)
+    spinbox.setKeyboardTracking(False)  # escribir "3000" no debe guardar "3" por el camino
+    return spinbox
+
+
+def crear_spinbox_decimal(
+    minimo: float, maximo: float, paso: float, decimales: int = 2, sufijo: str = ""
+) -> QDoubleSpinBox:
+    """Como crear_spinbox, para valores con decimales."""
+    spinbox = QDoubleSpinBox()
+    spinbox.setDecimals(decimales)
+    spinbox.setRange(minimo, maximo)
+    spinbox.setSingleStep(paso)
+    spinbox.setSuffix(sufijo)
+    spinbox.setKeyboardTracking(False)
+    return spinbox
+
+
+class DesplazableVertical(QScrollArea):
+    """Se desplaza solo en vertical; a lo ancho, la ventana se agranda hasta que el
+    contenido entre (con pantallas bajas, como 4K al 300 %, sobra ancho y falta alto)."""
+
+    def __init__(self, contenido: QWidget) -> None:
+        super().__init__()
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setWidget(contenido)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 (nombre de Qt)
+        ancho = self.widget().minimumSizeHint().width() + self.verticalScrollBar().sizeHint().width()
+        return QSize(ancho, super().minimumSizeHint().height())
+
+
+def crear_deslizador(minimo: int, maximo: int) -> QSlider:
+    deslizador = QSlider(Qt.Orientation.Horizontal)
+    deslizador.setRange(minimo, maximo)
+    return deslizador
