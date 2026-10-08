@@ -35,12 +35,14 @@ def con_overlay(config, **campos):
 
 
 def test_aplicar_mueve_el_overlay(panel):
+    # Las pruebas del panel usan el monitor real: posiciones que entran en uno de 1920×1080
+    # (Windows recorta una ventana que se sale de la pantalla).
     antes = panel.overlay.geometry()
     nueva = con_overlay(
-        panel.config, posicion="personalizada", izquierda=600, arriba=900, ancho=1200, alto=300
+        panel.config, posicion="personalizada", izquierda=300, arriba=500, ancho=1200, alto=300
     )
     panel.aplicar_configuracion(nueva)
-    esperado, _ = rectangulo_logico(Rectangulo(600, 900, 1200, 300), buscar_monitor(1))
+    esperado, _ = rectangulo_logico(Rectangulo(300, 500, 1200, 300), buscar_monitor(1))
     assert panel.overlay.geometry() == esperado
     assert panel.overlay.geometry() != antes
     assert panel.config == nueva
@@ -114,8 +116,9 @@ def test_la_vista_previa_de_la_pestana_mueve_el_overlay_al_instante(panel):
 
 
 def test_un_cambio_externo_actualiza_la_pestana(panel, ruta):
-    guardar_valores(ruta, {"captura": {"arriba": 900}})
-    esperar_qt(lambda: panel.pestana_pantalla.region_arriba.value() == 900, milisegundos=1500)
+    # Con la región de 400 px de alto, 500 entra en un monitor de 1080 px (máximo 680).
+    guardar_valores(ruta, {"captura": {"arriba": 500}})
+    esperar_qt(lambda: panel.pestana_pantalla.region_arriba.value() == 500, milisegundos=1500)
 
 
 def test_el_estado_del_servidor_llega_a_la_barra(panel):
