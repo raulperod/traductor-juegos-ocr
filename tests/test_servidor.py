@@ -17,6 +17,8 @@ from traductor.configuracion import cargar_configuracion, guardar_valores, hash_
 from traductor.en_vivo import ReferenciaTraductor
 from traductor.estabilizador import Dialogo, FinDialogo
 from traductor.servidor import (
+    ControlCaptura,
+    _capturar,
     _cerrar_tareas,
     AVISO_SERVIDOR,
     NOMBRES_LOCALES,
@@ -597,3 +599,21 @@ def test_mensajes_invalidos_no_cortan_la_conexion(tmp_path):
         ws.send_json([1, 2])
         ws.send_json(PEDIDO)
         esperar(lambda: traduccion_de(canal, "Hello") is not None)
+
+
+def test_un_pedido_justo_despues_de_pasar_a_manual_no_se_pierde():
+    # Pedido hecho entre el cambio de modo y el arranque de la tarea de pedidos.
+    async def escenario():
+        canal = CanalDialogos(limite=5)
+        control = ControlCaptura("automatico")
+        fuente = FuenteManual([dialogo("Hello")])
+        tarea = asyncio.create_task(_capturar(fuente, canal, asyncio.Queue(), asyncio.Event(), control))
+        await asyncio.sleep(0.05)
+        control.cambiar_modo("manual")
+        assert control.pedir()
+        await asyncio.sleep(0.2)
+        tarea.cancel()
+        await asyncio.wait({tarea})
+        return fuente.lecturas
+
+    assert asyncio.run(escenario()) == 1

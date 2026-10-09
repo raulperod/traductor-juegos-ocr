@@ -13,6 +13,7 @@ from PySide6.QtGui import QMouseEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from tests.conftest import esperar_qt, procesar_eventos  # noqa: E402
+from traductor.ui import barra as barra_modulo  # noqa: E402
 from traductor.ui.barra import TEXTO_LEYENDO, TEXTO_TRADUCIR, VentanaBarra  # noqa: E402
 from traductor.ui.overlay import WDA_EXCLUDEFROMCAPTURE  # noqa: E402
 
@@ -113,3 +114,25 @@ def test_leyendo_no_corta_el_texto_ni_cambia_el_tamano(barra):
     procesar_eventos(50)
     assert barra.boton_traducir.width() >= barra.boton_traducir.sizeHint().width()
     assert barra.size() == tamano
+
+
+def test_un_aviso_se_ve_en_la_barra(barra):
+    # Una ventana que no toma el foco no muestra ayudas emergentes: el aviso va a la vista.
+    barra.avisar("El atajo F9 ya lo usa otro programa")
+    procesar_eventos(50)
+    assert barra.etiqueta_aviso.isVisible()
+    assert "ya lo usa otro programa" in barra.etiqueta_aviso.text()
+    barra.avisar(None)
+    assert not barra.etiqueta_aviso.isVisible()
+
+
+def test_si_no_se_puede_excluir_de_la_captura_lo_dice_en_la_barra(app, monkeypatch):
+    monkeypatch.setattr(barra_modulo, "excluir_de_captura", lambda ventana: False)
+    barra = VentanaBarra()
+    barra.show()
+    procesar_eventos(50)
+    try:
+        assert barra.etiqueta_aviso.isVisible()
+        assert "OCR" in barra.etiqueta_aviso.text()
+    finally:
+        barra.close()

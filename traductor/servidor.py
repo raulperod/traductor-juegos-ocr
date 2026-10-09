@@ -67,6 +67,7 @@ class ControlCaptura:
     def cambiar_modo(self, modo: str) -> None:
         if modo != self.modo:
             self.modo = modo
+            self.pedido.clear()  # un pedido del modo anterior no cuenta
             self.cambio.set()
 
     def pedir(self) -> bool:
@@ -238,7 +239,8 @@ async def _atender_pedidos(
     control: ControlCaptura,
 ) -> None:
     """Modo manual: sin capturar nada, espera pedidos y hace una ráfaga con cada uno."""
-    control.pedido.clear()  # un pedido de antes del cambio de modo no cuenta
+    # Un pedido hecho entre el cambio de modo y este punto se atiende (cambiar_modo
+    # ya descartó los del modo anterior).
     canal.actualizar_estado(capturando=False, error=None, leyendo=False)
     while True:
         await control.pedido.wait()

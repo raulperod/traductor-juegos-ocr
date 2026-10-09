@@ -314,20 +314,38 @@ def test_barra_falsa_la_oculta(panel):
     assert panel.barra.isVisible()
 
 
+ESTADO_MANUAL = {"tipo": "estado", "modo": "manual", "leyendo": False, "dialogo_visible": False}
+
+
 def test_la_barra_sigue_al_modo_la_conexion_y_la_rafaga(panel):
     panel.aplicar_configuracion(con_control(panel.config, modo="manual"))
     panel.cambiar_conexion(True)
+    panel.recibir_mensaje(ESTADO_MANUAL)
     assert panel.barra.boton_manual.isChecked() and panel.barra.boton_traducir.isEnabled()
-    panel.recibir_mensaje({"tipo": "estado", "leyendo": True, "dialogo_visible": False})
+    panel.recibir_mensaje({**ESTADO_MANUAL, "leyendo": True})
     assert not panel.barra.boton_traducir.isEnabled()
-    panel.recibir_mensaje({"tipo": "estado", "leyendo": False, "dialogo_visible": False})
+    panel.recibir_mensaje(ESTADO_MANUAL)
     assert panel.barra.boton_traducir.isEnabled()
+
+
+def test_traducir_espera_a_que_el_servidor_aplique_el_modo_manual(panel):
+    panel.cambiar_conexion(True)
+    panel.recibir_mensaje({**ESTADO_MANUAL, "modo": "automatico"})
+    panel.aplicar_configuracion(con_control(panel.config, modo="manual"))
+    assert panel.barra.boton_manual.isChecked()
+    assert not panel.barra.boton_traducir.isEnabled()  # el servidor todavía captura sin parar
+    panel.recibir_mensaje(ESTADO_MANUAL)
+    assert panel.barra.boton_traducir.isEnabled()
+    panel.cambiar_conexion(False)
+    panel.cambiar_conexion(True)  # al reconectar, hasta que llegue el estado no se sabe
+    assert not panel.barra.boton_traducir.isEnabled()
 
 
 def test_el_pedido_de_la_barra_se_envia_al_servidor(panel):
     enviados = cliente_falso(panel)
     panel.aplicar_configuracion(con_control(panel.config, modo="manual"))
     panel.cambiar_conexion(True)
+    panel.recibir_mensaje(ESTADO_MANUAL)
     panel.barra.boton_traducir.click()
     assert enviados == [{"tipo": "traducir_ahora"}]
 
@@ -336,6 +354,15 @@ def test_elegir_modo_en_la_barra_lo_escribe_enseguida(panel, ruta):
     panel.barra.boton_manual.click()
     assert cargar_configuracion(ruta).control.modo == "manual"  # sin esperar los 500 ms
     assert panel.config.control.modo == "manual"
+
+
+def test_soltar_la_barra_fuera_del_borde_la_guarda_adentro_sin_perder_cambios(panel, ruta):
+    panel.escritor.cambiar("overlay", "tamano_letra", 31)  # un cambio del menú aún sin escribir
+    panel.barra.movida.emit(-12, 30)
+    config = cargar_configuracion(ruta)
+    assert (config.control.barra_izquierda, config.control.barra_arriba) == (0, 30)
+    assert config.overlay.tamano_letra == 31
+    assert panel.config.control.barra_izquierda == 0
 
 
 def test_mover_la_barra_guarda_su_posicion(panel, ruta):

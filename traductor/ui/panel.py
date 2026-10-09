@@ -99,6 +99,8 @@ class AppPanel(QObject):
         self._overlay_suspendido = False
         self._leyendo = False
         """El servidor está haciendo una ráfaga (modo manual)."""
+        self._modo_servidor: str | None = None
+        """El modo que el servidor aplicó (llega en cada "estado"); None sin conexión."""
         # Leerlos abre una sesión de mss: se leen una vez (y de nuevo si falta uno).
         self._monitores = listar_monitores()
 
@@ -170,14 +172,8 @@ class AppPanel(QObject):
         pantalla = pantalla_del_monitor(monitor)
         escala = pantalla.devicePixelRatio()
         origen = pantalla.geometry().topLeft()
-        tamano = self.barra.sizeHint()
-        izquierda, arriba = ubicar_barra(
-            control.barra_izquierda,
-            control.barra_arriba,
-            round(tamano.width() * escala),
-            round(tamano.height() * escala),
-            monitor.ancho,
-            monitor.alto,
+        izquierda, arriba = self._dentro_del_monitor(
+            control.barra_izquierda, control.barra_arriba, monitor
         )
         self.barra.ubicar(
             QPoint(origen.x() + round(izquierda / escala), origen.y() + round(arriba / escala)),
@@ -202,8 +198,24 @@ class AppPanel(QObject):
         self.ventana_ajustes.mostrar_aviso_atajo(motivo)
         self.barra.avisar(motivo)
 
+    def _dentro_del_monitor(self, izquierda: int, arriba: int, monitor: Monitor) -> tuple[int, int]:
+        """Posición física de la barrita recortada para que entre entera en el monitor."""
+        escala = pantalla_del_monitor(monitor).devicePixelRatio()
+        tamano = self.barra.sizeHint()
+        return ubicar_barra(
+            izquierda,
+            arriba,
+            round(tamano.width() * escala),
+            round(tamano.height() * escala),
+            monitor.ancho,
+            monitor.alto,
+        )
+
     def _mostrar_estado_barra(self) -> None:
-        self.barra.mostrar_estado(self.config.control.modo, self._estado.conectado, self._leyendo)
+        # Traducir espera a que el servidor haya aplicado el modo manual: antes, el
+        # pedido se descartaría en silencio.
+        servidor_listo = self._estado.conectado and self._modo_servidor == "manual"
+        self.barra.mostrar_estado(self.config.control.modo, servidor_listo, self._leyendo)
 
     def _buscar_monitor(self, numero: int) -> Monitor:
         try:
@@ -358,6 +370,7 @@ class AppPanel(QObject):
         self.overlay.mostrar(self._estado.vista)
         if mensaje.get("tipo") == "estado":
             self._leyendo = bool(mensaje.get("leyendo"))
+            self._modo_servidor = mensaje.get("modo")
             self._mostrar_estado_barra()
             self.estado_servidor.emit(mensaje)
 
@@ -365,6 +378,7 @@ class AppPanel(QObject):
         self._estado.cambiar_conexion(conectado)
         if not conectado:
             self._leyendo = False
+            self._modo_servidor = None
         self.overlay.mostrar(self._estado.vista)
         self._actualizar_tooltip()
         self._mostrar_estado_barra()
@@ -386,10 +400,18 @@ class AppPanel(QObject):
         self.aplicar_configuracion(replace(self.config, control=replace(self.config.control, modo=modo)))
 
     def _guardar_posicion_barra(self, izquierda: int, arriba: int) -> None:
+        # Soltada contra el borde (o hacia otro monitor) puede dar negativos, que
+        # config.toml no acepta: se guarda la posición recortada al monitor.
+        try:
+            monitor = self._buscar_monitor(self.config.captura.monitor)
+        except ErrorCaptura:
+            izquierda, arriba = max(0, izquierda), max(0, arriba)
+        else:
+            izquierda, arriba = self._dentro_del_monitor(izquierda, arriba, monitor)
         self.escritor.cambiar("control", "barra_izquierda", izquierda)
         self.escritor.cambiar("control", "barra_arriba", arriba)
         self.escritor.escribir_ya()
-        # Aplicarla también la devuelve adentro del monitor si se soltó afuera.
+        # Aplicarla también lleva la barra a la posición recortada.
         control = replace(self.config.control, barra_izquierda=izquierda, barra_arriba=arriba)
         self.aplicar_configuracion(replace(self.config, control=control))
 

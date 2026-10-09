@@ -6,6 +6,9 @@
 - Excluida de la captura, como el overlay: el OCR no la lee aunque quede sobre la región.
 - Se arrastra desde cualquier parte que no sea un botón; al soltarla avisa su
   posición en píxeles físicos y el panel la guarda en [control].
+- Los avisos (atajo ocupado, no excluida de la captura) se escriben en la barra
+  misma: una ventana que nunca está activa no muestra ayudas emergentes, y la de
+  Qt sería otra ventana, sin excluir de la captura.
 
 El panel (traductor/ui/panel.py) la crea, la ubica y la conecta con el servidor.
 """
@@ -29,9 +32,7 @@ AYUDA_BARRA = (
     "Auto: traduce cada diálogo nuevo. Manual: solo cuando lo pides (aligera el juego).\n"
     "Arrástrala para moverla."
 )
-AVISO_SIN_EXCLUIR = (
-    "Windows no permitió ocultarla de la captura: déjala fuera de la región del diálogo"
-)
+AVISO_SIN_EXCLUIR = "Visible para el OCR: déjala fuera de la región del diálogo"
 
 GWL_EXSTYLE = -20
 WS_EX_NOACTIVATE = 0x08000000
@@ -87,6 +88,10 @@ class VentanaBarra(QWidget):
             self._grupo.addButton(boton)
         self.boton_traducir = QPushButton(TEXTO_TRADUCIR)
         self.boton_traducir.setObjectName("traducir")
+        self.etiqueta_aviso = QLabel()
+        self.etiqueta_aviso.setObjectName("aviso")
+        self.etiqueta_aviso.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.etiqueta_aviso.hide()
         for boton in (self.boton_ajustes, self.boton_auto, self.boton_manual, self.boton_traducir):
             boton.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             boton.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -101,6 +106,7 @@ class VentanaBarra(QWidget):
         diseno.addWidget(self.boton_manual)
         diseno.addSpacing(4)
         diseno.addWidget(self.boton_traducir)
+        diseno.addWidget(self.etiqueta_aviso)
 
         self.boton_ajustes.clicked.connect(self.ajustes_pedidos.emit)
         self.boton_traducir.clicked.connect(self.pedido_traduccion.emit)
@@ -115,17 +121,18 @@ class VentanaBarra(QWidget):
             self.boton_traducir.ensurePolished()
             anchos.append(self.boton_traducir.sizeHint().width())
         self.boton_traducir.setMinimumWidth(max(anchos))
-        self.mostrar_estado("automatico", conectado=False, leyendo=False)
+        self.mostrar_estado("automatico", servidor_listo=False, leyendo=False)
         self._actualizar_ayuda()
         self.adjustSize()
 
     # ---- Lo que hace el panel ----
 
-    def mostrar_estado(self, modo: str, conectado: bool, leyendo: bool) -> None:
-        """Marca el modo y habilita Traducir solo en manual, con conexión y sin ráfaga en curso."""
+    def mostrar_estado(self, modo: str, servidor_listo: bool, leyendo: bool) -> None:
+        """Marca el modo y habilita Traducir solo en manual, con el servidor listo
+        (conectado y con el modo manual ya aplicado) y sin ráfaga en curso."""
         self._modo = modo
         (self.boton_manual if modo == "manual" else self.boton_auto).setChecked(True)
-        self.boton_traducir.setEnabled(modo == "manual" and conectado and not leyendo)
+        self.boton_traducir.setEnabled(modo == "manual" and servidor_listo and not leyendo)
         self.boton_traducir.setText(TEXTO_LEYENDO if leyendo else TEXTO_TRADUCIR)
 
     def ubicar(self, punto: QPoint, origen: QPoint, escala: float) -> None:
@@ -154,6 +161,9 @@ class VentanaBarra(QWidget):
         extra = "".join(f"\n⚠ {aviso}" for aviso in avisos)
         self.setToolTip(AYUDA_BARRA + extra)
         self.boton_traducir.setToolTip(AYUDA_TRADUCIR + extra)
+        self.etiqueta_aviso.setText("  ".join(f"⚠ {aviso}" for aviso in avisos))
+        self.etiqueta_aviso.setVisible(bool(avisos))
+        self.adjustSize()
 
     def showEvent(self, evento) -> None:  # noqa: N802 (nombre de Qt)
         if not self._preparada:
@@ -208,4 +218,5 @@ QPushButton:checked {{ background: {ambar}; color: {fondo}; border-color: {ambar
 QPushButton:disabled {{ color: #6b6457; }}
 QPushButton#ajustes {{ color: {ambar}; padding: 3px 6px; }}
 QPushButton#traducir:enabled {{ border-color: {ambar}; }}
+QLabel#aviso {{ color: #e0795a; padding-left: 4px; }}
 """
