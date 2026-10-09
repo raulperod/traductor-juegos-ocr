@@ -101,6 +101,17 @@ def seleccion_valida(ancho: int, alto: int) -> bool:
     return ancho >= ANCHO_MINIMO_SELECCION and alto >= ALTO_MINIMO_SELECCION
 
 
+def ubicar_barra(
+    izquierda: int, arriba: int, ancho: int, alto: int, ancho_monitor: int, alto_monitor: int
+) -> tuple[int, int]:
+    """Posición de la barrita (píxeles físicos) que la deja entera dentro del monitor:
+    si quedó afuera (otro monitor, otra resolución), vuelve al borde."""
+    return (
+        max(0, min(izquierda, ancho_monitor - ancho)),
+        max(0, min(arriba, alto_monitor - alto)),
+    )
+
+
 class EstadoOverlay:
     """Sigue los mensajes del WebSocket (ver traductor/canal.py) y decide qué mostrar."""
 

@@ -4,6 +4,8 @@
   menú contextual: Ajustes…, Mostrar/ocultar overlay (temporal) y Salir.
 - Vigila config.toml (cada 0.5 s) y aplica [overlay] y [captura] al overlay en vivo.
 - Recibe los diálogos del servidor por WebSocket y los muestra en el overlay.
+- Muestra la barrita ([control]): el modo Auto/Manual y el botón Traducir, que
+  manda el pedido de traducción al servidor por el mismo WebSocket.
 """
 
 from __future__ import annotations
@@ -12,11 +14,12 @@ import signal
 from dataclasses import asdict, replace
 from pathlib import Path
 
-from PySide6.QtCore import QDir, QLockFile, QObject, QRect, QTimer, Signal
+from PySide6.QtCore import QDir, QLockFile, QObject, QPoint, QRect, QTimer, Signal
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from traductor.avisos import avisar
+from traductor.canal import TIPO_TRADUCIR_AHORA
 from traductor.captura import (
     ErrorCaptura,
     Monitor,
@@ -31,12 +34,19 @@ from traductor.configuracion import (
     cargar_configuracion,
 )
 from traductor.ui.acomodar import ModoAcomodar
+from traductor.ui.barra import VentanaBarra
 from traductor.ui.menu.escritor import EscritorConfig
 from traductor.ui.menu.lectura import PestanaLectura, TrabajadorVistaPrevia
 from traductor.ui.menu.traduccion import PestanaTraduccion, TrabajadorPrueba
 from traductor.ui.menu.pantalla import PestanaPantalla
 from traductor.ui.menu.ventana import VentanaAjustes
-from traductor.ui.modelo_overlay import EstadoOverlay, Vista, calcular_rectangulo, url_websocket
+from traductor.ui.modelo_overlay import (
+    EstadoOverlay,
+    Vista,
+    calcular_rectangulo,
+    ubicar_barra,
+    url_websocket,
+)
 from traductor.ui.overlay import (
     ClienteWebSocket,
     VentanaOverlay,
@@ -44,6 +54,7 @@ from traductor.ui.overlay import (
     excluir_de_captura,
     rectangulo_logico,
 )
+from traductor.ui.pantallas import pantalla_del_monitor
 from traductor.ui.selector_region import seleccionar_region
 from traductor.vigilancia import VigilanteConfiguracion
 
@@ -79,9 +90,11 @@ class AppPanel(QObject):
         self.config = config
         self.ultimo_error_config: str | None = None
         self._estado = EstadoOverlay()
-        # Mientras se acomoda o se elige la región, el overlay real no se muestra
-        # aunque llegue un cambio (taparía los marcos o la captura congelada).
+        # Mientras se acomoda o se elige la región, el overlay real y la barrita no se
+        # muestran aunque llegue un cambio (taparían los marcos o la captura congelada).
         self._overlay_suspendido = False
+        self._leyendo = False
+        """El servidor está haciendo una ráfaga (modo manual)."""
         # Leerlos abre una sesión de mss: se leen una vez (y de nuevo si falta uno).
         self._monitores = listar_monitores()
 
@@ -105,6 +118,12 @@ class AppPanel(QObject):
 
         self._crear_menu(config)
         self._crear_icono()
+        self.barra = VentanaBarra()
+        self.barra.pedido_traduccion.connect(self.pedir_traduccion)
+        self.barra.modo_elegido.connect(self.elegir_modo)
+        self.barra.ajustes_pedidos.connect(self.abrir_ajustes)
+        self.barra.movida.connect(self._guardar_posicion_barra)
+        self._aplicar_barra(config, monitor)
         self._temporizador = QTimer(self)
         self._temporizador.timeout.connect(self._revisar_configuracion)
         self._temporizador.start(INTERVALO_VIGILANCIA_MS)
@@ -132,6 +151,34 @@ class AppPanel(QObject):
         )
         self.overlay.aplicar(geometria, escala, config.overlay)
         self.overlay.setVisible(self._overlay_visible(config))
+        self._aplicar_barra(config, monitor)
+
+    def _aplicar_barra(self, config: Configuracion, monitor: Monitor) -> None:
+        """Ubica la barrita donde dice [control] (dentro del monitor de [captura]) y la
+        muestra si está activa."""
+        control = config.control
+        pantalla = pantalla_del_monitor(monitor)
+        escala = pantalla.devicePixelRatio()
+        origen = pantalla.geometry().topLeft()
+        tamano = self.barra.sizeHint()
+        izquierda, arriba = ubicar_barra(
+            control.barra_izquierda,
+            control.barra_arriba,
+            round(tamano.width() * escala),
+            round(tamano.height() * escala),
+            monitor.ancho,
+            monitor.alto,
+        )
+        self.barra.ubicar(
+            QPoint(origen.x() + round(izquierda / escala), origen.y() + round(arriba / escala)),
+            origen,
+            escala,
+        )
+        self.barra.setVisible(control.barra and not self._overlay_suspendido)
+        self._mostrar_estado_barra()
+
+    def _mostrar_estado_barra(self) -> None:
+        self.barra.mostrar_estado(self.config.control.modo, self._estado.conectado, self._leyendo)
 
     def _buscar_monitor(self, numero: int) -> Monitor:
         try:
@@ -217,6 +264,7 @@ class AppPanel(QObject):
         self._ajustes_visibles_al_acomodar = self.ventana_ajustes.isVisible()
         self._overlay_suspendido = True
         self.overlay.hide()
+        self.barra.hide()
         self.ventana_ajustes.hide()  # no tapar los marcos
         if not modo.abrir():
             self._informar_error(
@@ -237,6 +285,7 @@ class AppPanel(QObject):
             self.aplicar_configuracion(modo.config_resultante)
         self._overlay_suspendido = False
         self.overlay.setVisible(self._overlay_visible(self.config))
+        self.barra.setVisible(self.config.control.barra)
         if self._ajustes_visibles_al_acomodar:
             self.ventana_ajustes.show()
 
@@ -245,6 +294,7 @@ class AppPanel(QObject):
         ajustes_visibles = self.ventana_ajustes.isVisible()
         self._overlay_suspendido = True
         self.overlay.hide()
+        self.barra.hide()
         self.ventana_ajustes.hide()
         try:
             monitor, captura = capturar_monitor(self.config.captura.monitor)
@@ -271,6 +321,7 @@ class AppPanel(QObject):
         finally:
             self._overlay_suspendido = False
             self.overlay.setVisible(self._overlay_visible(self.config))
+            self.barra.setVisible(self.config.control.barra)
             if ajustes_visibles:
                 self.ventana_ajustes.show()
 
@@ -280,13 +331,39 @@ class AppPanel(QObject):
         self._estado.procesar(mensaje)
         self.overlay.mostrar(self._estado.vista)
         if mensaje.get("tipo") == "estado":
+            self._leyendo = bool(mensaje.get("leyendo"))
+            self._mostrar_estado_barra()
             self.estado_servidor.emit(mensaje)
 
     def cambiar_conexion(self, conectado: bool) -> None:
         self._estado.cambiar_conexion(conectado)
+        if not conectado:
+            self._leyendo = False
         self.overlay.mostrar(self._estado.vista)
         self._actualizar_tooltip()
+        self._mostrar_estado_barra()
         self.conexion_servidor.emit(conectado)
+
+    def pedir_traduccion(self) -> None:
+        """Botón Traducir o atajo: pide una ráfaga al servidor (sin conexión no pasa nada)."""
+        if self._cliente is not None:
+            self._cliente.enviar({"tipo": TIPO_TRADUCIR_AHORA})
+
+    # ---- Barrita ----
+
+    def elegir_modo(self, modo: str) -> None:
+        """Modo elegido en la barrita: se escribe enseguida, sin el retardo del menú."""
+        self.escritor.cambiar("control", "modo", modo)
+        self.escritor.escribir_ya()
+        self.aplicar_configuracion(replace(self.config, control=replace(self.config.control, modo=modo)))
+
+    def _guardar_posicion_barra(self, izquierda: int, arriba: int) -> None:
+        self.escritor.cambiar("control", "barra_izquierda", izquierda)
+        self.escritor.cambiar("control", "barra_arriba", arriba)
+        self.escritor.escribir_ya()
+        # Aplicarla también la devuelve adentro del monitor si se soltó afuera.
+        control = replace(self.config.control, barra_izquierda=izquierda, barra_arriba=arriba)
+        self.aplicar_configuracion(replace(self.config, control=control))
 
     # ---- Bandeja ----
 
@@ -337,6 +414,7 @@ class AppPanel(QObject):
         self.escritor.escribir_ya()  # no perder cambios del menú aún sin escribir
         self.ventana_ajustes.close()
         self.overlay.close()
+        self.barra.close()
         self.icono.hide()
 
 

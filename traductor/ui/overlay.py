@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import ctypes
 import json
+import queue
 
 from PySide6.QtCore import QPointF, QRect, QRectF, Qt, QThread, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPixmap, QPolygonF
@@ -27,6 +28,8 @@ from traductor.ui.pantallas import pantalla_del_monitor
 
 WDA_EXCLUDEFROMCAPTURE = 0x11
 ESPERA_RECONEXION_MAXIMA_S = 5.0
+# Cada cuánto se deja de esperar mensajes para mandar los pedidos del panel.
+ESPERA_RECEPCION_S = 0.1
 ESCALA_MINIMA_LETRA = 0.5  # si el texto no entra, la letra se reduce hasta la mitad
 DESPLAZAMIENTO_SOMBRA_PX = 2  # píxeles físicos
 
@@ -192,7 +195,8 @@ def _dibujar_texto(
 
 
 class ClienteWebSocket(QThread):
-    """Recibe los mensajes del servidor en otro hilo y los entrega como señales de Qt."""
+    """Recibe los mensajes del servidor en otro hilo y los entrega como señales de Qt;
+    enviar() le manda mensajes desde el hilo de Qt (el pedido de traducción manual)."""
 
     mensaje = Signal(dict)
     conexion = Signal(bool)
@@ -201,6 +205,8 @@ class ClienteWebSocket(QThread):
         super().__init__()
         self._url = url
         self._detener = False
+        self._conectado = False
+        self._salientes: queue.Queue[dict] = queue.Queue()
 
     def run(self) -> None:
         espera = 0.5
@@ -208,23 +214,48 @@ class ClienteWebSocket(QThread):
             try:
                 # Sin proxy: el servidor es local.
                 with connect(self._url, open_timeout=3, proxy=None) as websocket:
+                    self._conectado = True
                     self.conexion.emit(True)
                     espera = 0.5
                     while not self._detener:
+                        self._mandar_salientes(websocket)
                         try:
-                            datos = websocket.recv(timeout=0.5)
+                            datos = websocket.recv(timeout=ESPERA_RECEPCION_S)
                         except TimeoutError:
                             continue
                         self.mensaje.emit(json.loads(datos))
             except (OSError, WebSocketException, ValueError):
                 pass
+            self._conectado = False
+            self._descartar_salientes()
             self.conexion.emit(False)
             self._esperar(espera)
             espera = min(espera * 2, ESPERA_RECONEXION_MAXIMA_S)
 
+    def enviar(self, mensaje: dict) -> None:
+        """Lo manda el hilo del cliente en cuanto puede; sin conexión, se descarta (un
+        pedido viejo no debe dispararse al reconectar)."""
+        if self._conectado:
+            self._salientes.put(mensaje)
+
     def detener(self) -> None:
         self._detener = True
         self.wait(3000)
+
+    def _mandar_salientes(self, websocket) -> None:
+        while True:
+            try:
+                mensaje = self._salientes.get_nowait()
+            except queue.Empty:
+                return
+            websocket.send(json.dumps(mensaje, ensure_ascii=False))
+
+    def _descartar_salientes(self) -> None:
+        while True:
+            try:
+                self._salientes.get_nowait()
+            except queue.Empty:
+                return
 
     def _esperar(self, segundos: float) -> None:
         restante = segundos

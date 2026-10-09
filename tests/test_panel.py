@@ -2,6 +2,7 @@
 
 import sys
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 
@@ -18,9 +19,13 @@ from traductor.ui.overlay import rectangulo_logico  # noqa: E402
 from traductor.ui.panel import AppPanel, bloquear_instancia_unica  # noqa: E402
 
 
+# Desde que el panel registra el atajo en modo manual, las pruebas nunca deben tomar F9.
+CONTROL_DE_PRUEBA = '\n[control]\natajo = "Ctrl+Alt+Shift+F22"\n'
+
+
 @pytest.fixture
 def ruta(tmp_path):
-    return escribir_config(tmp_path, CONFIG_VALIDA)
+    return escribir_config(tmp_path, CONFIG_VALIDA + CONTROL_DE_PRUEBA)
 
 
 @pytest.fixture
@@ -32,6 +37,17 @@ def panel(app, ruta):
 
 def con_overlay(config, **campos):
     return replace(config, overlay=replace(config.overlay, **campos))
+
+
+def con_control(config, **campos):
+    return replace(config, control=replace(config.control, **campos))
+
+
+def cliente_falso(panel):
+    """Reemplaza el cliente WebSocket del panel; devuelve la lista de mensajes enviados."""
+    enviados = []
+    panel._cliente = SimpleNamespace(enviar=enviados.append, detener=lambda: None)
+    return enviados
 
 
 def test_aplicar_mueve_el_overlay(panel):
@@ -276,3 +292,80 @@ def test_mover_un_control_no_vuelve_a_enumerar_monitores(panel, monkeypatch):
         panel.pestana_pantalla.overlay_letra.setValue(valor)
     assert sesiones == []
 
+
+
+# ---- La barrita ----
+
+
+def test_la_barra_se_muestra_en_su_lugar(panel):
+    esperado, _ = rectangulo_logico(Rectangulo(40, 40, 1, 1), buscar_monitor(1))
+    assert panel.barra.isVisible()
+    assert panel.barra.pos() == esperado.topLeft()
+
+
+def test_barra_falsa_la_oculta(panel):
+    panel.aplicar_configuracion(con_control(panel.config, barra=False))
+    assert not panel.barra.isVisible()
+    panel.aplicar_configuracion(con_control(panel.config, barra=True))
+    assert panel.barra.isVisible()
+
+
+def test_la_barra_sigue_al_modo_la_conexion_y_la_rafaga(panel):
+    panel.aplicar_configuracion(con_control(panel.config, modo="manual"))
+    panel.cambiar_conexion(True)
+    assert panel.barra.boton_manual.isChecked() and panel.barra.boton_traducir.isEnabled()
+    panel.recibir_mensaje({"tipo": "estado", "leyendo": True, "dialogo_visible": False})
+    assert not panel.barra.boton_traducir.isEnabled()
+    panel.recibir_mensaje({"tipo": "estado", "leyendo": False, "dialogo_visible": False})
+    assert panel.barra.boton_traducir.isEnabled()
+
+
+def test_el_pedido_de_la_barra_se_envia_al_servidor(panel):
+    enviados = cliente_falso(panel)
+    panel.aplicar_configuracion(con_control(panel.config, modo="manual"))
+    panel.cambiar_conexion(True)
+    panel.barra.boton_traducir.click()
+    assert enviados == [{"tipo": "traducir_ahora"}]
+
+
+def test_elegir_modo_en_la_barra_lo_escribe_enseguida(panel, ruta):
+    panel.barra.boton_manual.click()
+    assert cargar_configuracion(ruta).control.modo == "manual"  # sin esperar los 500 ms
+    assert panel.config.control.modo == "manual"
+
+
+def test_mover_la_barra_guarda_su_posicion(panel, ruta):
+    panel.barra.movida.emit(300, 200)
+    control = cargar_configuracion(ruta).control
+    assert (control.barra_izquierda, control.barra_arriba) == (300, 200)
+
+
+def test_el_boton_de_ajustes_de_la_barra_abre_el_menu(panel):
+    assert not panel.ventana_ajustes.isVisible()
+    panel.barra.boton_ajustes.click()
+    assert panel.ventana_ajustes.isVisible()
+
+
+def test_acomodar_oculta_la_barra_y_la_restaura(panel):
+    panel.acomodar()
+    assert not panel.barra.isVisible()
+    panel.aplicar_configuracion(panel.config)  # un cambio mientras tanto no la vuelve a mostrar
+    assert not panel.barra.isVisible()
+    panel.modo_acomodar.cancelar()
+    assert panel.barra.isVisible()
+
+
+def test_el_selector_oculta_la_barra_y_la_restaura(panel, monkeypatch):
+    from traductor.ui import panel as modulo_panel
+
+    visible_durante = []
+
+    def seleccionar(captura, monitor, inicial):
+        panel.aplicar_configuracion(panel.config)
+        visible_durante.append(panel.barra.isVisible())
+        return None
+
+    monkeypatch.setattr(modulo_panel, "seleccionar_region", seleccionar)
+    panel.elegir_sobre_captura()
+    assert visible_durante == [False]
+    assert panel.barra.isVisible()

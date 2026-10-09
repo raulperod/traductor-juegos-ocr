@@ -10,6 +10,7 @@ from traductor.ui.modelo_overlay import (
     calcular_rectangulo,
     elegir_pantalla,
     seleccion_valida,
+    ubicar_barra,
     url_websocket,
 )
 
@@ -194,3 +195,15 @@ def test_al_conectarse_muestra_el_ultimo_del_historial_si_sigue_visible():
         }
     )
     assert estado.vista == Vista(traduccion="Adiós", original="Bye", pendiente=False)
+
+
+@pytest.mark.parametrize(
+    "izquierda, arriba, esperado",
+    [(40, 40, (40, 40)), (2500, 40, (2260, 40)), (40, 1070, (40, 1030)), (9000, 9000, (2260, 1030))],
+)
+def test_ubicar_barra_la_deja_dentro_del_monitor(izquierda, arriba, esperado):
+    assert ubicar_barra(izquierda, arriba, 300, 50, 2560, 1080) == esperado
+
+
+def test_ubicar_barra_mas_grande_que_el_monitor():
+    assert ubicar_barra(10, 10, 3000, 50, 2560, 1080) == (0, 10)
