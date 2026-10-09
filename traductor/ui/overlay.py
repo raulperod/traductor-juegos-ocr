@@ -214,6 +214,9 @@ class ClienteWebSocket(QThread):
             try:
                 # Sin proxy: el servidor es local.
                 with connect(self._url, open_timeout=3, proxy=None) as websocket:
+                    # Lo que enviar() encoló justo cuando se cortaba la conexión anterior
+                    # es un pedido viejo: no sale con esta.
+                    self._descartar_salientes()
                     self._conectado = True
                     self.conexion.emit(True)
                     espera = 0.5
