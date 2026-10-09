@@ -36,7 +36,7 @@ python scripts\iniciar_servidor.py           # todo junto: abre http://127.0.0.1
                                              # (config.toml se aplica en vivo mientras corre)
 python scripts\iniciar_servidor.py --sin-panel # sin el panel (ícono ▼, menú y overlay)
 python scripts\iniciar_panel.py              # solo el panel (con un servidor --sin-panel)
-python scripts\crear_acceso_directo.py       # acceso directo sin consola (escritorio e Inicio)
+python scripts\crear_acceso_directo.py       # acceso directo sin consola (escritorio, Inicio y esta carpeta)
 
 python scripts\probar_captura.py --listar-monitores
 python scripts\probar_captura.py --retraso 5

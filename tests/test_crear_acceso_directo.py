@@ -11,7 +11,9 @@ import pytest
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="solo en Windows")
 
 from scripts.crear_acceso_directo import (  # noqa: E402
+    RAIZ,
     TAMANOS_ICONO,
+    carpetas_destino,
     crear_acceso_directo,
     datos_del_acceso,
     escribir_icono,
@@ -42,6 +44,13 @@ def test_datos_del_acceso_abren_iniciar_servidor_con_pythonw():
     assert (datos.carpeta / "config.toml").exists()
 
 
+def test_los_destinos_son_escritorio_inicio_y_la_carpeta_del_proyecto():
+    destinos = carpetas_destino()
+    assert len(destinos) == 3
+    assert destinos[-1] == RAIZ
+    assert all(carpeta.is_dir() for carpeta in destinos)
+
+
 def test_crea_el_acceso_directo(tmp_path):
     destino = tmp_path / "Traductor de diálogos.lnk"
     icono = tmp_path / "traductor.ico"
@@ -54,6 +63,26 @@ def test_crea_el_acceso_directo(tmp_path):
         str(tmp_path),
         f"{icono},0",
     ]
+
+
+def test_termina_bien_con_la_salida_redirigida(tmp_path):
+    # Con la salida en un pipe Windows usa cp1252, sin "▼": el mensaje final lanzaba
+    # UnicodeEncodeError y el script terminaba con error después de crear los accesos.
+    programa = (
+        "import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); "
+        "import scripts.crear_acceso_directo as m; carpeta = Path(sys.argv[2]); "
+        "m.carpetas_destino = lambda: [carpeta]; m.RUTA_ICONO = carpeta / 'traductor.ico'; "
+        "sys.exit(m.main())"
+    )
+    entorno = {k: v for k, v in os.environ.items() if k not in ("PYTHONIOENCODING", "PYTHONUTF8")}
+    resultado = subprocess.run(
+        [sys.executable, "-c", programa, str(RAIZ), str(tmp_path)],
+        capture_output=True,
+        env=entorno,
+    )
+    assert resultado.returncode == 0, resultado.stderr.decode("cp1252", errors="replace")
+    assert (tmp_path / "Traductor de diálogos.lnk").exists()
+    assert b"Doble clic" in resultado.stdout
 
 
 def test_escribe_un_icono_con_varios_tamanos(app, tmp_path):

@@ -1,4 +1,5 @@
-"""Crea el acceso directo "Traductor de diálogos" en el escritorio y en el menú Inicio.
+"""Crea el acceso directo "Traductor de diálogos" en el escritorio, en el menú Inicio
+y en la carpeta del proyecto.
 
 El acceso directo abre el traductor (scripts/iniciar_servidor.py) con el
 pythonw.exe del entorno virtual, sin ventana de consola: aparece el ícono ▼ en
@@ -6,8 +7,9 @@ la bandeja y "Salir" en ese ícono cierra todo. Si algo falla al arrancar, se
 muestra en una ventana de aviso.
 
 El ícono se genera en traductor.ico (junto a config.toml) a partir del mismo ▼.
-Si mueves la carpeta del proyecto o recreas el entorno virtual, vuelve a
-ejecutar este script.
+Los accesos guardan rutas absolutas (por eso el de la carpeta del proyecto no va
+en git): si mueves la carpeta o recreas el entorno virtual, vuelve a ejecutar
+este script.
 
 Uso (con el entorno virtual activado):
     python scripts/crear_acceso_directo.py
@@ -28,6 +30,7 @@ sys.path.insert(0, str(RAIZ))  # permite ejecutar el script sin instalar el paqu
 from PySide6.QtCore import QBuffer, QByteArray, QIODevice  # noqa: E402
 from PySide6.QtGui import QGuiApplication, QPixmap  # noqa: E402
 
+from traductor.avisos import preparar_salidas  # noqa: E402
 from traductor.ui.overlay import pintar_icono  # noqa: E402
 
 NOMBRE = "Traductor de diálogos"
@@ -106,6 +109,11 @@ def carpetas_de_windows() -> list[Path]:
     return [Path(linea) for linea in _powershell(_SCRIPT_CARPETAS).splitlines() if linea.strip()]
 
 
+def carpetas_destino() -> list[Path]:
+    """Dónde va el acceso directo: escritorio, menú Inicio y la carpeta del proyecto."""
+    return [*carpetas_de_windows(), RAIZ]
+
+
 def _png(imagen: QPixmap) -> bytes:
     contenido = QByteArray()
     buffer = QBuffer(contenido)
@@ -134,6 +142,7 @@ def _powershell(script: str, variables: dict[str, str] | None = None) -> str:
 
 
 def main() -> int:
+    preparar_salidas()  # con la salida redirigida, el "▼" del mensaje final no la rompe
     datos = datos_del_acceso()
     if not datos.objetivo.exists():
         print(
@@ -145,7 +154,7 @@ def main() -> int:
     _app = QGuiApplication(sys.argv)  # para dibujar el ícono
     try:
         escribir_icono(RUTA_ICONO)
-        for carpeta in carpetas_de_windows():
+        for carpeta in carpetas_destino():
             destino = carpeta / f"{NOMBRE}.lnk"
             crear_acceso_directo(
                 destino, datos.objetivo, datos.argumentos, datos.carpeta, RUTA_ICONO, DESCRIPCION
