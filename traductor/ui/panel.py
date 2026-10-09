@@ -151,13 +151,14 @@ class AppPanel(QObject):
         """Aplica [captura] y [overlay] al overlay en vivo (y la región a la vista previa),
         y [control] a la barrita y al atajo."""
         self.pestana_lectura.usar_captura(config.captura)
-        self._aplicar_atajo(config)
         try:
             monitor = self._buscar_monitor(config.captura.monitor)
         except ErrorCaptura as error:
+            # Como el servidor, todo o nada: tampoco el modo ni el atajo cambian.
             self._informar_error(str(error))
             return
         self.config = config
+        self._aplicar_atajo(config)
         geometria, escala = rectangulo_logico(
             calcular_rectangulo(config.captura, monitor, config.overlay), monitor
         )
@@ -394,7 +395,12 @@ class AppPanel(QObject):
     def elegir_modo(self, modo: str) -> None:
         """Modo elegido en la barrita: se escribe enseguida, sin el retardo del menú."""
         self.escritor.cambiar("control", "modo", modo)
-        self.escritor.escribir_ya()
+        if not self.escritor.escribir_ya() and not self.escritor.hay_pendientes:
+            # Se descartó (otro cambio pendiente era inválido; la barra de estado dice
+            # cuál): la barrita vuelve al modo vigente. Con el archivo en uso, en cambio,
+            # el escritor lo reintenta solo y se aplica ya.
+            self._mostrar_estado_barra()
+            return
         # El menú no se recarga con un cambio propio (es_propio): se le avisa aparte.
         self.pestana_lectura.mostrar_modo(modo)
         self.aplicar_configuracion(replace(self.config, control=replace(self.config.control, modo=modo)))

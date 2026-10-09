@@ -124,6 +124,47 @@ class TrabajadorVistaPrevia(QObject):
         return self._motor
 
 
+_MODIFICADORES_QT = (
+    ("Ctrl", Qt.KeyboardModifier.ControlModifier),
+    ("Alt", Qt.KeyboardModifier.AltModifier),
+    ("Shift", Qt.KeyboardModifier.ShiftModifier),
+    ("Win", Qt.KeyboardModifier.MetaModifier),
+)
+
+
+def tecla_de_virtual(virtual: int) -> str | None:
+    """La tecla de atajo (F1-F24, A-Z, 0-9) de un código virtual de Windows, o None."""
+    if 0x70 <= virtual <= 0x87:
+        return f"F{virtual - 0x6F}"
+    if 0x41 <= virtual <= 0x5A or 0x30 <= virtual <= 0x39:
+        return chr(virtual)
+    return None
+
+
+class CampoAtajo(QKeySequenceEdit):
+    """Campo del atajo que recuerda la tecla física (código virtual de Windows), no el
+    símbolo que escribe: para Qt, Ctrl+Shift+5 en un teclado español es "Ctrl+Shift+%"."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setMaximumSequenceLength(1)
+        self._pulsado: str | None = None
+
+    def keyPressEvent(self, evento) -> None:  # noqa: N802 (nombre de Qt)
+        tecla = tecla_de_virtual(evento.nativeVirtualKey())
+        if tecla is not None:
+            modificadores = [nombre for nombre, bandera in _MODIFICADORES_QT if evento.modifiers() & bandera]
+            self._pulsado = "+".join((*modificadores, tecla))
+        # Con una sola combinación, Qt termina la edición acá mismo (editingFinished).
+        super().keyPressEvent(evento)
+
+    def texto(self) -> str:
+        """Lo último pulsado o, si no se pulsó nada (se fijó desde el código, o solo se
+        entró y salió del campo), el texto de la secuencia."""
+        texto, self._pulsado = self._pulsado, None
+        return texto or texto_de_secuencia(self.keySequence())
+
+
 def texto_de_secuencia(secuencia: QKeySequence) -> str:
     """El atajo como lo escribe config.toml ("Ctrl+Shift+T"); Qt llama "Meta" a Win."""
     texto = secuencia.toString(QKeySequence.SequenceFormat.PortableText)
@@ -183,8 +224,7 @@ class PestanaLectura(QWidget):
             "Manual: no se captura nada hasta pulsar Traducir en la barrita o el atajo\n"
             "(aligera el juego)."
         )
-        self.atajo = QKeySequenceEdit()
-        self.atajo.setMaximumSequenceLength(1)
+        self.atajo = CampoAtajo()
         self.atajo.setToolTip(
             "Haz clic y pulsa la combinación: F1-F24, o una letra o un número con\n"
             "Ctrl, Alt, Shift o Win. Mientras está en manual, el juego no recibe esta tecla."
@@ -363,12 +403,16 @@ class PestanaLectura(QWidget):
         if self._cargando or self._config is None:
             return
         try:
-            atajo = leer_atajo(texto_de_secuencia(self.atajo.keySequence()))
+            atajo = leer_atajo(self.atajo.texto())
         except ErrorConfiguracion as error:
             self.aviso_atajo.emit(str(error))
             # Vuelve al vigente: lo que quedó en el campo no se escribió.
             self.atajo.setKeySequence(_secuencia_de_texto(self._config.control.atajo))
             return
+        # Lo que grabó Qt ("Ctrl+Shift+%") pasa a mostrarse como se guarda.
+        self.atajo.setKeySequence(_secuencia_de_texto(str(atajo)))
+        if str(atajo) == self._config.control.atajo:
+            return  # sin cambios (p. ej., un clic en el campo y afuera): el aviso vigente queda
         self._cambiar("control", "atajo", str(atajo))
         self.aviso_atajo.emit(None)
 

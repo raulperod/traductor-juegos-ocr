@@ -13,8 +13,14 @@ from PySide6.QtWidgets import QTabWidget  # noqa: E402
 
 from tests.ayudantes import CONFIG_VALIDA, escribir_config  # noqa: E402
 from tests.conftest import esperar_qt, procesar_eventos  # noqa: E402
-from traductor.captura import buscar_monitor  # noqa: E402
-from traductor.configuracion import cargar_configuracion, guardar_valores, leer_atajo  # noqa: E402
+from traductor.captura import ErrorCaptura, buscar_monitor  # noqa: E402
+from traductor.configuracion import (  # noqa: E402
+    ErrorArchivoEnUso,
+    ErrorConfiguracion,
+    cargar_configuracion,
+    guardar_valores,
+    leer_atajo,
+)
 from traductor.ui.atajo import AtajoGlobal  # noqa: E402
 from traductor.ui.modelo_overlay import Rectangulo  # noqa: E402
 from traductor.ui.overlay import rectangulo_logico  # noqa: E402
@@ -487,3 +493,45 @@ def test_restaurar_al_abrir_incluye_el_modo(panel, ruta):
     assert cargar_configuracion(ruta).control.modo == "manual"
     panel.ventana_ajustes.boton_restaurar.click()
     assert cargar_configuracion(ruta).control.modo == "automatico"
+
+
+# ---- Consistencia del modo cuando algo falla ----
+
+
+def test_si_falta_el_monitor_no_se_aplica_nada_tampoco_el_atajo(panel, monkeypatch):
+    # Como el servidor, que aplica todo o nada: el modo y el atajo siguen como estaban.
+    def sin_monitor(numero):
+        raise ErrorCaptura(f"No existe el monitor {numero}")
+
+    monkeypatch.setattr(panel, "_buscar_monitor", sin_monitor)
+    panel.aplicar_configuracion(con_control(panel.config, modo="manual", atajo=ATAJO_DE_PRUEBA))
+    assert panel.atajo.registrado is None
+    assert panel.config.control.modo == "automatico"
+    assert panel.barra.boton_auto.isChecked()
+
+
+def test_si_el_modo_no_se_pudo_guardar_la_barra_sigue_en_el_vigente(panel, monkeypatch):
+    # Otro cambio pendiente del menú era inválido: el escritor descarta todo, también el modo.
+    from traductor.ui.menu import escritor as modulo_escritor
+
+    def invalido(ruta, cambios):
+        raise ErrorConfiguracion("[captura].ancho debe ser mayor o igual a 1 (valor recibido: 0)")
+
+    monkeypatch.setattr(modulo_escritor, "guardar_valores", invalido)
+    panel.barra.boton_manual.click()
+    assert panel.config.control.modo == "automatico"
+    assert panel.barra.boton_auto.isChecked()
+    assert panel.atajo.registrado is None
+
+
+def test_con_el_archivo_en_uso_el_modo_se_aplica_y_se_guarda_al_reintentar(panel, monkeypatch):
+    # El escritor conserva el cambio y lo reintenta solo: no hay que esperarlo para aplicarlo.
+    from traductor.ui.menu import escritor as modulo_escritor
+
+    def en_uso(ruta, cambios):
+        raise ErrorArchivoEnUso("No se pudo escribir config.toml: el archivo está en uso")
+
+    monkeypatch.setattr(modulo_escritor, "guardar_valores", en_uso)
+    panel.barra.boton_manual.click()
+    assert panel.config.control.modo == "manual"
+    assert panel.escritor.hay_pendientes

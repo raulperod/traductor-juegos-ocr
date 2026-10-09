@@ -53,10 +53,12 @@ class EscritorConfig(QObject):
         self._temporizador.stop()
         self._pendientes.clear()
 
-    def escribir_ya(self) -> None:
+    def escribir_ya(self) -> bool:
+        """Escribe los cambios pendientes. False si no se pudo: con el archivo en uso los
+        conserva y reintenta (hay_pendientes sigue en True); con un valor inválido los descarta."""
         self._temporizador.stop()
         if not self._pendientes:
-            return
+            return True
         self.guardando.emit()
         try:
             hash_escrito = guardar_valores(self.ruta, self._pendientes)
@@ -64,15 +66,16 @@ class EscritorConfig(QObject):
             # Otro programa lo tiene abierto: se conservan los cambios y se reintenta.
             self.fallo.emit(str(error))
             self._temporizador.start()
-            return
+            return False
         except ErrorConfiguracion as error:
             # Un valor inválido no se puede escribir; se descarta para no bloquear los siguientes.
             self._pendientes.clear()
             self.fallo.emit(str(error))
-            return
+            return False
         self._pendientes.clear()
         self._propios.append(hash_escrito)
         self.guardado.emit(hash_escrito)
+        return True
 
     def es_propio(self, hash_: str | None) -> bool:
         """Si ese hash lo escribió este escritor (para no recargar los controles con su propio cambio).

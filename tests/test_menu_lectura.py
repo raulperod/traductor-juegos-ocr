@@ -10,8 +10,9 @@ import pytest
 
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="solo en Windows")
 
-from PySide6.QtGui import QKeySequence  # noqa: E402
-from PySide6.QtWidgets import QAbstractSpinBox, QTabWidget  # noqa: E402
+from PySide6.QtCore import QEvent, Qt  # noqa: E402
+from PySide6.QtGui import QKeyEvent, QKeySequence  # noqa: E402
+from PySide6.QtWidgets import QAbstractSpinBox, QApplication, QTabWidget  # noqa: E402
 
 from tests.ayudantes import CONFIG_VALIDA, escribir_config  # noqa: E402
 from tests.conftest import esperar_qt, procesar_eventos  # noqa: E402
@@ -334,3 +335,32 @@ def test_mostrar_modo_no_escribe(pestana, ruta):
     procesar_eventos(400)
     assert pestana.modo.currentData() == "manual"
     assert ruta.read_text(encoding="utf-8") == antes
+
+
+def pulsar(campo, tecla, modificadores, virtual: int, texto: str = "") -> None:
+    """Una tecla como la manda Windows: el código de Qt y el código virtual (la tecla física)."""
+    for tipo in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease):
+        QApplication.sendEvent(campo, QKeyEvent(tipo, tecla, modificadores, 0, virtual, 0, texto))
+
+
+def test_salir_del_campo_sin_cambiar_el_atajo_no_avisa(pestana):
+    # Un clic en el campo y afuera no debe borrar un aviso vigente ("ya lo usa otro programa").
+    avisos = []
+    pestana.aviso_atajo.connect(avisos.append)
+    pestana.atajo.editingFinished.emit()
+    assert avisos == []
+
+
+def test_el_atajo_se_graba_con_la_tecla_fisica(pestana, ruta):
+    # Ctrl+Shift+5 en un teclado español: Qt lo llama "Ctrl+Shift+%".
+    ctrl_shift = Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier
+    pulsar(pestana.atajo, Qt.Key.Key_Percent, ctrl_shift, 0x35)
+    procesar_eventos(500)
+    assert cargar_configuracion(ruta).control.atajo == "Ctrl+Shift+5"
+    assert texto_de_secuencia(pestana.atajo.keySequence()) == "Ctrl+Shift+5"
+
+
+def test_el_atajo_con_win_y_una_f(pestana, ruta):
+    pulsar(pestana.atajo, Qt.Key.Key_F12, Qt.KeyboardModifier.MetaModifier, 0x7B)
+    procesar_eventos(500)
+    assert cargar_configuracion(ruta).control.atajo == "Win+F12"
