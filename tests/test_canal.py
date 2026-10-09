@@ -142,6 +142,8 @@ def test_actualizar_estado_combina_y_difunde(canal):
         "config_aplicada": None,
         "config_error": None,
         "config_aviso": None,
+        "modo": "automatico",
+        "leyendo": False,
     }
     assert vaciar(canal.suscribir())[0] == ultimo
 
@@ -164,6 +166,8 @@ def test_visibilidad_del_dialogo(canal):
             "config_aplicada": None,
             "config_error": None,
             "config_aviso": None,
+            "modo": "automatico",
+            "leyendo": False,
         }
     ]
     canal.publicar_fin_dialogo()  # sin cambios: no se repite

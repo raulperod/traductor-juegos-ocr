@@ -2,6 +2,7 @@
 
 import asyncio
 import queue
+import threading
 import time
 
 import anyio
@@ -142,6 +143,8 @@ def test_flujo_completo_con_ampliacion():
         "error": None,
         "dialogo_visible": False,
         **ESTADO_CONFIG_INICIAL,
+        "modo": "automatico",
+        "leyendo": False,
     }
     assert historial["entradas"] == []
     assert (primero["tipo"], primero["id"], primero["original"]) == ("dialogo", 1, "Hello")
@@ -435,3 +438,162 @@ def test_cerrar_tareas_no_esconde_la_cancelacion_de_anyio():
 
     assert asyncio.run(escenario()) is True
 
+
+
+# --- Modo manual: ráfagas a pedido por el WebSocket ---
+
+PEDIDO = {"tipo": "traducir_ahora"}
+
+
+class FuenteManual(FuenteControlada):
+    """También atiende ráfagas: cada leer_una_vez() entrega el siguiente resultado
+    (Dialogo, None o una excepción, que se lanza); con retener, espera a que la prueba
+    active liberar. Cuenta los inicios y cierres de la captura continua."""
+
+    def __init__(self, resultados=(), retener=False):
+        super().__init__()
+        self.resultados = list(resultados)
+        self.lecturas = 0
+        self.liberar = threading.Event()
+        if not retener:
+            self.liberar.set()
+        self.inicios = 0
+        self.cierres = 0
+        generador_normal = self._generador
+
+        async def generador():
+            self.inicios += 1
+            try:
+                async for evento in generador_normal():
+                    yield evento
+            finally:
+                self.cierres += 1
+
+        self._generador = generador
+
+    async def leer_una_vez(self):
+        self.lecturas += 1
+        while not self.liberar.is_set():
+            await asyncio.sleep(0.01)
+        resultado = self.resultados.pop(0) if self.resultados else None
+        if isinstance(resultado, Exception):
+            raise resultado
+        return resultado
+
+
+def ruta_manual(tmp_path):
+    return escribir_config(tmp_path, CONFIG_VALIDA + '\n[control]\nmodo = "manual"\n')
+
+
+def test_en_manual_no_se_captura_sin_pedido(tmp_path):
+    fuente = FuenteManual()
+    canal, cliente = iniciar_con_recarga(ruta_manual(tmp_path), fuente)
+    with cliente:
+        esperar(lambda: canal.estado["config_aplicada"] is not None)
+        time.sleep(0.3)
+        assert (fuente.inicios, fuente.lecturas) == (0, 0)
+        assert canal.estado["modo"] == "manual" and canal.estado["capturando"] is False
+
+
+def test_un_pedido_emite_el_dialogo_y_el_mismo_texto_se_vuelve_a_emitir(tmp_path):
+    fuente = FuenteManual([dialogo("Hello"), dialogo("Hello")])
+    canal, cliente = iniciar_con_recarga(ruta_manual(tmp_path), fuente)
+    with cliente, cliente.websocket_connect("/ws") as ws:
+        ws.send_json(PEDIDO)
+        esperar(lambda: traduccion_de(canal, "Hello") == "viejo:Hello")
+        ws.send_json(PEDIDO)
+        esperar(lambda: len(canal.entradas) == 2)
+        esperar(lambda: canal.estado["leyendo"] is False)
+
+
+def test_un_pedido_durante_una_rafaga_se_descarta(tmp_path):
+    fuente = FuenteManual([dialogo("Hello")], retener=True)
+    canal, cliente = iniciar_con_recarga(ruta_manual(tmp_path), fuente)
+    with cliente, cliente.websocket_connect("/ws") as ws:
+        ws.send_json(PEDIDO)
+        esperar(lambda: canal.estado["leyendo"] is True)
+        ws.send_json(PEDIDO)
+        ws.send_json(PEDIDO)
+        time.sleep(0.2)  # que el servidor los reciba durante la ráfaga
+        fuente.liberar.set()
+        esperar(lambda: canal.estado["leyendo"] is False)
+        time.sleep(0.2)
+        assert fuente.lecturas == 1
+
+
+def test_sin_texto_se_publica_el_fin_del_dialogo(tmp_path):
+    fuente = FuenteManual([dialogo("Hello"), None])
+    canal, cliente = iniciar_con_recarga(ruta_manual(tmp_path), fuente)
+    with cliente, cliente.websocket_connect("/ws") as ws:
+        ws.send_json(PEDIDO)
+        esperar(lambda: traduccion_de(canal, "Hello") is not None)
+        assert canal.estado["dialogo_visible"] is True
+        ws.send_json(PEDIDO)
+        esperar(lambda: canal.estado["dialogo_visible"] is False)
+        assert len(canal.entradas) == 1
+
+
+def test_error_en_una_rafaga_se_informa_y_el_siguiente_pedido_lo_retira(tmp_path):
+    fuente = FuenteManual([ErrorCaptura("La región se sale del monitor"), dialogo("Hello")])
+    canal, cliente = iniciar_con_recarga(ruta_manual(tmp_path), fuente)
+    with cliente, cliente.websocket_connect("/ws") as ws:
+        ws.send_json(PEDIDO)
+        esperar(lambda: canal.estado["error"] == "No se pudo leer la región: La región se sale del monitor")
+        esperar(lambda: canal.estado["leyendo"] is False)
+        assert canal.estado["modo"] == "manual"
+        ws.send_json(PEDIDO)
+        esperar(lambda: traduccion_de(canal, "Hello") is not None)
+        assert canal.estado["error"] is None
+
+
+def test_en_automatico_el_pedido_se_ignora_y_no_queda_guardado(ruta):
+    fuente = FuenteManual([dialogo("Hello")])
+    canal, cliente = iniciar_con_recarga(ruta, fuente)  # CONFIG_VALIDA: automático
+    with cliente, cliente.websocket_connect("/ws") as ws:
+        esperar(lambda: fuente.inicios == 1)
+        ws.send_json(PEDIDO)
+        time.sleep(0.2)
+        guardar_valores(ruta, {"control": {"modo": "manual"}})
+        esperar(lambda: canal.estado["modo"] == "manual")
+        time.sleep(0.3)
+        assert fuente.lecturas == 0
+
+
+def test_cambiar_de_modo_en_vivo_detiene_y_retoma_la_captura(ruta):
+    fuente = FuenteManual()
+    canal, cliente = iniciar_con_recarga(ruta, fuente)
+    with cliente:
+        esperar(lambda: fuente.inicios == 1 and canal.estado["capturando"] is True)
+        assert canal.estado["modo"] == "automatico"
+        guardar_valores(ruta, {"control": {"modo": "manual"}})
+        esperar(
+            lambda: fuente.cierres == 1
+            and canal.estado["modo"] == "manual"
+            and canal.estado["capturando"] is False
+        )
+        guardar_valores(ruta, {"control": {"modo": "automatico"}})
+        esperar(lambda: fuente.inicios == 2 and canal.estado["capturando"] is True)
+
+
+def test_cambios_rapidos_de_modo_dejan_una_sola_captura(ruta):
+    fuente = FuenteManual()
+    canal, cliente = iniciar_con_recarga(ruta, fuente)
+    with cliente:
+        esperar(lambda: fuente.inicios == 1)
+        for modo in ("manual", "automatico", "manual", "automatico"):
+            guardar_valores(ruta, {"control": {"modo": modo}})
+            time.sleep(0.05)
+        esperar(lambda: canal.estado["modo"] == "automatico" and canal.estado["capturando"] is True)
+        time.sleep(0.6)
+        assert fuente.inicios - fuente.cierres == 1
+
+
+def test_mensajes_invalidos_no_cortan_la_conexion(tmp_path):
+    fuente = FuenteManual([dialogo("Hello")])
+    canal, cliente = iniciar_con_recarga(ruta_manual(tmp_path), fuente)
+    with cliente, cliente.websocket_connect("/ws") as ws:
+        ws.send_text("no es json")
+        ws.send_json({"tipo": "otro"})
+        ws.send_json([1, 2])
+        ws.send_json(PEDIDO)
+        esperar(lambda: traduccion_de(canal, "Hello") is not None)

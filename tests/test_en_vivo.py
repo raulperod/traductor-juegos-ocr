@@ -1,6 +1,7 @@
 """Pruebas de la captura reconfigurable con capturador y OCR falsos."""
 
 import asyncio
+import time
 from dataclasses import replace
 
 import numpy as np
@@ -189,3 +190,77 @@ def test_aplicar_escala_que_excede_el_ocr_no_cambia_nada(config):
     correr(con_bucle_en_marcha(captura, aplicar_y_verificar))
     with pytest.raises(ErrorOCR):
         CapturaEnVivo(grande, capturadores, FabricaMotores()).aplicar(nueva)  # también antes de empezar
+
+
+# ---- Ráfaga del modo manual ----
+
+
+class MotorVacio:
+    async def reconocer(self, imagen) -> ResultadoOCR:
+        return ResultadoOCR(lineas=())
+
+
+class MotorCambiante:
+    """Cada lectura da un texto distinto: nunca se queda quieto."""
+
+    def __init__(self):
+        self.llamadas = 0
+
+    async def reconocer(self, imagen) -> ResultadoOCR:
+        self.llamadas += 1
+        return ResultadoOCR(lineas=(f"Line number {self.llamadas}",))
+
+
+class CapturadorCambiante(CapturadorFalso):
+    """Cada captura es un gris 10 más claro: el detector de cambios pide OCR en cada ciclo."""
+
+    def __init__(self, region):
+        super().__init__(region)
+        self._gris = 0
+
+    def capturar(self) -> np.ndarray:
+        self._gris = (self._gris + 10) % 250
+        return np.full((40, 200, 3), self._gris, np.uint8)
+
+
+def test_leer_una_vez_devuelve_el_dialogo_y_cierra_el_capturador(config):
+    capturadores, motores = FabricaCapturadores(), FabricaMotores()
+    dialogo = correr(CapturaEnVivo(config, capturadores, motores).leer_una_vez())
+    assert dialogo.texto == "Hello there" and dialogo.amplia_anterior is False
+    assert motores.idiomas == ["en-US"]
+    assert len(capturadores.creados) == 1 and capturadores.creados[0].cerrado
+
+
+def test_leer_una_vez_repite_el_mismo_texto(config):
+    captura = CapturaEnVivo(config, FabricaCapturadores(), FabricaMotores())
+    assert correr(captura.leer_una_vez()).texto == "Hello there"
+    assert correr(captura.leer_una_vez()).texto == "Hello there"  # sin memoria entre pedidos
+
+
+def test_leer_una_vez_sin_texto_devuelve_none_sin_esperar_al_tope(config):
+    captura = CapturaEnVivo(config, FabricaCapturadores(), lambda idioma: MotorVacio())
+    inicio = time.monotonic()
+    assert correr(captura.leer_una_vez()) is None
+    assert time.monotonic() - inicio < 1.0
+
+
+def test_leer_una_vez_con_texto_que_no_se_aquieta_entrega_la_ultima_lectura(config):
+    motor = MotorCambiante()
+    captura = CapturaEnVivo(config, CapturadorCambiante, lambda idioma: motor, tope_rafaga_s=0.3)
+    dialogo = correr(captura.leer_una_vez())
+    assert dialogo.texto == f"Line number {motor.llamadas}"
+
+
+def test_leer_una_vez_usa_la_configuracion_aplicada(config):
+    capturadores = FabricaCapturadores()
+    captura = CapturaEnVivo(config, capturadores, FabricaMotores())
+    nueva = con_cambios(config, captura={"izquierda": 50})
+    captura.aplicar(nueva)
+    correr(captura.leer_una_vez())
+    assert capturadores.creados[0].region == nueva.captura
+
+
+def test_leer_una_vez_propaga_el_error_de_la_region(config):
+    captura = CapturaEnVivo(config, FabricaCapturadores(fallar_desde=1), FabricaMotores())
+    with pytest.raises(ErrorCaptura):
+        correr(captura.leer_una_vez())

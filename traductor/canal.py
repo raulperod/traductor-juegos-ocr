@@ -6,7 +6,7 @@ que el canal deja en la cola de ese cliente. Mensajes (diccionarios JSON):
     {"tipo": "historial", "entradas": [...], "limite": N}    al suscribirse
     {"tipo": "estado", "capturando": bool, "motor": str|None, "error": str|None,
      "dialogo_visible": bool, "config_aplicada": str|None, "config_error": str|None,
-     "config_aviso": str|None}
+     "config_aviso": str|None, "modo": "automatico"|"manual", "leyendo": bool}
     {"tipo": "dialogo", "id", "original", "traduccion", "error", "hora", "reemplaza": id|None}
     {"tipo": "traduccion", "id", "traduccion", "error"}
 
@@ -14,7 +14,16 @@ dialogo_visible indica si el último diálogo sigue en pantalla: un "dialogo" lo
 pone en true y, cuando la caja del juego se cierra, llega un "estado" con false.
 config_aplicada es el hash de la versión de config.toml que el servidor aplicó;
 config_error, por qué la última versión no se pudo aplicar; config_aviso, un
-cambio que requiere reiniciar.
+cambio que requiere reiniciar. modo es el de [control]: en "manual" no se
+captura (capturando es false) salvo en una ráfaga a pedido, mientras la cual
+leyendo es true.
+
+Del cliente al servidor (el panel; la página no envía nada):
+
+    {"tipo": "traducir_ahora"}    pide una ráfaga; se ignora en modo automático
+                                  o si ya hay una en curso
+
+Todo otro mensaje del cliente se ignora.
 """
 
 from __future__ import annotations
@@ -29,6 +38,7 @@ from typing import Any
 from traductor.traduccion.base import LineaContexto
 
 Mensaje = dict[str, Any]
+TIPO_TRADUCIR_AHORA = "traducir_ahora"
 
 
 def hora_actual() -> str:
@@ -61,6 +71,8 @@ class CanalDialogos:
             "config_aplicada": None,
             "config_error": None,
             "config_aviso": None,
+            "modo": "automatico",
+            "leyendo": False,
         }
 
     @property

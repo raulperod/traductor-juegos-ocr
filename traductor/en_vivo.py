@@ -4,14 +4,18 @@ from __future__ import annotations
 
 import time
 from collections.abc import AsyncIterator, Callable
+from contextlib import aclosing
 from dataclasses import dataclass, fields
 
 from traductor.bucle import BucleCaptura
 from traductor.captura import CapturadorRegion
 from traductor.configuracion import ConfigCaptura, Configuracion
-from traductor.estabilizador import Dialogo, FinDialogo
+from traductor.estabilizador import Dialogo, FinDialogo, contar_alfanumericos
 from traductor.ocr import MotorOCR, OCRWindows, validar_tamano
 from traductor.traduccion.base import Traductor
+
+TOPE_RAFAGA_S = 5.0
+"""Duración máxima de una lectura a pedido (modo manual)."""
 
 
 def secciones_cambiadas(anterior: Configuracion, nueva: Configuracion) -> set[str]:
@@ -38,17 +42,23 @@ class ReferenciaTraductor:
 
 
 class CapturaEnVivo:
-    """Captura → OCR → estabilizador, reconfigurable sin cortar (ver aplicar)."""
+    """Captura → OCR → estabilizador, reconfigurable sin cortar (ver aplicar).
+
+    Dos formas de leer: eventos() captura sin parar (modo automático) y
+    leer_una_vez() hace una ráfaga corta a pedido (modo manual).
+    """
 
     def __init__(
         self,
         config: Configuracion,
         crear_capturador: Callable[[ConfigCaptura], CapturadorRegion] = CapturadorRegion,
         crear_motor_ocr: Callable[[str], MotorOCR] = OCRWindows,
+        tope_rafaga_s: float = TOPE_RAFAGA_S,
     ) -> None:
         self._config = config
         self._crear_capturador = crear_capturador
         self._crear_motor_ocr = crear_motor_ocr
+        self._tope_rafaga_s = tope_rafaga_s
         self._capturador: CapturadorRegion | None = None
         self._bucle: BucleCaptura | None = None
 
@@ -73,6 +83,42 @@ class CapturaEnVivo:
             self._capturador.cerrar()
             self._capturador = None
             self._bucle = None
+
+    async def leer_una_vez(self) -> Dialogo | None:
+        """Ráfaga del modo manual: captura hasta que el texto se queda quieto
+        tiempo_estable_ms y lo devuelve (None si no hay texto). Abre su propio
+        capturador y lo cierra al terminar.
+
+        El estabilizador empieza sin memoria: el pedido siempre emite, aunque sea el
+        mismo texto que el anterior. Si el texto no se aquieta en tope_rafaga_s, se
+        devuelve la última lectura. No toca la captura continua: aplicar() durante una
+        ráfaga solo guarda la configuración para la próxima.
+        """
+        config = self._config
+        motor = self._crear_motor_ocr(config.ocr.idioma)
+        capturador = self._crear_capturador(config.captura)
+        try:
+            bucle = BucleCaptura(capturador, motor, config.preprocesado, config.bucle)
+            estable_s = config.bucle.tiempo_estable_ms / 1000
+            minimo = config.bucle.min_caracteres
+            inicio = time.monotonic()
+            texto, desde = None, inicio
+            async with aclosing(bucle.ejecutar()) as ciclos:
+                async for resultado in ciclos:
+                    if resultado.dialogo is not None:
+                        return resultado.dialogo
+                    ahora = time.monotonic()
+                    if resultado.texto != texto:
+                        texto, desde = resultado.texto, ahora
+                    elif ahora - desde >= estable_s and contar_alfanumericos(texto) < minimo:
+                        return None  # quieto y sin texto (o solo ruido)
+                    if ahora - inicio >= self._tope_rafaga_s:
+                        if contar_alfanumericos(texto) >= minimo:
+                            return Dialogo(texto, (texto,), amplia_anterior=False, instante=ahora)
+                        return None
+        finally:
+            capturador.cerrar()
+        return None  # no se llega: ejecutar() no termina nunca
 
     def aplicar(self, config: Configuracion) -> None:
         """Aplica [captura], [preprocesado], [bucle] y [ocr] sin cortar la captura.

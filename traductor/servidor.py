@@ -1,7 +1,9 @@
 """Servidor web: página local y WebSocket con los diálogos y sus traducciones.
 
 Al arrancar lanza, en el mismo bucle de eventos:
-  - captura: recorre la fuente de diálogos y los publica en el canal;
+  - captura: según [control].modo, recorre sin parar la fuente de diálogos
+    (automático) o espera pedidos "traducir_ahora" por el WebSocket y hace una
+    ráfaga corta con cada uno (manual); publica los diálogos en el canal;
   - traducción: traduce de a uno y en orden los diálogos pendientes, así la
     captura no se detiene mientras un motor lento traduce;
   - vigilancia (si se da una Recarga): cada INTERVALO_VIGILANCIA_S revisa
@@ -16,14 +18,14 @@ import json
 import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import aclosing, asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
 from fastapi import FastAPI, WebSocket, status
 from fastapi.staticfiles import StaticFiles
 
-from traductor.canal import CanalDialogos, Mensaje
+from traductor.canal import TIPO_TRADUCIR_AHORA, CanalDialogos, Mensaje
 from traductor.configuracion import Configuracion, ErrorConfiguracion
 from traductor.en_vivo import ReferenciaTraductor, lineas_de_contexto, secciones_cambiadas
 from traductor.estabilizador import Dialogo, FinDialogo
@@ -46,7 +48,33 @@ class FuenteReconfigurable(Protocol):
 
     def eventos(self) -> AsyncIterator[Dialogo | FinDialogo]: ...
 
+    async def leer_una_vez(self) -> Dialogo | None: ...
+
     def aplicar(self, config: Configuracion) -> None: ...
+
+
+@dataclass
+class ControlCaptura:
+    """Modo vigente y pedido de traducción manual; lo comparten la captura, la
+    vigilancia (cambia el modo) y cada conexión /ws (pide)."""
+
+    modo: str
+    leyendo: bool = False
+    """Hay una ráfaga en curso."""
+    cambio: asyncio.Event = field(default_factory=asyncio.Event)
+    pedido: asyncio.Event = field(default_factory=asyncio.Event)
+
+    def cambiar_modo(self, modo: str) -> None:
+        if modo != self.modo:
+            self.modo = modo
+            self.cambio.set()
+
+    def pedir(self) -> bool:
+        """Pide una ráfaga; solo en manual y si no hay una en curso (esa ya responde)."""
+        if self.modo != "manual" or self.leyendo:
+            return False
+        self.pedido.set()
+        return True
 
 
 @dataclass
@@ -73,21 +101,23 @@ def crear_app(
     Sin recarga, config.toml no se vigila.
     """
 
+    control = ControlCaptura(recarga.config.control.modo if recarga is not None else "automatico")
+
     @asynccontextmanager
     async def ciclo_de_vida(_app: FastAPI) -> AsyncIterator[None]:
         pendientes: asyncio.Queue[int] = asyncio.Queue()
         # La vigilancia lo activa al aplicar [captura]/[preprocesado]/[bucle]/[ocr]:
         # si la captura se había detenido, vuelve a intentarlo con la configuración nueva.
         reinicio = asyncio.Event()
-        canal.actualizar_estado(motor=referencia.traductor.nombre)
+        canal.actualizar_estado(motor=referencia.traductor.nombre, modo=control.modo)
         tareas = [
-            asyncio.create_task(_capturar(captura, canal, pendientes, reinicio)),
+            asyncio.create_task(_capturar(captura, canal, pendientes, reinicio, control)),
             asyncio.create_task(_traducir(referencia, canal, pendientes)),
         ]
         if recarga is not None:
             tareas.append(
                 asyncio.create_task(
-                    _vigilar(recarga, captura, referencia, canal, recarga.config, reinicio)
+                    _vigilar(recarga, captura, referencia, canal, recarga.config, reinicio, control)
                 )
             )
         try:
@@ -109,7 +139,7 @@ def crear_app(
         await websocket.accept()
         cola = canal.suscribir()
         envio = asyncio.create_task(_enviar_mensajes(websocket, cola))
-        recepcion = asyncio.create_task(_esperar_desconexion(websocket))
+        recepcion = asyncio.create_task(_recibir_mensajes(websocket, control))
         try:
             await asyncio.wait({envio, recepcion}, return_when=asyncio.FIRST_COMPLETED)
         finally:
@@ -153,6 +183,32 @@ async def _capturar(
     canal: CanalDialogos,
     pendientes: asyncio.Queue[int],
     reinicio: asyncio.Event,
+    control: ControlCaptura,
+) -> None:
+    """Captura continua o por pedidos, según el modo. Cambiar de modo cancela lo que
+    estaba en marcha (al cancelar la continua se cierra su capturador)."""
+    while True:
+        control.cambio.clear()
+        canal.actualizar_estado(modo=control.modo)
+        if control.modo == "automatico":
+            trabajo = _capturar_continuo(captura, canal, pendientes, reinicio)
+        else:
+            trabajo = _atender_pedidos(captura, canal, pendientes, control)
+        tarea = asyncio.create_task(trabajo)
+        cambio = asyncio.create_task(control.cambio.wait())
+        try:
+            await asyncio.wait({tarea, cambio}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            await _cerrar_tareas(tarea, cambio)
+        if not control.cambio.is_set():
+            return  # la fuente terminó (solo pasa con las fuentes finitas de las pruebas)
+
+
+async def _capturar_continuo(
+    captura: FuenteReconfigurable,
+    canal: CanalDialogos,
+    pendientes: asyncio.Queue[int],
+    reinicio: asyncio.Event,
 ) -> None:
     while True:
         canal.actualizar_estado(capturando=True, error=None)
@@ -173,6 +229,36 @@ async def _capturar(
         # Se reintenta cuando se aplica una configuración de captura nueva (quizá la corrige).
         reinicio.clear()
         await reinicio.wait()
+
+
+async def _atender_pedidos(
+    captura: FuenteReconfigurable,
+    canal: CanalDialogos,
+    pendientes: asyncio.Queue[int],
+    control: ControlCaptura,
+) -> None:
+    """Modo manual: sin capturar nada, espera pedidos y hace una ráfaga con cada uno."""
+    control.pedido.clear()  # un pedido de antes del cambio de modo no cuenta
+    canal.actualizar_estado(capturando=False, error=None, leyendo=False)
+    while True:
+        await control.pedido.wait()
+        control.pedido.clear()
+        control.leyendo = True
+        canal.actualizar_estado(leyendo=True)
+        try:
+            dialogo = await captura.leer_una_vez()
+        except Exception as error:  # el siguiente pedido lo vuelve a intentar
+            registro.exception("No se pudo leer la región")
+            canal.actualizar_estado(error=f"No se pudo leer la región: {error}")
+        else:
+            canal.actualizar_estado(error=None)
+            if dialogo is None:
+                canal.publicar_fin_dialogo()  # región sin texto: el overlay se vacía
+            else:
+                pendientes.put_nowait(canal.publicar_dialogo(dialogo.texto).id)
+        finally:
+            control.leyendo = False
+            canal.actualizar_estado(leyendo=False)
 
 
 async def _traducir(
@@ -204,6 +290,7 @@ async def _vigilar(
     canal: CanalDialogos,
     config_arranque: Configuracion,
     reinicio: asyncio.Event,
+    control: ControlCaptura,
 ) -> None:
     while True:
         resultado = recarga.vigilante.revisar()
@@ -211,7 +298,7 @@ async def _vigilar(
             canal.actualizar_estado(config_error=str(resultado))
         elif resultado is not None:
             await _aplicar_configuracion(
-                resultado, recarga, captura, referencia, canal, config_arranque, reinicio
+                resultado, recarga, captura, referencia, canal, config_arranque, reinicio, control
             )
         await asyncio.sleep(INTERVALO_VIGILANCIA_S)
 
@@ -224,6 +311,7 @@ async def _aplicar_configuracion(
     canal: CanalDialogos,
     config_arranque: Configuracion,
     reinicio: asyncio.Event,
+    control: ControlCaptura,
 ) -> None:
     cambios = secciones_cambiadas(recarga.config, nueva)
     nuevo_traductor = None
@@ -248,6 +336,8 @@ async def _aplicar_configuracion(
     recarga.config = nueva
     if cambios & SECCIONES_CAPTURA:
         reinicio.set()
+    if "control" in cambios:
+        control.cambiar_modo(nueva.control.modo)
     canal.actualizar_estado(
         motor=referencia.traductor.nombre,
         config_aplicada=recarga.vigilante.hash_actual,
@@ -282,7 +372,13 @@ async def _enviar_mensajes(websocket: WebSocket, cola: asyncio.Queue[Mensaje]) -
         await websocket.send_text(json.dumps(mensaje, ensure_ascii=False))
 
 
-async def _esperar_desconexion(websocket: WebSocket) -> None:
-    # La página no envía nada; recibir sirve para enterarse del cierre.
+async def _recibir_mensajes(websocket: WebSocket, control: ControlCaptura) -> None:
+    """Pedidos del panel; la página no envía nada (recibir también avisa del cierre)."""
     while True:
-        await websocket.receive_text()
+        texto = await websocket.receive_text()
+        try:
+            mensaje = json.loads(texto)
+        except ValueError:
+            continue
+        if isinstance(mensaje, dict) and mensaje.get("tipo") == TIPO_TRADUCIR_AHORA:
+            control.pedir()

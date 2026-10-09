@@ -15,7 +15,14 @@ const estado = {
   limite: 50,
   conectado: false,
   intentos: 0,
-  servidor: { capturando: false, motor: null, error: null, dialogo_visible: false },
+  servidor: {
+    capturando: false,
+    motor: null,
+    error: null,
+    dialogo_visible: false,
+    modo: "automatico",
+    leyendo: false,
+  },
 };
 
 // ---------- Preferencias (guardadas en este navegador) ----------
@@ -138,7 +145,7 @@ function procesar(mensaje) {
 function pintarEstado() {
   const contenedor = $("estado");
   const texto = $("estado-texto");
-  const { capturando, motor, error, config_error, config_aviso } = estado.servidor;
+  const { capturando, motor, error, config_error, config_aviso, modo, leyendo } = estado.servidor;
   let clase;
   let mensaje;
 
@@ -155,6 +162,10 @@ function pintarEstado() {
   } else if (capturando) {
     clase = "conectado";
     mensaje = motor ? `Capturando · ${motor}` : "Capturando";
+  } else if (modo === "manual") {
+    // En manual no se captura hasta que el panel lo pide (botón Traducir o el atajo).
+    clase = leyendo ? "conectado" : "pausa";
+    mensaje = leyendo ? "Leyendo…" : "Modo manual · en espera";
   } else {
     clase = "pausa";
     mensaje = "Captura detenida";
