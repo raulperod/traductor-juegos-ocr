@@ -155,7 +155,7 @@ def test_restaurar_al_abrir(menu, ruta):
     ventana.boton_restaurar.click()
     esperar_qt(lambda: cargar_configuracion(ruta).overlay.tamano_letra == 34)
     assert pestana.overlay_letra.value() == 34
-    # Restaurar no toca las rutas del archivo (siguen relativas a config.toml).
+    # Deshacer no toca las rutas del archivo (siguen relativas a config.toml).
     assert 'ruta_modelo = "modelos/argos-en_es"' in ruta.read_text(encoding="utf-8")
 
 

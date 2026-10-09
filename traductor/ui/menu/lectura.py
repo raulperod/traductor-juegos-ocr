@@ -166,6 +166,7 @@ class PestanaLectura(QWidget):
         self.texto.setObjectName("texto_ocr")
         self.texto.setReadOnly(True)
         self.texto.setFixedHeight(ALTO_TEXTO)
+        self.texto.setPlaceholderText("Aquí aparece el texto que lee el OCR")
         self.medidas = QLabel()
         self.medidas.setObjectName("medidas")
         for widget in (self.imagen_original, self.imagen_procesada, self.texto, self.medidas):

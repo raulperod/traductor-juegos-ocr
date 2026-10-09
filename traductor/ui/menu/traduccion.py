@@ -201,7 +201,7 @@ class PestanaTraduccion(QWidget):
 
         cuadricula.addWidget(QLabel("Modelo"), 0, 0)
         cuadricula.addWidget(modelo, 0, 1, 1, 2)
-        cuadricula.addWidget(self.boton_actualizar, 0, 3)
+        cuadricula.addWidget(self.boton_actualizar, 0, 3, Qt.AlignmentFlag.AlignLeft)
         self._registrar("ollama", "modelo", modelo)
         modelo.currentIndexChanged.connect(self._al_cambiar_modelo)
         cuadricula.addWidget(QLabel("Estado"), 1, 0)
@@ -271,7 +271,7 @@ class PestanaTraduccion(QWidget):
             self._config = config
             for (seccion, clave), control in self._controles.items():
                 mostrar_valor(control, getattr(getattr(config, seccion), clave))
-            self._habilitar_ollama()
+            self._mostrar_ollama()
         finally:
             self._cargando = False
 
@@ -289,14 +289,15 @@ class PestanaTraduccion(QWidget):
         self._escritor.cambiar(seccion, clave, valor)
 
     def _al_cambiar_motor(self, _indice: int) -> None:
-        self._habilitar_ollama()
+        self._mostrar_ollama()
 
     def _al_cambiar_modelo(self, _indice: int) -> None:
         if not self._cargando:
             self.actualizar_estado()  # ¿el modelo nuevo está en memoria?
 
-    def _habilitar_ollama(self) -> None:
-        self.grupo_ollama.setEnabled(self.motor.currentData() == "ollama")
+    def _mostrar_ollama(self) -> None:
+        # Con Argos no se muestra: en gris no se leía y no sirve para nada.
+        self.grupo_ollama.setVisible(self.motor.currentData() == "ollama")
 
     # ---- Estado de Ollama ----
 

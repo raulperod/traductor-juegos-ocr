@@ -69,19 +69,19 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
 | `traductor/traduccion/argos.py` | `TraductorArgos`: modelo de Argos con CTranslate2 + SentencePiece (sin el paquete `argostranslate`, que arrastra torch). Divide en oraciones y traduce en lote. Instalación y verificación del modelo. |
 | `traductor/traduccion/cache.py` | `TraductorConCache`: envuelve cualquier `Traductor`; caché SQLite con clave (motor, texto). |
 | `traductor/traduccion/__init__.py` | `crear_traductor(config)`: Argos, o Ollama con respaldo a Argos; cada motor con su propia caché. |
-| `traductor/canal.py` | `CanalDialogos` (lógica pura): historial con ids, ampliaciones, traducciones pendientes y una cola de mensajes por cliente. Documenta el protocolo JSON (también el pedido del panel, `{"tipo": "traducir_ahora"}`). |
+| `traductor/canal.py` | `CanalDialogos` (lógica pura): historial con ids, ampliaciones, traducciones pendientes y una cola de mensajes por cliente. Documenta el protocolo JSON (también los pedidos de los clientes: `traducir_ahora` del panel y `reintentar` de la página). |
 | `traductor/servidor.py` | `crear_app()`: FastAPI con `/` (página) y `/ws`; al arrancar lanza las tareas de captura (continua en automático; en manual, `ControlCaptura` y una ráfaga por pedido), traducción (en orden, de a una) y, con una `Recarga`, vigilancia de `config.toml`. |
 | `traductor/en_vivo.py` | `CapturaEnVivo` (captura → OCR → estabilizador, `aplicar(config)` sin cortar; `leer_una_vez()`, la ráfaga del modo manual), `ReferenciaTraductor` (traductor intercambiable), `secciones_cambiadas`, `lineas_de_contexto`. |
 | `traductor/avisos.py` | `avisar()` y `ejecutar_con_avisos()`: mensajes al usuario en la consola o, sin consola (`pythonw.exe`), en una ventana de aviso. |
 | `traductor/perfiles.py` | Perfiles por juego (lógica sin Qt): `perfiles/<nombre>.toml` con las secciones de `config.toml` salvo `[servidor]` y `[perfil]`; listar, guardar (solo si cambió), leer, renombrar, borrar, `existe_perfil` (sin distinguir mayúsculas) y `secciones_de_perfil`. |
 | `traductor/vigilancia.py` | `VigilanteConfiguracion.revisar()`: configuración nueva, error o `None` si el contenido (hash) no cambió. |
-| `traductor/web/` | Página sin frameworks: `index.html`, `estilos.css`, `app.js` (WebSocket con reconexión). |
+| `traductor/web/` | Página sin frameworks: `index.html`, `estilos.css`, `app.js` (WebSocket con reconexión, aviso de fallas en el escenario, Reintentar, "Línea nueva", atajos con Alt). |
 | `traductor/ui/modelo_overlay.py` | Lógica sin Qt: `EstadoOverlay` (qué mostrar según los mensajes), geometría del overlay, correspondencia monitor↔pantalla, coordenadas del selector. |
 | `traductor/ui/overlay.py` | `VentanaOverlay` (transparente, sin clics, excluida de la captura; `aplicar()` en vivo), `dibujar_overlay()`, `ClienteWebSocket` (QThread; `enviar()` manda el pedido de traducción), `crear_icono()`. |
 | `traductor/ui/panel.py` | `AppPanel`: el proceso de escritorio (ícono ▼ en la bandeja, menú de ajustes, overlay, barrita, atajo, cliente WebSocket); vigila `config.toml` cada 0.5 s y aplica `[captura]`/`[overlay]` al overlay y `[control]` a la barrita y al atajo. `ejecutar_panel()` abre los ajustes al arrancar. `bloquear_instancia_unica()` evita dos paneles. |
-| `traductor/ui/barra.py` | `VentanaBarra`: la barrita flotante (Auto \| Manual, Traducir, ▼ para los ajustes); siempre encima, sin tomar el foco y excluida de la captura; se arrastra y avisa su posición en píxeles físicos. |
+| `traductor/ui/barra.py` | `VentanaBarra`: la barrita flotante ("▼ Ajustes", Auto \| Manual como selector discreto y, solo en manual, "Traducir · F9" como acción principal, con el atajo que de verdad funciona: `mostrar_atajo`); siempre encima, sin tomar el foco y excluida de la captura; se arrastra y avisa su posición en píxeles físicos. |
 | `traductor/ui/atajo.py` | `AtajoGlobal`: el atajo de `[control]` con `RegisterHotKey` (WM_HOTKEY por un filtro de eventos nativos de Qt); `codigos_win32()`. |
-| `traductor/ui/menu/` | Menú de ajustes: `escritor.py` (`EscritorConfig`: junta cambios y escribe a los 500 ms), `ventana.py` (`VentanaAjustes`: pestañas, barra de estado, "Restaurar al abrir"), `pantalla.py` (pestaña Pantalla), `lectura.py` (pestaña Lectura: grupo Modo de `[control]` (modo, atajo con `QKeySequenceEdit`, barrita), `[preprocesado]` y `[bucle]` con vista previa del OCR; `TrabajadorVistaPrevia` en un QThread), `perfiles.py` (`BarraPerfiles`, arriba de las pestañas: elegir, nuevo, renombrar, borrar; solo pide, el panel hace el trabajo), `traduccion.py` (pestaña Traducción: motor, caché, Ollama con su estado y lista de modelos, prueba rápida sin caché), `controles.py` (spinboxes, área desplazable y `conectar_control`/`mostrar_valor`, que unen cada control con su clave de `config.toml`). |
+| `traductor/ui/menu/` | Menú de ajustes: `escritor.py` (`EscritorConfig`: junta cambios y escribe a los 500 ms), `ventana.py` (`VentanaAjustes`: pestañas, barra de estado con un resumen en estado normal y errores que marcan su pestaña con ⚠ y ofrecen "Ir a …" (`PALABRAS_DE_PESTANA`), "Deshacer cambios", Esc cierra), `juego.py` (pestaña Juego, la primera: `[control]` (modo, atajo con `CampoAtajo`, barrita) y si se muestra el overlay), `pantalla.py` (pestaña Pantalla: región y overlay; un monitor que no está se ve como "2 · no conectado"), `lectura.py` (pestaña Lectura: `[preprocesado]` y `[bucle]`, este plegado en "Avanzado" con "Valores por defecto" (`BUCLE_POR_DEFECTO`), con vista previa del OCR; `TrabajadorVistaPrevia` en un QThread), `perfiles.py` (`BarraPerfiles`, arriba de las pestañas: elegir, nuevo, renombrar, borrar; solo pide, el panel hace el trabajo), `traduccion.py` (pestaña Traducción: motor, caché, Ollama con su estado y lista de modelos, prueba rápida sin caché), `controles.py` (spinboxes, área desplazable y `conectar_control`/`mostrar_valor`, que unen cada control con su clave de `config.toml`). |
 | `traductor/ui/acomodar.py` | Modo "Acomodar en pantalla": `MarcoEditable`/`MarcoRegion`/`MarcoOverlay` arrastrables sobre el juego y `ModoAcomodar` (Guardar/Cancelar). |
 | `traductor/ui/geometria.py` | Lógica sin Qt para arrastrar, redimensionar y mover con flechas (píxeles físicos). |
 | `traductor/ui/selector_region.py` | `SelectorRegion`: arrastrar un rectángulo sobre una captura congelada del monitor (corre su propio `QEventLoop`). |
@@ -189,7 +189,8 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
   activa no muestra ayudas emergentes. Si falta el monitor de `[captura]`, el
   panel no aplica nada (tampoco el modo ni el atajo), como el servidor. El campo
   del atajo (`CampoAtajo`) graba la tecla física (código virtual de Windows): Qt
-  llama "Ctrl+Shift+%" a Ctrl+Shift+5 en un teclado español.
+  llama "Ctrl+Shift+%" a Ctrl+Shift+5 en un teclado español. El estado lleva el
+  `atajo` de `[control]` para que la página diga qué pulsar ("Pulsa F9…").
 - **Perfiles por juego**: `config.toml` sigue siendo la configuración en uso; un
   perfil es una copia de sus valores (tal como están escritos, con rutas
   relativas, solo claves conocidas: `CLAVES_POR_SECCION`) en
@@ -198,7 +199,7 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
   primero se escribe lo pendiente del menú y se guarda el perfil activo; después,
   una sola `guardar_valores` con los valores del elegido y `activo` (validada
   entera: un valor inválido no cambia nada); se aplica en el acto, se recargan
-  todas las pestañas y "Restaurar al abrir" pasa a referirse al perfil nuevo.
+  todas las pestañas y "Deshacer cambios" pasa a referirse al perfil nuevo.
   Se cancela si un ajuste del menú no se pudo escribir (archivo en uso): se
   escribiría después con otro perfil activo y quedaría en el perfil equivocado.
   Guardado automático: cada versión nueva de `config.toml` se copia al perfil
@@ -235,7 +236,7 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
   región y el overlay del menú. Acomodar y Elegir sobre captura recargan solo
   la pestaña Pantalla y dejan el overlay real oculto mientras duran. El panel
   lee la lista de monitores una vez (y de nuevo si falta el pedido).
-  "Restaurar al abrir" compara con el archivo leído en ese momento, no con
+  "Deshacer cambios" compara con el archivo leído en ese momento, no con
   una copia (la vigilancia llega hasta 0.5 s tarde). "Lo de al abrir" lo fija
   `VentanaAjustes.abrir()` (el ícono ▼) solo si la ventana estaba cerrada:
   minimizarla o que el panel la oculte un momento (Acomodar, Elegir sobre
@@ -301,7 +302,25 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
   otros sitios o un DNS rebinding lean los diálogos).
 - **Página**: todo texto se inserta con `textContent` (el OCR puede leer `<`);
   solo fuentes incluidas en Windows (Sitka, Bahnschrift, Cascadia), sin
-  peticiones externas; preferencias en `localStorage` con try/catch.
+  peticiones externas; preferencias en `localStorage` con try/catch. Una falla
+  (sin conexión, `error`, `config_error`) se ve **en el escenario** (`#alerta`:
+  el título es lo que va antes de ": " en el mensaje del servidor, más qué
+  hacer), cambia el filete de la caja y pone el sello "desactualizado · desde
+  HH:MM"; la píldora solo resume. Una línea que no se tradujo tiene Reintentar
+  (`{"tipo": "reintentar", "id"}`: el canal la deja pendiente y el servidor la
+  vuelve a encolar), solo si el estado trae `atajo` (un servidor anterior no lo
+  entiende y el botón no haría nada). El respaldo se reconoce por el nombre que
+  arma `respaldo.py` (`RESPALDO`) y se ve en ámbar. Atajos con Alt (una tecla
+  sola choca con el lector de pantalla, WCAG 2.1.4); el lector oye solo cada
+  traducción terminada (`#anuncio`) y las regiones vivas se escriben solo si
+  cambian (`fijarTexto`). Movimiento: un momento por línea (el ▼ rebota al
+  terminar la traducción); nada se anima sin fin salvo "traduciendo…" y la
+  reconexión. Sin grano ni texto con degradado; `--apagado` da ≥ 4,5:1 en todos
+  los fondos y la caja cerrada se atenúa por color, no por opacidad. Mientras
+  traduce, la caja no se encoge (cambia de alto una vez). Si llega una línea
+  mientras se lee más abajo, aparece "Línea nueva". El servidor del usuario sirve
+  `traductor/web` desde el disco: la página nueva tiene que funcionar también
+  con un servidor anterior.
 - **Runtime de C++ (msvcp140.dll)**: `traductor/__init__.py` precarga la DLL del
   sistema antes de que se importe winrt, que trae una copia vieja (14.29) que
   hace caer a sentencepiece con un access violation. No importar winrt fuera
@@ -385,3 +404,6 @@ en vivo (`docs/superpowers/specs/2026-10-07-menu-control-design.md`).
 (`docs/superpowers/specs/2026-10-08-modo-manual-barra-design.md`).
 ✅ Perfiles de configuración por juego, elegidos desde el menú y guardados solos
 (`docs/superpowers/specs/2026-10-08-perfiles-design.md`).
+✅ Pulido de la página y el menú tras una crítica de diseño: pestaña Juego, fallas
+con salida, textos sin jerga, un solo momento de movimiento por línea y la
+página lista para el celular.

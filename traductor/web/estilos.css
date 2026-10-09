@@ -7,7 +7,7 @@
   --tinta-alta: #1a1712;
   --papel: #f1e8d4;
   --papel-tenue: #b3a88f;
-  --apagado: #6f6757;
+  --apagado: #938a76;
   --linea: rgba(241, 232, 212, 0.09);
   --ambar: #f0a43a;
   --ambar-suave: rgba(240, 164, 58, 0.14);
@@ -31,11 +31,18 @@
 
 html {
   background: var(--tinta);
+  scrollbar-color: #3a342a transparent;
+}
+
+::selection {
+  color: var(--papel);
+  background: rgba(240, 164, 58, 0.35);
 }
 
 body {
   margin: 0;
   min-height: 100vh;
+  min-height: 100dvh;
   color: var(--papel);
   font-family: var(--serif-texto);
   background:
@@ -43,18 +50,6 @@ body {
     radial-gradient(ellipse 60% 40% at 100% 110%, rgba(120, 90, 50, 0.08), transparent 70%),
     var(--tinta);
   -webkit-font-smoothing: antialiased;
-}
-
-/* Grano de película, muy tenue. */
-body::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 10;
-  opacity: 0.07;
-  mix-blend-mode: overlay;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
 }
 
 button {
@@ -97,9 +92,11 @@ button {
 }
 
 .marca-signo {
+  flex: none;
+  align-self: center;
+  width: 0.72rem;
+  height: 0.6rem;
   color: var(--ambar);
-  font-size: 0.7rem;
-  letter-spacing: 0;
 }
 
 .marca-idiomas {
@@ -397,8 +394,9 @@ main {
 .siguiente {
   position: absolute;
   right: 1.2rem;
-  bottom: 0.9rem;
-  font-size: 0.75rem;
+  bottom: 0.95rem;
+  width: 0.78rem;
+  height: 0.65rem;
   color: var(--ambar);
 }
 
@@ -414,14 +412,27 @@ main {
   visibility: hidden;
 }
 
-/* La caja del juego se cerró: el último diálogo queda atenuado. */
+/* La caja del juego se cerró: el último diálogo queda atenuado, por color y no
+   por opacidad, para que se siga leyendo. */
 .caja {
-  transition: opacity 400ms ease, border-left-color 400ms ease;
+  transition: border-left-color 400ms ease;
+}
+
+.caja .traduccion,
+.caja .original {
+  transition: color 400ms ease;
 }
 
 .caja[data-cerrado] {
-  opacity: 0.55;
   border-left-color: var(--apagado);
+}
+
+.caja[data-cerrado] .traduccion:not([data-error]) {
+  color: var(--papel-tenue);
+}
+
+.caja[data-cerrado] .original {
+  color: var(--apagado);
 }
 
 /* Una falla cambia el filete: gris sin conexión, rojo con la captura detenida. */
@@ -503,14 +514,6 @@ main {
   gap: 0.25rem 1.25rem;
   padding: 0.95rem 0;
   border-bottom: 1px solid var(--linea);
-}
-
-.lista li:nth-child(n + 6) {
-  opacity: 0.72;
-}
-
-.lista li:nth-child(n + 15) {
-  opacity: 0.5;
 }
 
 .lista li.entra {

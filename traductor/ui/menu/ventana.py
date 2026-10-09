@@ -90,7 +90,18 @@ QLabel#detalle_prueba { color: #b3a88f; font-size: 9pt; }
 QLabel#ayuda { color: #b3a88f; font-size: 9pt; }
 QToolButton#plegable { background: transparent; border: none; color: #b3a88f; padding: 6px 2px; }
 QToolButton#plegable:hover { color: #f0a43a; }
+QPushButton#peligro { background: transparent; border-color: transparent; color: #e4694c; }
+QPushButton#peligro:hover { border-color: #e4694c; color: #e4694c; }
+QScrollBar:vertical { background: transparent; width: 10px; margin: 2px; }
+QScrollBar:horizontal { background: transparent; height: 10px; margin: 2px; }
+QScrollBar::handle { background: #3a342a; border-radius: 3px; }
+QScrollBar::handle:vertical { min-height: 28px; }
+QScrollBar::handle:horizontal { min-width: 28px; }
+QScrollBar::handle:hover { background: #5a5143; }
+QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
+QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 QWidget:disabled { color: #5e574a; }
+QPushButton#peligro:disabled { color: #5e574a; }
 """
 
 
@@ -188,8 +199,8 @@ class VentanaAjustes(QWidget):
         self._pintar_estado()
 
     def cambiar_de_perfil(self, config: Configuracion) -> None:
-        """Se eligió otro perfil: todas las pestañas muestran sus valores y "Restaurar al
-        abrir" vuelve a ellos (si no, metería los del perfil anterior en el nuevo)."""
+        """Se eligió otro perfil: todas las pestañas muestran sus valores y "Deshacer
+        cambios" vuelve a ellos (si no, metería los del perfil anterior en el nuevo)."""
         self.cargar(config)
         self._config_al_abrir = config
 

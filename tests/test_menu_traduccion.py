@@ -162,15 +162,16 @@ def test_cargar_no_escribe(pestana, ruta):
     assert ruta.read_text(encoding="utf-8") == antes
 
 
-def test_cambiar_motor_escribe_y_desactiva_ollama(pestana, ruta):
-    assert not pestana.grupo_ollama.isEnabled()  # CONFIG_VALIDA: "argos"
+def test_cambiar_motor_escribe_y_pliega_ollama(pestana, ruta):
+    # Con Argos, los ajustes de Ollama no se muestran (en gris no se leían).
+    assert pestana.grupo_ollama.isHidden()  # CONFIG_VALIDA: "argos"
     pestana.motor.setCurrentIndex(pestana.motor.findData("ollama"))
-    assert pestana.grupo_ollama.isEnabled()
+    assert not pestana.grupo_ollama.isHidden()
     procesar_eventos(500)
     assert cargar_configuracion(ruta).traduccion.motor == "ollama"
 
     pestana.motor.setCurrentIndex(pestana.motor.findData("argos"))
-    assert not pestana.grupo_ollama.isEnabled()
+    assert pestana.grupo_ollama.isHidden()
 
 
 def test_cambiar_controles_de_ollama_escribe(pestana, ruta):

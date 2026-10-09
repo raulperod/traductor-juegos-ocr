@@ -80,6 +80,7 @@ class BarraPerfiles(QWidget):
         self.boton_nuevo.setToolTip("Guarda los ajustes actuales como un perfil nuevo")
         self.boton_renombrar = QPushButton("Renombrar…")
         self.boton_borrar = QPushButton("Borrar")
+        self.boton_borrar.setObjectName("peligro")  # sin el peso de "Nuevo…"
 
         diseno = QHBoxLayout(self)
         diseno.setContentsMargins(0, 0, 0, 0)
