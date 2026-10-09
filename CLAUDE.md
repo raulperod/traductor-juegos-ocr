@@ -125,7 +125,8 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
   `[bucle]`/`[ocr]` → `CapturaEnVivo.aplicar` (el estabilizador **conserva su
   memoria**, así el diálogo en pantalla no se reemite); `[traduccion]`/
   `[ollama]`/`[argos]` → traductor nuevo armado en otro hilo e intercambiado
-  entre dos traducciones; `[servidor]` → solo `config_aviso` (requiere
+  entre dos traducciones; `[control]` → `ControlCaptura.cambiar_modo` (el panel
+  lo aplica a la barrita y al atajo); `[servidor]` → solo `config_aviso` (requiere
   reiniciar). Primero se arma todo lo que puede fallar; si algo falla se
   publica `config_error` y sigue la configuración anterior. `config_aplicada`
   es el hash de lo aplicado. `CapturaEnVivo.aplicar` rechaza una región ×
@@ -174,7 +175,14 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
   usan atajos como `Ctrl+Alt+Shift+F24`, nunca F9, y simulan la tecla con
   `PostThreadMessageW(WM_HOTKEY)`. La barrita no toma el foco
   (`WS_EX_NOACTIVATE`) y se oculta, como el overlay, durante Acomodar y Elegir
-  sobre captura; el modo y su posición se escriben enseguida (`escribir_ya`).
+  sobre captura; el modo y su posición se escriben enseguida (`escribir_ya`). Su
+  botón Traducir se habilita con el modo que **aplicó el servidor** (llega en
+  `estado`), no con el de `config.toml`: antes de aplicarlo, el pedido se
+  descartaría. Los avisos van escritos en la barrita: una ventana que nunca está
+  activa no muestra ayudas emergentes. Si falta el monitor de `[captura]`, el
+  panel no aplica nada (tampoco el modo ni el atajo), como el servidor. El campo
+  del atajo (`CampoAtajo`) graba la tecla física (código virtual de Windows): Qt
+  llama "Ctrl+Shift+%" a Ctrl+Shift+5 en un teclado español.
 - **Panel y menú**: un solo proceso Qt (ícono, menú, overlay y barrita); al
   arrancar se abren los ajustes y el clic izquierdo en el ▼ los vuelve a abrir. "Salir" cierra el panel e
   `iniciar_servidor.py` se detiene al ver que el panel terminó (sin consola,
@@ -231,7 +239,7 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
 - **Overlay y captura**: el overlay usa `SetWindowDisplayAffinity(...,
   WDA_EXCLUDEFROMCAPTURE)`; si falla, no se muestra con "sobre_region" porque
   el OCR leería la traducción. Lo mismo vale para toda ventana que pueda quedar
-  sobre el juego (menú, marcos y barra de Acomodar). `tests/test_ui_qt.py` verifica que mss no lo ve.
+  sobre el juego (menú, barrita, marcos y barra de Acomodar). `tests/test_ui_qt.py` verifica que mss no lo ve.
 - **Qt y DPI**: crear `QApplication` **antes** de usar mss (Qt fija la
   conciencia de DPI del proceso). La región está en píxeles físicos; Qt usa
   lógicos (físicos / `devicePixelRatio`; esta PC: 4K al 300 %). El selector
