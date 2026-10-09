@@ -10,15 +10,14 @@ import pytest
 
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="solo en Windows")
 
-from PySide6.QtCore import QEvent, Qt  # noqa: E402
-from PySide6.QtGui import QKeyEvent, QKeySequence  # noqa: E402
-from PySide6.QtWidgets import QAbstractSpinBox, QApplication, QTabWidget  # noqa: E402
+from PySide6.QtWidgets import QAbstractSpinBox, QTabWidget  # noqa: E402
 
 from tests.ayudantes import CONFIG_VALIDA, escribir_config  # noqa: E402
 from tests.conftest import esperar_qt, procesar_eventos  # noqa: E402
 from tests.test_bucle import MotorFalso  # noqa: E402
 from traductor.captura import ErrorCaptura, Monitor  # noqa: E402
 from traductor.configuracion import (  # noqa: E402
+    BUCLE_POR_DEFECTO,
     LIMITES_BUCLE,
     LIMITES_PREPROCESADO,
     cargar_configuracion,
@@ -29,7 +28,6 @@ from traductor.ui.menu.lectura import (  # noqa: E402
     PestanaLectura,
     ResultadoVistaPrevia,
     TrabajadorVistaPrevia,
-    texto_de_secuencia,
 )
 from traductor.ui.menu.pantalla import PestanaPantalla  # noqa: E402
 from traductor.ui.menu.ventana import VentanaAjustes  # noqa: E402
@@ -286,81 +284,23 @@ def test_pedidos_durante_el_ocr_se_juntan_en_uno(app, ruta):
         lectura.close()
 
 
-# ---- Grupo Modo: automático/manual, atajo y barrita ----
+# ---- Avanzado: el bucle, plegado y con valores por defecto ----
 
 
-def test_el_grupo_modo_escribe_modo_y_barra(pestana, ruta):
-    pestana.modo.setCurrentIndex(pestana.modo.findData("manual"))
-    pestana.barra.setChecked(False)
-    procesar_eventos(500)
-    control = cargar_configuracion(ruta).control
-    assert (control.modo, control.barra) == ("manual", False)
+def test_el_bucle_esta_en_avanzado_plegado(pestana):
+    assert pestana.contenido_avanzado.isHidden()
+    pestana.boton_avanzado.click()
+    assert not pestana.contenido_avanzado.isHidden()
+    pestana.boton_avanzado.click()
+    assert pestana.contenido_avanzado.isHidden()
 
 
-def test_un_atajo_valido_se_escribe_normalizado(pestana, ruta):
-    avisos = []
-    pestana.aviso_atajo.connect(avisos.append)
-    pestana.atajo.setKeySequence(QKeySequence("Ctrl+Shift+T"))
-    pestana.atajo.editingFinished.emit()
-    procesar_eventos(500)
-    assert cargar_configuracion(ruta).control.atajo == "Ctrl+Shift+T"
-    assert avisos == [None]
-
-
-def test_un_atajo_invalido_avisa_y_no_se_escribe(pestana, ruta):
-    avisos = []
-    pestana.aviso_atajo.connect(avisos.append)
-    pestana.atajo.setKeySequence(QKeySequence("T"))
-    pestana.atajo.editingFinished.emit()
-    procesar_eventos(500)
-    assert "Atajo no válido" in avisos[-1]
-    assert cargar_configuracion(ruta).control.atajo == "F9"
-    assert texto_de_secuencia(pestana.atajo.keySequence()) == "F9"  # vuelve al vigente
-
-
-def test_cargar_muestra_el_atajo(pestana, ruta):
-    config = cargar_configuracion(ruta)
-    pestana.cargar(replace(config, control=replace(config.control, atajo="Win+F12")))
-    assert texto_de_secuencia(pestana.atajo.keySequence()) == "Win+F12"
-
-
-def test_texto_de_secuencia_usa_win():
-    assert texto_de_secuencia(QKeySequence("Meta+F12")) == "Win+F12"
-    assert texto_de_secuencia(QKeySequence("Alt+Ctrl+F9")) == "Ctrl+Alt+F9"
-
-
-def test_mostrar_modo_no_escribe(pestana, ruta):
-    antes = ruta.read_text(encoding="utf-8")
-    pestana.mostrar_modo("manual")
+def test_valores_por_defecto_del_bucle(pestana, ruta):
+    pestana.intervalo_ms.setValue(750)
+    pestana.min_caracteres.setValue(9)
     procesar_eventos(400)
-    assert pestana.modo.currentData() == "manual"
-    assert ruta.read_text(encoding="utf-8") == antes
-
-
-def pulsar(campo, tecla, modificadores, virtual: int, texto: str = "") -> None:
-    """Una tecla como la manda Windows: el código de Qt y el código virtual (la tecla física)."""
-    for tipo in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease):
-        QApplication.sendEvent(campo, QKeyEvent(tipo, tecla, modificadores, 0, virtual, 0, texto))
-
-
-def test_salir_del_campo_sin_cambiar_el_atajo_no_avisa(pestana):
-    # Un clic en el campo y afuera no debe borrar un aviso vigente ("ya lo usa otro programa").
-    avisos = []
-    pestana.aviso_atajo.connect(avisos.append)
-    pestana.atajo.editingFinished.emit()
-    assert avisos == []
-
-
-def test_el_atajo_se_graba_con_la_tecla_fisica(pestana, ruta):
-    # Ctrl+Shift+5 en un teclado español: Qt lo llama "Ctrl+Shift+%".
-    ctrl_shift = Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier
-    pulsar(pestana.atajo, Qt.Key.Key_Percent, ctrl_shift, 0x35)
+    pestana.boton_por_defecto.click()
     procesar_eventos(500)
-    assert cargar_configuracion(ruta).control.atajo == "Ctrl+Shift+5"
-    assert texto_de_secuencia(pestana.atajo.keySequence()) == "Ctrl+Shift+5"
-
-
-def test_el_atajo_con_win_y_una_f(pestana, ruta):
-    pulsar(pestana.atajo, Qt.Key.Key_F12, Qt.KeyboardModifier.MetaModifier, 0x7B)
-    procesar_eventos(500)
-    assert cargar_configuracion(ruta).control.atajo == "Win+F12"
+    bucle = cargar_configuracion(ruta).bucle
+    assert {clave: getattr(bucle, clave) for clave in BUCLE_POR_DEFECTO} == BUCLE_POR_DEFECTO
+    assert pestana.intervalo_ms.value() == BUCLE_POR_DEFECTO["intervalo_ms"]

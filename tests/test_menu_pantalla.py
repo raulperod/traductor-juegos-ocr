@@ -91,15 +91,6 @@ def test_cambio_externo_recarga_controles(menu):
     assert pestana.region_arriba.value() == 900
 
 
-def test_pegar_a_la_region(menu, ruta):
-    ventana, pestana, escritor, config = menu
-    ventana.cargar(replace(config, overlay=replace(config.overlay, posicion="personalizada")))
-    pestana.boton_pegar.click()
-    escritor.escribir_ya()
-    assert cargar_configuracion(ruta).overlay.posicion == "sobre_region"
-    assert pestana.overlay_posicion.currentData() == "sobre_region"
-
-
 def test_cambio_de_overlay_se_previsualiza_al_instante(menu):
     _, pestana, escritor, _ = menu
     vistas = []

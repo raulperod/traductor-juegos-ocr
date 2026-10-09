@@ -181,12 +181,13 @@ def test_acomodar_y_guardar_actualiza_el_menu_y_el_overlay(panel, ruta):
     assert panel.overlay.isVisible()
 
 
-def test_el_menu_tiene_las_tres_pestanas(panel):
+def test_el_menu_tiene_las_cuatro_pestanas_con_juego_primero(panel):
     pestanas = panel.ventana_ajustes.findChild(QTabWidget)
     nombres = [pestanas.tabText(i) for i in range(pestanas.count())]
-    assert nombres == ["Pantalla", "Lectura", "Traducción"]
-    assert pestanas.widget(1) is panel.pestana_lectura
-    assert pestanas.widget(2) is panel.pestana_traduccion
+    assert nombres == ["Juego", "Pantalla", "Lectura", "Traducción"]
+    assert pestanas.widget(0) is panel.pestana_juego
+    assert pestanas.widget(2) is panel.pestana_lectura
+    assert pestanas.widget(3) is panel.pestana_traduccion
 
 
 def test_la_vista_previa_de_lectura_sigue_a_la_region(panel):
@@ -486,11 +487,11 @@ def test_ejecutar_panel_abre_los_ajustes(app, ruta, monkeypatch):
 
 def test_elegir_modo_en_la_barra_actualiza_el_menu(panel):
     panel.barra.boton_manual.click()
-    assert panel.pestana_lectura.modo.currentData() == "manual"
+    assert panel.pestana_juego.modo.currentData() == "manual"
 
 
 def test_un_atajo_invalido_en_el_menu_se_ve_en_la_barra_de_estado(panel):
-    panel.pestana_lectura.aviso_atajo.emit("Atajo no válido 'T': una letra o un número solos…")
+    panel.pestana_juego.aviso_atajo.emit("Atajo no válido 'T': una letra o un número solos…")
     assert "Atajo no válido" in panel.ventana_ajustes.texto_estado()
 
 
@@ -828,3 +829,24 @@ def test_renombrar_el_activo_solo_cambiando_mayusculas(panel, ruta):
     panel.renombrar_perfil("witcher 3", "Witcher 3")
     assert cargar_configuracion(ruta).perfil.activo == "Witcher 3"
     assert listar_perfiles(panel.carpeta_perfiles) == ["Witcher 3"]
+
+
+# ---- Pulido del menú ----
+
+
+def test_esc_cierra_los_ajustes(panel):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    panel.abrir_ajustes()
+    assert panel.ventana_ajustes.isVisible()
+    QTest.keyClick(panel.ventana_ajustes, Qt.Key.Key_Escape)
+    assert not panel.ventana_ajustes.isVisible()
+
+
+def test_mostrar_overlay_en_juego_lo_oculta_al_instante(panel):
+    assert panel.overlay.isVisible()
+    panel.pestana_juego.overlay_activo.setChecked(False)
+    assert not panel.overlay.isVisible()  # sin esperar a que se escriba
+    panel.pestana_pantalla.overlay_letra.setValue(41)  # la copia de Pantalla no lo vuelve a mostrar
+    assert not panel.overlay.isVisible()

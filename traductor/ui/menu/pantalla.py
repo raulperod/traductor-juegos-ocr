@@ -95,10 +95,6 @@ class PestanaPantalla(QWidget):
         grupo = QGroupBox("Overlay · traducción encima del juego")
         formulario = QFormLayout(grupo)
 
-        self.overlay_activo = QCheckBox("Mostrar el overlay")
-        self.overlay_activo.toggled.connect(lambda valor: self._cambiar("overlay", "activo", valor))
-        formulario.addRow(self.overlay_activo)
-
         self.overlay_posicion = QComboBox()
         for valor, texto in POSICIONES:
             self.overlay_posicion.addItem(texto, valor)
@@ -125,11 +121,6 @@ class PestanaPantalla(QWidget):
             lambda valor: self._cambiar("overlay", "mostrar_original", valor)
         )
         formulario.addRow(self.overlay_original)
-
-        self.boton_pegar = QPushButton("Pegar a la región")
-        self.boton_pegar.setToolTip('Vuelve a "Sobre la región"')
-        self.boton_pegar.clicked.connect(self._pegar_a_la_region)
-        formulario.addRow(self.boton_pegar)
         return grupo
 
     @staticmethod
@@ -160,7 +151,6 @@ class PestanaPantalla(QWidget):
             self._mostrar_region(config.captura)
 
             overlay = config.overlay
-            self.overlay_activo.setChecked(overlay.activo)
             self.overlay_posicion.setCurrentIndex(max(self.overlay_posicion.findData(overlay.posicion), 0))
             self.overlay_alto.setValue(overlay.alto)
             self.overlay_letra.setValue(overlay.tamano_letra)
@@ -240,9 +230,6 @@ class PestanaPantalla(QWidget):
     def _al_cambiar_opacidad(self, valor: int) -> None:
         self._pintar_valores()
         self._cambiar("overlay", "opacidad_fondo", round(valor / 100, 2))
-
-    def _pegar_a_la_region(self) -> None:
-        self.overlay_posicion.setCurrentIndex(self.overlay_posicion.findData("sobre_region"))
 
     def _pintar_valores(self) -> None:
         self._valor_letra.setText(str(self.overlay_letra.value()))

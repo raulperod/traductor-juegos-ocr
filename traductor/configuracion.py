@@ -29,6 +29,14 @@ LIMITES_BUCLE = {
     "min_caracteres": (1, 100),
     "similitud_repetida": (0.5, 1.0),
 }
+# Los valores de fábrica del bucle (los de config.toml): "Valores por defecto" del menú.
+BUCLE_POR_DEFECTO = {
+    "intervalo_ms": 200,
+    "umbral_cambio": 12.0,
+    "tiempo_estable_ms": 500,
+    "min_caracteres": 3,
+    "similitud_repetida": 0.9,
+}
 LIMITES_OVERLAY = {
     "alto": (40, 4000),
     "izquierda": (0, 20_000),

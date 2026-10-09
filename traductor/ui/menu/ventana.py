@@ -79,6 +79,9 @@ QLabel#resultado_prueba { font-size: 11pt; }
 QLabel#resultado_prueba[tono="error"] { color: #e4694c; }
 QLabel#resultado_prueba[tono="vacio"] { color: #6f6656; }
 QLabel#detalle_prueba { color: #b3a88f; font-size: 9pt; }
+QLabel#ayuda { color: #b3a88f; font-size: 9pt; }
+QToolButton#plegable { background: transparent; border: none; color: #b3a88f; padding: 6px 2px; }
+QToolButton#plegable:hover { color: #f0a43a; }
 QWidget:disabled { color: #5e574a; }
 """
 
@@ -199,6 +202,12 @@ class VentanaAjustes(QWidget):
             self.showNormal()
         self.raise_()
         self.activateWindow()
+
+    def keyPressEvent(self, evento) -> None:  # noqa: N802 (nombre de Qt)
+        if evento.key() == Qt.Key.Key_Escape:
+            self.close()  # se oculta: el ▼ de la bandeja o de la barrita la vuelve a abrir
+            return
+        super().keyPressEvent(evento)
 
     def showEvent(self, evento) -> None:  # noqa: N802 (nombre de Qt)
         if not self._excluida:

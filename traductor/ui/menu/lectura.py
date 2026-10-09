@@ -1,5 +1,6 @@
-"""Pestaña Lectura del menú: el modo ([control]: automático o manual, atajo y
-barrita), [preprocesado] y [bucle], con una vista previa del OCR.
+"""Pestaña Lectura del menú: calibrar el OCR de un juego. Vista previa de lo que
+lee el OCR, [preprocesado] y, plegado en "Avanzado", [bucle] con sus valores por
+defecto. El modo y el atajo están en la pestaña Juego.
 
 La vista previa (cada 1 s, solo con la pestaña a la vista) captura la región,
 la preprocesa y ejecuta el OCR en un QThread, así el menú no se traba mientras
@@ -17,29 +18,29 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 from PySide6.QtCore import QObject, Qt, QThread, QTimer, Signal, Slot
-from PySide6.QtGui import QImage, QKeySequence, QPixmap
+from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QGridLayout,
     QGroupBox,
-    QKeySequenceEdit,
     QLabel,
     QPlainTextEdit,
+    QPushButton,
     QSizePolicy,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
 from traductor.captura import CapturadorRegion, ErrorCaptura
 from traductor.configuracion import (
+    BUCLE_POR_DEFECTO,
     LIMITES_BUCLE,
     LIMITES_PREPROCESADO,
     ConfigCaptura,
     Configuracion,
-    ErrorConfiguracion,
     Valor,
-    leer_atajo,
 )
 from traductor.ocr import ErrorOCR, MotorOCR, OCRWindows
 from traductor.preprocesado import preprocesar
@@ -58,7 +59,6 @@ ALTO_IMAGEN = 60
 """Alto (píxeles lógicos) de cada imagen de la vista previa."""
 ALTO_TEXTO = 64
 """Unas 3 líneas; si el OCR lee más, el cuadro se desplaza y los controles no se mueven."""
-MODOS = [("automatico", "Automático"), ("manual", "Manual")]
 BINARIZACIONES = [
     ("ninguna", "Ninguna"),
     ("otsu", "Otsu (umbral automático)"),
@@ -124,62 +124,8 @@ class TrabajadorVistaPrevia(QObject):
         return self._motor
 
 
-_MODIFICADORES_QT = (
-    ("Ctrl", Qt.KeyboardModifier.ControlModifier),
-    ("Alt", Qt.KeyboardModifier.AltModifier),
-    ("Shift", Qt.KeyboardModifier.ShiftModifier),
-    ("Win", Qt.KeyboardModifier.MetaModifier),
-)
-
-
-def tecla_de_virtual(virtual: int) -> str | None:
-    """La tecla de atajo (F1-F24, A-Z, 0-9) de un código virtual de Windows, o None."""
-    if 0x70 <= virtual <= 0x87:
-        return f"F{virtual - 0x6F}"
-    if 0x41 <= virtual <= 0x5A or 0x30 <= virtual <= 0x39:
-        return chr(virtual)
-    return None
-
-
-class CampoAtajo(QKeySequenceEdit):
-    """Campo del atajo que recuerda la tecla física (código virtual de Windows), no el
-    símbolo que escribe: para Qt, Ctrl+Shift+5 en un teclado español es "Ctrl+Shift+%"."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.setMaximumSequenceLength(1)
-        self._pulsado: str | None = None
-
-    def keyPressEvent(self, evento) -> None:  # noqa: N802 (nombre de Qt)
-        tecla = tecla_de_virtual(evento.nativeVirtualKey())
-        if tecla is not None:
-            modificadores = [nombre for nombre, bandera in _MODIFICADORES_QT if evento.modifiers() & bandera]
-            self._pulsado = "+".join((*modificadores, tecla))
-        # Con una sola combinación, Qt termina la edición acá mismo (editingFinished).
-        super().keyPressEvent(evento)
-
-    def texto(self) -> str:
-        """Lo último pulsado o, si no se pulsó nada (se fijó desde el código, o solo se
-        entró y salió del campo), el texto de la secuencia."""
-        texto, self._pulsado = self._pulsado, None
-        return texto or texto_de_secuencia(self.keySequence())
-
-
-def texto_de_secuencia(secuencia: QKeySequence) -> str:
-    """El atajo como lo escribe config.toml ("Ctrl+Shift+T"); Qt llama "Meta" a Win."""
-    texto = secuencia.toString(QKeySequence.SequenceFormat.PortableText)
-    return "+".join("Win" if parte == "Meta" else parte for parte in texto.split("+"))
-
-
-def _secuencia_de_texto(atajo: str) -> QKeySequence:
-    texto = "+".join("Meta" if parte == "Win" else parte for parte in atajo.split("+"))
-    return QKeySequence.fromString(texto, QKeySequence.SequenceFormat.PortableText)
-
-
 class PestanaLectura(QWidget):
     _pedido = Signal(object)
-    aviso_atajo = Signal(object)
-    """Por qué no se aceptó el atajo tecleado (str), o None si se aceptó."""
 
     def __init__(self, escritor: EscritorConfig, trabajador: TrabajadorVistaPrevia) -> None:
         super().__init__()
@@ -201,43 +147,15 @@ class PestanaLectura(QWidget):
 
         contenido = QWidget()
         diseno = QVBoxLayout(contenido)
-        diseno.addWidget(self._crear_grupo_modo())
         diseno.addWidget(self._crear_grupo_vista_previa())
         diseno.addWidget(self._crear_grupo_preprocesado())
-        diseno.addWidget(self._crear_grupo_bucle())
+        diseno.addWidget(self._crear_avanzado())
         diseno.addStretch()
         exterior = QVBoxLayout(self)
         exterior.setContentsMargins(0, 0, 0, 0)
         exterior.addWidget(DesplazableVertical(contenido))
 
     # ---- Construcción ----
-
-    def _crear_grupo_modo(self) -> QGroupBox:
-        grupo = QGroupBox("Modo · cuándo se traduce")
-        cuadricula = self._crear_cuadricula(grupo)
-
-        modo = QComboBox()
-        for valor, texto in MODOS:
-            modo.addItem(texto, valor)
-        modo.setToolTip(
-            "Automático: traduce cada diálogo nuevo.\n"
-            "Manual: no se captura nada hasta pulsar Traducir en la barrita o el atajo\n"
-            "(aligera el juego)."
-        )
-        self.atajo = CampoAtajo()
-        self.atajo.setToolTip(
-            "Haz clic y pulsa la combinación: F1-F24, o una letra o un número con\n"
-            "Ctrl, Alt, Shift o Win. Mientras está en manual, el juego no recibe esta tecla."
-        )
-        self.atajo.editingFinished.connect(self._al_terminar_atajo)
-        barra = QCheckBox("Mostrar barrita")
-        barra.setToolTip("La barrita flotante con el modo y el botón Traducir")
-
-        self._agregar(cuadricula, 0, 0, "Modo", "control", "modo", modo)
-        cuadricula.addWidget(QLabel("Atajo"), 0, 2)
-        cuadricula.addWidget(self.atajo, 0, 3)
-        self._agregar(cuadricula, 1, 0, None, "control", "barra", barra)
-        return grupo
 
     def _crear_grupo_vista_previa(self) -> QGroupBox:
         grupo = QGroupBox("Vista previa · lo que lee el OCR")
@@ -293,8 +211,34 @@ class PestanaLectura(QWidget):
         binarizacion.currentIndexChanged.connect(self._habilitar_umbral)
         return grupo
 
+    def _crear_avanzado(self) -> QWidget:
+        """El bucle, plegado: casi nunca hace falta tocarlo."""
+        contenedor = QWidget()
+        diseno = QVBoxLayout(contenedor)
+        diseno.setContentsMargins(0, 0, 0, 0)
+        self.boton_avanzado = QToolButton()
+        self.boton_avanzado.setObjectName("plegable")
+        self.boton_avanzado.setText("Avanzado · cuándo se da por completo un diálogo")
+        self.boton_avanzado.setCheckable(True)
+        self.boton_avanzado.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.boton_avanzado.setArrowType(Qt.ArrowType.RightArrow)
+        self.boton_avanzado.toggled.connect(self._plegar_avanzado)
+        self.contenido_avanzado = self._crear_grupo_bucle()
+        self.contenido_avanzado.hide()
+        diseno.addWidget(self.boton_avanzado)
+        diseno.addWidget(self.contenido_avanzado)
+        return contenedor
+
+    def _plegar_avanzado(self, abierto: bool) -> None:
+        self.contenido_avanzado.setVisible(abierto)
+        self.boton_avanzado.setArrowType(Qt.ArrowType.DownArrow if abierto else Qt.ArrowType.RightArrow)
+
+    def _volver_a_valores_por_defecto(self) -> None:
+        for clave, valor in BUCLE_POR_DEFECTO.items():
+            mostrar_valor(self._controles[("bucle", clave)], valor)  # cada control escribe su valor
+
     def _crear_grupo_bucle(self) -> QGroupBox:
-        grupo = QGroupBox("Bucle · cuándo se emite un diálogo")
+        grupo = QGroupBox()
         cuadricula = self._crear_cuadricula(grupo)
 
         intervalo = crear_spinbox(*LIMITES_BUCLE["intervalo_ms"], sufijo=" ms")
@@ -323,6 +267,10 @@ class PestanaLectura(QWidget):
         self._agregar(cuadricula, 1, 0, "Umbral de cambio", "bucle", "umbral_cambio", cambio)
         self._agregar(cuadricula, 1, 2, "Mín. caracteres", "bucle", "min_caracteres", caracteres)
         self._agregar(cuadricula, 2, 0, "Similitud repetida", "bucle", "similitud_repetida", similitud)
+        self.boton_por_defecto = QPushButton("Valores por defecto")
+        self.boton_por_defecto.setToolTip("Vuelve a los valores con los que viene el traductor")
+        self.boton_por_defecto.clicked.connect(self._volver_a_valores_por_defecto)
+        cuadricula.addWidget(self.boton_por_defecto, 2, 3, Qt.AlignmentFlag.AlignRight)
         return grupo
 
     @staticmethod
@@ -363,7 +311,6 @@ class PestanaLectura(QWidget):
             self._config = config
             for (seccion, clave), control in self._controles.items():
                 mostrar_valor(control, getattr(getattr(config, seccion), clave))
-            self.atajo.setKeySequence(_secuencia_de_texto(config.control.atajo))
             self._habilitar_umbral()
         finally:
             self._cargando = False
@@ -388,33 +335,6 @@ class PestanaLectura(QWidget):
         self._escritor.cambiar(seccion, clave, valor)
         if seccion == "preprocesado":
             self.pedir_vista_previa()  # sin esperar al próximo segundo
-
-    def mostrar_modo(self, modo: str) -> None:
-        """El modo cambió fuera del menú (la barrita): lo muestra sin escribir nada."""
-        if self._config is not None:
-            self._config = replace(self._config, control=replace(self._config.control, modo=modo))
-        self._cargando = True
-        try:
-            mostrar_valor(self.modo, modo)
-        finally:
-            self._cargando = False
-
-    def _al_terminar_atajo(self) -> None:
-        if self._cargando or self._config is None:
-            return
-        try:
-            atajo = leer_atajo(self.atajo.texto())
-        except ErrorConfiguracion as error:
-            self.aviso_atajo.emit(str(error))
-            # Vuelve al vigente: lo que quedó en el campo no se escribió.
-            self.atajo.setKeySequence(_secuencia_de_texto(self._config.control.atajo))
-            return
-        # Lo que grabó Qt ("Ctrl+Shift+%") pasa a mostrarse como se guarda.
-        self.atajo.setKeySequence(_secuencia_de_texto(str(atajo)))
-        if str(atajo) == self._config.control.atajo:
-            return  # sin cambios (p. ej., un clic en el campo y afuera): el aviso vigente queda
-        self._cambiar("control", "atajo", str(atajo))
-        self.aviso_atajo.emit(None)
 
     def _habilitar_umbral(self) -> None:
         self.umbral.setEnabled(self.binarizacion.currentData() == "umbral")

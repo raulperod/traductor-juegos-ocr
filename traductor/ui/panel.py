@@ -46,6 +46,7 @@ from traductor.ui.acomodar import ModoAcomodar
 from traductor.ui.atajo import AtajoGlobal
 from traductor.ui.barra import VentanaBarra
 from traductor.ui.menu.escritor import EscritorConfig
+from traductor.ui.menu.juego import PestanaJuego
 from traductor.ui.menu.lectura import PestanaLectura, TrabajadorVistaPrevia
 from traductor.ui.menu.traduccion import PestanaTraduccion, TrabajadorPrueba
 from traductor.ui.menu.pantalla import PestanaPantalla
@@ -251,9 +252,14 @@ class AppPanel(QObject):
         """La pestaña Pantalla manda su copia entera, cuyas otras secciones pueden estar
         viejas (no se recarga con los cambios propios de otras pestañas): de ella valen
         solo la región y el overlay."""
-        self.aplicar_configuracion(
-            replace(self.config, captura=de_pantalla.captura, overlay=de_pantalla.overlay)
-        )
+        # Si el overlay se muestra o no lo decide la pestaña Juego.
+        overlay = replace(de_pantalla.overlay, activo=self.config.overlay.activo)
+        self.aplicar_configuracion(replace(self.config, captura=de_pantalla.captura, overlay=overlay))
+
+    def _al_cambiar_overlay_activo(self, activo: bool) -> None:
+        """Mostrar u ocultar el overlay desde la pestaña Juego, en el acto (antes de escribir)."""
+        if activo != self.config.overlay.activo:
+            self.aplicar_configuracion(replace(self.config, overlay=replace(self.config.overlay, activo=activo)))
 
     def _informar_error(self, mensaje: str | None) -> None:
         """Errores que ve el panel (config.toml inválido, monitor inexistente, Acomodar):
@@ -450,6 +456,7 @@ class AppPanel(QObject):
 
     def _crear_menu(self, config: Configuracion) -> None:
         self.escritor = EscritorConfig(self.ruta_config)
+        self.pestana_juego = PestanaJuego(self.escritor)
         self.pestana_pantalla = PestanaPantalla(self.escritor, self._monitores)
         self.pestana_lectura = PestanaLectura(self.escritor, TrabajadorVistaPrevia())
         self.pestana_traduccion = PestanaTraduccion(self.escritor, TrabajadorPrueba())
@@ -457,6 +464,7 @@ class AppPanel(QObject):
             self.escritor,
             config,
             [
+                ("Juego", self.pestana_juego),
                 ("Pantalla", self.pestana_pantalla),
                 ("Lectura", self.pestana_lectura),
                 ("Traducción", self.pestana_traduccion),
@@ -472,7 +480,8 @@ class AppPanel(QObject):
             lambda nueva: self.ventana_ajustes.cambio_externo(nueva, self.vigilante.hash_actual)
         )
         self.estado_servidor.connect(self.ventana_ajustes.mostrar_estado_servidor)
-        self.pestana_lectura.aviso_atajo.connect(self.ventana_ajustes.mostrar_aviso_atajo)
+        self.pestana_juego.aviso_atajo.connect(self.ventana_ajustes.mostrar_aviso_atajo)
+        self.pestana_juego.overlay_activo.toggled.connect(self._al_cambiar_overlay_activo)
         self.perfiles_actualizados.connect(self.ventana_ajustes.mostrar_perfiles)
         barra_perfiles = self.ventana_ajustes.barra_perfiles
         barra_perfiles.cambio_pedido.connect(self.cambiar_perfil)
@@ -596,7 +605,7 @@ class AppPanel(QObject):
             self._mostrar_estado_barra()
             return
         # El menú no se recarga con un cambio propio (es_propio): se le avisa aparte.
-        self.pestana_lectura.mostrar_modo(modo)
+        self.pestana_juego.mostrar_modo(modo)
         self.aplicar_configuracion(replace(self.config, control=replace(self.config.control, modo=modo)))
 
     def _guardar_posicion_barra(self, izquierda: int, arriba: int) -> None:
