@@ -138,3 +138,25 @@ def test_la_rueda_no_cambia_de_perfil(barra):
     )
     QApplication.sendEvent(barra.lista, rueda)
     assert pedidos == [] and barra.lista.currentData() == "A"
+
+
+def test_los_dialogos_reales_devuelven_lo_aceptado(app):
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QApplication, QMessageBox
+
+    from traductor.ui.menu.perfiles import confirmar_con_dialogo, pedir_nombre_con_dialogo
+
+    def escribir_y_aceptar():
+        dialogo = QApplication.activeModalWidget()
+        dialogo.setTextValue("Hollow Knight")
+        dialogo.accept()
+
+    QTimer.singleShot(200, escribir_y_aceptar)
+    assert pedir_nombre_con_dialogo(None, "Nuevo perfil", "") == "Hollow Knight"
+
+    def confirmar():
+        dialogo = QApplication.activeModalWidget()
+        dialogo.button(QMessageBox.StandardButton.Yes).click()
+
+    QTimer.singleShot(200, confirmar)
+    assert confirmar_con_dialogo(None, "A") is True

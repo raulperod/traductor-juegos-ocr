@@ -296,12 +296,15 @@ class AppPanel(QObject):
             valores = perfiles.secciones_de_perfil(texto)
             if actual.perfil.activo:
                 perfiles.guardar_perfil(self.carpeta_perfiles, actual.perfil.activo, valores)
-            perfiles.guardar_perfil(self.carpeta_perfiles, nombre, valores)
+            # Primero activo: si config.toml no se puede escribir, no queda nada creado. Si
+            # falla el archivo, el guardado automático lo crea con el próximo cambio.
             self._escribir_config({"perfil": {"activo": nombre}})
             self._activo_conocido = nombre
+            perfiles.guardar_perfil(self.carpeta_perfiles, nombre, valores)
         except ErrorConfiguracion as error:
-            self._informar_error(f"No se pudo crear el perfil: {error}")
+            self._avisar_perfil(f"No se pudo crear el perfil: {error}")
         else:
+            self._avisar_perfil(None)
             self._aplicar_desde_archivo()
         finally:
             self._emitir_perfiles()
@@ -321,8 +324,9 @@ class AppPanel(QObject):
             self._activo_conocido = nombre or ""
             nueva = self._leer_configuracion()
         except ErrorConfiguracion as error:
-            self._informar_error(f"No se pudo cambiar de perfil: {error}")
+            self._avisar_perfil(f"No se pudo cambiar de perfil: {error}")
         else:
+            self._avisar_perfil(None)
             self._informar_error(None)
             self.aplicar_configuracion(nueva)
             self.ventana_ajustes.cambiar_de_perfil(nueva)
@@ -334,11 +338,16 @@ class AppPanel(QObject):
             _, actual = self._leer_actual()
             nuevo = perfiles.renombrar_perfil(self.carpeta_perfiles, viejo, nuevo)
             if actual.perfil.activo.casefold() == viejo.casefold():
-                self._escribir_config({"perfil": {"activo": nuevo}})
+                try:
+                    self._escribir_config({"perfil": {"activo": nuevo}})
+                except ErrorConfiguracion:
+                    perfiles.renombrar_perfil(self.carpeta_perfiles, nuevo, viejo)  # deshacer
+                    raise
                 self._activo_conocido = nuevo
         except ErrorConfiguracion as error:
-            self._informar_error(f"No se pudo renombrar el perfil: {error}")
+            self._avisar_perfil(f"No se pudo renombrar el perfil: {error}")
         else:
+            self._avisar_perfil(None)
             self._aplicar_desde_archivo()
         finally:
             self._emitir_perfiles()
@@ -347,13 +356,16 @@ class AppPanel(QObject):
         """Borra el perfil; si era el activo, queda sin perfil con los ajustes como están."""
         try:
             _, actual = self._leer_actual()
-            perfiles.borrar_perfil(self.carpeta_perfiles, nombre)
             if actual.perfil.activo.casefold() == nombre.casefold():
+                # Primero se desactiva: si config.toml no se puede escribir, no se borra nada
+                # (si no, el guardado automático lo volvería a crear).
                 self._escribir_config({"perfil": {"activo": ""}})
                 self._activo_conocido = ""
+            perfiles.borrar_perfil(self.carpeta_perfiles, nombre)
         except ErrorConfiguracion as error:
-            self._informar_error(f"No se pudo borrar el perfil: {error}")
+            self._avisar_perfil(f"No se pudo borrar el perfil: {error}")
         else:
+            self._avisar_perfil(None)
             self._aplicar_desde_archivo()
         finally:
             self._emitir_perfiles()
@@ -361,7 +373,12 @@ class AppPanel(QObject):
     def _leer_actual(self) -> tuple[str, Configuracion]:
         """Escribe lo pendiente del menú y devuelve config.toml tal como está (texto y
         configuración). Si un ajuste no se pudo escribir (archivo en uso), cancela: se
-        escribiría después, con otro perfil activo, y quedaría en el perfil equivocado."""
+        escribiría después, con otro perfil activo, y quedaría en el perfil equivocado.
+        Durante Acomodar también: al Guardar escribiría la región del perfil anterior."""
+        if self.modo_acomodar is not None:
+            raise ErrorConfiguracion(
+                "termina «Acomodar en pantalla» (Guardar o Cancelar) antes de cambiar los perfiles"
+            )
         if not self.escritor.escribir_ya() and self.escritor.hay_pendientes:
             raise ErrorConfiguracion(
                 "un ajuste del menú no se pudo guardar todavía (archivo en uso); vuelve a intentarlo"
@@ -384,13 +401,16 @@ class AppPanel(QObject):
             self._escribir_config(perfiles.leer_perfil(self.carpeta_perfiles, activo))
             nueva = self._leer_configuracion()
         except ErrorConfiguracion as error:
-            self._informar_error(f"No se pudo cargar el perfil «{activo}»: {error}")
+            self._avisar_perfil(f"No se pudo cargar el perfil «{activo}»: {error}")
         else:
             self.aplicar_configuracion(nueva)
             self.ventana_ajustes.cambiar_de_perfil(nueva)
         finally:
             self._emitir_perfiles()
         return True
+
+    def _avisar_perfil(self, mensaje: str | None) -> None:
+        self.ventana_ajustes.mostrar_aviso_perfil(mensaje)
 
     def _escribir_config(self, cambios: dict) -> None:
         """Escribe en config.toml y registra la escritura como propia del menú: la barra
@@ -620,6 +640,7 @@ class AppPanel(QObject):
             self.abrir_ajustes()
 
     def abrir_ajustes(self) -> None:
+        self._emitir_perfiles()  # un perfil copiado a mano a perfiles/ aparece en la lista
         self.ventana_ajustes.abrir()
 
     def _alternar_overlay(self) -> None:

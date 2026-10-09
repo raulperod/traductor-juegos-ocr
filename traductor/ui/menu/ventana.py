@@ -30,8 +30,8 @@ TEXTO_GUARDANDO = "Guardando…"
 TEXTO_ESPERANDO = "Guardado; esperando al servidor…"
 TEXTO_APLICADO = "✓ El servidor lo aplicó"
 TEXTO_SIN_CONEXION = "Servidor sin conexión: guardado en config.toml"
-# Secciones que edita el menú; "Restaurar al abrir" solo toca estas.
 TITULO = "Traductor · Ajustes"
+# Secciones que edita el menú; "Restaurar al abrir" solo toca estas.
 SECCIONES_EDITABLES = (
     "captura", "overlay", "preprocesado", "bucle", "traduccion", "ollama", "control"
 )
@@ -117,6 +117,7 @@ class VentanaAjustes(QWidget):
         self._fallo: str | None = None
         self._error_local: str | None = None
         self._aviso_atajo: str | None = None
+        self._aviso_perfil: str | None = None
 
         # Arriba de las pestañas: el perfil del juego se ve y se cambia desde cualquiera.
         self.barra_perfiles = BarraPerfiles()
@@ -225,6 +226,12 @@ class VentanaAjustes(QWidget):
         self._aviso_atajo = mensaje
         self._pintar_estado()
 
+    def mostrar_aviso_perfil(self, mensaje: str | None) -> None:
+        """Una operación de perfil que no se pudo hacer. Queda hasta la siguiente que salga
+        bien (None): la vigilancia no lo retira, así no se pierde en menos de un segundo."""
+        self._aviso_perfil = mensaje
+        self._pintar_estado()
+
     def texto_estado(self) -> str:
         return self._etiqueta_estado.text()
 
@@ -251,13 +258,13 @@ class VentanaAjustes(QWidget):
         if self._fallo:
             texto, tono = f"No se pudo guardar: {self._fallo}", "error"
             # Lo que el fallo impidió (p. ej., cambiar de perfil) también tiene que verse.
-            otro = self._error_local or self._aviso_atajo
+            otro = self._error_local or self._aviso_perfil or self._aviso_atajo
             if otro:
                 texto += f" · ⚠ {otro}"
         elif self._guardando:
             texto, tono = TEXTO_GUARDANDO, ""
-        elif self._error_local or self._aviso_atajo:
-            texto, tono = f"⚠ {self._error_local or self._aviso_atajo}", "error"
+        elif self._error_local or self._aviso_perfil or self._aviso_atajo:
+            texto, tono = f"⚠ {self._error_local or self._aviso_perfil or self._aviso_atajo}", "error"
         elif self._conectado is False:
             texto, tono = TEXTO_SIN_CONEXION, "aviso"
         elif error_servidor:

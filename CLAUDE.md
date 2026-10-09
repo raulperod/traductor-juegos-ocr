@@ -213,6 +213,14 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
   del escritor (`registrar_propio`) para que la barra de estado las siga. Un
   perfil con un valor que no es escalar (lista, fecha, tabla) es ilegible. La
   rueda del mouse no cambia de perfil (cada paso cargaría otro modelo).
+  Los errores de las operaciones de perfil van a su propio aviso
+  (`mostrar_aviso_perfil`), que la vigilancia no retira: dura hasta la siguiente
+  operación que sale bien. Durante Acomodar no se opera sobre perfiles. Crear y
+  borrar el activo escriben primero `activo` y después el archivo, y renombrar el
+  activo se deshace si `activo` no se pudo escribir: un fallo de `config.toml`
+  (p. ej., OneDrive) no deja perfiles a medias. Los nombres no pueden ser
+  "(sin perfil)" ni de dispositivo de Windows (CON, NUL, COM1…), y un nombre con
+  ruta nunca sale de `perfiles/`.
 - **Panel y menú**: un solo proceso Qt (ícono, menú, overlay y barrita); al
   arrancar se abren los ajustes y el clic izquierdo en el ▼ los vuelve a abrir. "Salir" cierra el panel e
   `iniciar_servidor.py` se detiene al ver que el panel terminó (sin consola,

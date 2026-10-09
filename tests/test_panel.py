@@ -739,3 +739,92 @@ def test_editar_activo_a_mano_carga_ese_perfil(panel, ruta):
 def test_activo_a_mano_con_un_nombre_nuevo_crea_el_perfil(panel, ruta):
     guardar_valores(ruta, {"perfil": {"activo": "Nuevo"}})
     esperar_qt(lambda: listar_perfiles(panel.carpeta_perfiles) == ["Nuevo"], 1500)
+
+
+# ---- Menores de los perfiles ----
+
+
+def falla_escribir_config(monkeypatch):
+    """config.toml en uso (p. ej., OneDrive) para las escrituras de los perfiles."""
+    monkeypatch.setattr(panel_modulo, "guardar_valores", lanzar(ErrorArchivoEnUso("config.toml está en uso")))
+
+
+def test_crear_sin_poder_escribir_la_configuracion_no_deja_nada(panel, ruta, monkeypatch):
+    falla_escribir_config(monkeypatch)
+    panel.crear_perfil("A")
+    assert listar_perfiles(panel.carpeta_perfiles) == []
+    assert cargar_configuracion(ruta).perfil.activo == ""
+
+
+def test_renombrar_el_activo_sin_poder_escribir_la_configuracion_lo_deshace(panel, ruta, monkeypatch):
+    panel.crear_perfil("A")
+    falla_escribir_config(monkeypatch)
+    panel.renombrar_perfil("A", "Z")
+    assert listar_perfiles(panel.carpeta_perfiles) == ["A"]
+    assert cargar_configuracion(ruta).perfil.activo == "A"
+
+
+def test_borrar_el_activo_sin_poder_escribir_la_configuracion_no_lo_borra(panel, ruta, monkeypatch):
+    panel.crear_perfil("A")
+    falla_escribir_config(monkeypatch)
+    panel.borrar_perfil("A")
+    assert listar_perfiles(panel.carpeta_perfiles) == ["A"]
+    assert cargar_configuracion(ruta).perfil.activo == "A"
+
+
+def test_una_operacion_que_sale_bien_retira_el_aviso_anterior(panel):
+    panel.crear_perfil("A")
+    perfil_b(panel)
+    panel.crear_perfil("b")  # repetido: aviso
+    assert "Ya hay un perfil" in panel.ventana_ajustes.texto_estado()
+    panel.renombrar_perfil("B", "C")  # no es el activo: config.toml no cambia
+    assert "Ya hay un perfil" not in panel.ventana_ajustes.texto_estado()
+
+
+def test_no_se_cambia_de_perfil_durante_acomodar(panel, ruta):
+    panel.crear_perfil("A")
+    perfil_b(panel)
+    panel.acomodar()
+    try:
+        panel.cambiar_perfil("B")
+        assert cargar_configuracion(ruta).perfil.activo == "A"
+        assert "Acomodar" in panel.ventana_ajustes.texto_estado()
+    finally:
+        panel.modo_acomodar.cancelar()
+
+
+def test_el_aviso_de_cambio_cancelado_dura_hasta_la_siguiente_operacion(panel, ruta, monkeypatch):
+    from traductor.ui.menu import escritor as modulo_escritor
+
+    panel.crear_perfil("A")
+    perfil_b(panel)
+    original = modulo_escritor.guardar_valores
+    intentos = []
+
+    def en_uso_una_vez(ruta_config, cambios):
+        intentos.append(1)
+        if len(intentos) == 1:
+            raise ErrorArchivoEnUso("en uso")
+        return original(ruta_config, cambios)
+
+    monkeypatch.setattr(modulo_escritor, "guardar_valores", en_uso_una_vez)
+    panel.escritor.cambiar("overlay", "tamano_letra", 41)
+    panel.cambiar_perfil("B")
+    # El escritor reintenta solo y la vigilancia ve el cambio: el aviso no debe irse.
+    esperar_qt(lambda: cargar_configuracion(ruta).overlay.tamano_letra == 41, 2000)
+    procesar_eventos(800)
+    assert "No se pudo cambiar de perfil" in panel.ventana_ajustes.texto_estado()
+
+
+def test_un_perfil_copiado_a_mano_aparece_al_abrir_los_ajustes(panel):
+    guardar_perfil(panel.carpeta_perfiles, "Copiado", {"bucle": {"intervalo_ms": 300}})
+    panel.abrir_ajustes()
+    barra = panel.ventana_ajustes.barra_perfiles
+    assert barra.lista.findData("Copiado") >= 0
+
+
+def test_renombrar_el_activo_solo_cambiando_mayusculas(panel, ruta):
+    panel.crear_perfil("witcher 3")
+    panel.renombrar_perfil("witcher 3", "Witcher 3")
+    assert cargar_configuracion(ruta).perfil.activo == "Witcher 3"
+    assert listar_perfiles(panel.carpeta_perfiles) == ["Witcher 3"]
