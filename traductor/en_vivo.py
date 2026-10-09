@@ -54,11 +54,13 @@ class CapturaEnVivo:
         crear_capturador: Callable[[ConfigCaptura], CapturadorRegion] = CapturadorRegion,
         crear_motor_ocr: Callable[[str], MotorOCR] = OCRWindows,
         tope_rafaga_s: float = TOPE_RAFAGA_S,
+        reloj: Callable[[], float] = time.monotonic,
     ) -> None:
         self._config = config
         self._crear_capturador = crear_capturador
         self._crear_motor_ocr = crear_motor_ocr
         self._tope_rafaga_s = tope_rafaga_s
+        self._reloj = reloj
         self._capturador: CapturadorRegion | None = None
         self._bucle: BucleCaptura | None = None
 
@@ -72,7 +74,7 @@ class CapturaEnVivo:
         self._capturador = self._crear_capturador(self._config.captura)
         try:
             self._bucle = BucleCaptura(
-                self._capturador, motor, self._config.preprocesado, self._config.bucle
+                self._capturador, motor, self._config.preprocesado, self._config.bucle, self._reloj
             )
             async for resultado in self._bucle.ejecutar():
                 if resultado.dialogo is not None:
@@ -98,16 +100,16 @@ class CapturaEnVivo:
         motor = self._crear_motor_ocr(config.ocr.idioma)
         capturador = self._crear_capturador(config.captura)
         try:
-            bucle = BucleCaptura(capturador, motor, config.preprocesado, config.bucle)
+            bucle = BucleCaptura(capturador, motor, config.preprocesado, config.bucle, self._reloj)
             estable_s = config.bucle.tiempo_estable_ms / 1000
             minimo = config.bucle.min_caracteres
-            inicio = time.monotonic()
+            inicio = self._reloj()
             texto, desde = None, inicio
             async with aclosing(bucle.ejecutar()) as ciclos:
                 async for resultado in ciclos:
                     if resultado.dialogo is not None:
                         return resultado.dialogo
-                    ahora = time.monotonic()
+                    ahora = self._reloj()
                     if resultado.texto != texto:
                         texto, desde = resultado.texto, ahora
                     elif ahora - desde >= estable_s and contar_alfanumericos(texto) < minimo:

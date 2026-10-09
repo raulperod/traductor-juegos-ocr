@@ -617,3 +617,23 @@ def test_un_pedido_justo_despues_de_pasar_a_manual_no_se_pierde():
         return fuente.lecturas
 
     assert asyncio.run(escenario()) == 1
+
+
+def test_varios_cambios_de_modo_seguidos_dejan_una_sola_captura():
+    # Sin pasar por la vigilancia (que ve a lo sumo un cambio cada 0.5 s).
+    async def escenario():
+        canal = CanalDialogos(limite=5)
+        control = ControlCaptura("automatico")
+        fuente = FuenteManual()
+        tarea = asyncio.create_task(_capturar(fuente, canal, asyncio.Queue(), asyncio.Event(), control))
+        await asyncio.sleep(0.05)
+        for modo in ("manual", "automatico", "manual", "automatico", "manual", "automatico"):
+            control.cambiar_modo(modo)
+            await asyncio.sleep(0)  # sin dar tiempo a que arranque cada tarea
+        await asyncio.sleep(0.2)
+        resultado = (fuente.inicios - fuente.cierres, canal.estado["modo"], canal.estado["capturando"])
+        tarea.cancel()
+        await asyncio.wait({tarea})
+        return resultado
+
+    assert asyncio.run(escenario()) == (1, "automatico", True)

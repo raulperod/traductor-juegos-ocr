@@ -1,6 +1,7 @@
 """Pruebas de la captura reconfigurable con capturador y OCR falsos."""
 
 import asyncio
+import itertools
 import time
 from dataclasses import replace
 
@@ -264,3 +265,15 @@ def test_leer_una_vez_propaga_el_error_de_la_region(config):
     captura = CapturaEnVivo(config, FabricaCapturadores(fallar_desde=1), FabricaMotores())
     with pytest.raises(ErrorCaptura):
         correr(captura.leer_una_vez())
+
+
+def test_el_tope_de_la_rafaga_usa_el_reloj_inyectado(config):
+    instantes = itertools.count(0.0, 1.0)  # cada consulta avanza 1 s
+    motor = MotorCambiante()
+    captura = CapturaEnVivo(
+        config, CapturadorCambiante, lambda idioma: motor, reloj=lambda: next(instantes)
+    )
+    inicio = time.monotonic()
+    dialogo = correr(captura.leer_una_vez())  # tope por defecto: 5 s del reloj inyectado
+    assert dialogo.texto == f"Line number {motor.llamadas}"
+    assert time.monotonic() - inicio < 2.0
