@@ -18,14 +18,17 @@ from __future__ import annotations
 import ctypes
 from ctypes import wintypes
 
-from PySide6.QtCore import QPoint, Qt, Signal
-from PySide6.QtGui import QMouseEvent
+from PySide6.QtCore import QPoint, QSize, Qt, Signal
+from PySide6.QtGui import QIcon, QMouseEvent
 from PySide6.QtWidgets import QButtonGroup, QHBoxLayout, QLabel, QPushButton, QWidget
 
 from traductor.ui import overlay
 from traductor.ui.overlay import excluir_de_captura
 
 TEXTO_TRADUCIR = "Traducir"
+TEXTO_AJUSTES = "Ajustes"
+ANCHO_MAXIMO_AVISO = 240
+"""Píxeles lógicos: un aviso largo se recorta, no ensancha la barra sobre el juego."""
 TEXTO_LEYENDO = "Leyendo…"
 AYUDA_TRADUCIR = "Pide la traducción del diálogo en pantalla (modo manual)"
 AYUDA_BARRA = (
@@ -73,23 +76,30 @@ class VentanaBarra(QWidget):
         """Mientras se arrastra: dónde se tomó la barra, respecto de su esquina."""
         self._se_movio = False
         self._aviso: str | None = None
+        self._atajo: str | None = None
 
         asa = QLabel("⋮⋮")
         asa.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)  # se arrastra la barra
-        self.boton_ajustes = QPushButton("▼")
+        # El ▼ del producto, dibujado (no un carácter), y con su nombre: sin texto no se
+        # entendía y su ayuda emergente no se ve en una ventana que no toma el foco.
+        self.boton_ajustes = QPushButton(TEXTO_AJUSTES)
         self.boton_ajustes.setObjectName("ajustes")
-        self.boton_ajustes.setToolTip("Abre los ajustes")
+        self.boton_ajustes.setIcon(QIcon(overlay.pintar_icono(32)))
+        self.boton_ajustes.setIconSize(QSize(10, 10))
+        # El modo es un selector discreto; la acción principal (en manual) es Traducir.
         self.boton_auto = QPushButton("Auto")
         self.boton_manual = QPushButton("Manual")
         self._grupo = QButtonGroup(self)
         self._grupo.setExclusive(True)
         for boton in (self.boton_auto, self.boton_manual):
+            boton.setObjectName("modo")
             boton.setCheckable(True)
             self._grupo.addButton(boton)
         self.boton_traducir = QPushButton(TEXTO_TRADUCIR)
         self.boton_traducir.setObjectName("traducir")
         self.etiqueta_aviso = QLabel()
         self.etiqueta_aviso.setObjectName("aviso")
+        self.etiqueta_aviso.setMaximumWidth(ANCHO_MAXIMO_AVISO)
         self.etiqueta_aviso.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.etiqueta_aviso.hide()
         for boton in (self.boton_ajustes, self.boton_auto, self.boton_manual, self.boton_traducir):
@@ -114,13 +124,7 @@ class VentanaBarra(QWidget):
         self.boton_manual.clicked.connect(lambda: self._elegir("manual"))
 
         self.setStyleSheet(_estilo())
-        # El mismo ancho con los dos textos: la barra no cambia de tamaño en cada ráfaga.
-        anchos = []
-        for texto in (TEXTO_LEYENDO, TEXTO_TRADUCIR):
-            self.boton_traducir.setText(texto)
-            self.boton_traducir.ensurePolished()
-            anchos.append(self.boton_traducir.sizeHint().width())
-        self.boton_traducir.setMinimumWidth(max(anchos))
+        self._fijar_ancho_traducir()
         self.mostrar_estado("automatico", servidor_listo=False, leyendo=False)
         self._actualizar_ayuda()
         self.adjustSize()
@@ -132,8 +136,24 @@ class VentanaBarra(QWidget):
         (conectado y con el modo manual ya aplicado) y sin ráfaga en curso."""
         self._modo = modo
         (self.boton_manual if modo == "manual" else self.boton_auto).setChecked(True)
+        # En automático no hay nada que pedir: Traducir no ocupa lugar sobre el juego.
+        self.boton_traducir.setVisible(modo == "manual")
         self.boton_traducir.setEnabled(modo == "manual" and servidor_listo and not leyendo)
-        self.boton_traducir.setText(TEXTO_LEYENDO if leyendo else TEXTO_TRADUCIR)
+        self.boton_traducir.setText(TEXTO_LEYENDO if leyendo else self._texto_traducir())
+        # Leyendo es un estado activo: en ámbar, no con el gris de deshabilitado.
+        if self.boton_traducir.property("leyendo") != leyendo:
+            self.boton_traducir.setProperty("leyendo", leyendo)
+            self.boton_traducir.style().unpolish(self.boton_traducir)
+            self.boton_traducir.style().polish(self.boton_traducir)
+        self.adjustSize()
+
+    def mostrar_atajo(self, atajo: str | None) -> None:
+        """El atajo que pide la traducción ("F9"), dicho en el botón; None si no funciona."""
+        self._atajo = atajo
+        self._fijar_ancho_traducir()
+        if not self.boton_traducir.property("leyendo"):
+            self.boton_traducir.setText(self._texto_traducir())
+        self.adjustSize()
 
     def ubicar(self, punto: QPoint, origen: QPoint, escala: float) -> None:
         """Mueve la barra a punto (lógico). origen es la esquina de la pantalla del monitor y
@@ -149,6 +169,20 @@ class VentanaBarra(QWidget):
 
     # ---- Interno ----
 
+    def _texto_traducir(self) -> str:
+        return f"{TEXTO_TRADUCIR} · {self._atajo}" if self._atajo else TEXTO_TRADUCIR
+
+    def _fijar_ancho_traducir(self) -> None:
+        """El mismo ancho con los dos textos: la barra no cambia de tamaño en cada ráfaga."""
+        actual = self.boton_traducir.text()
+        anchos = []
+        for texto in (TEXTO_LEYENDO, self._texto_traducir()):
+            self.boton_traducir.setText(texto)
+            self.boton_traducir.ensurePolished()
+            anchos.append(self.boton_traducir.sizeHint().width())
+        self.boton_traducir.setText(actual)
+        self.boton_traducir.setMinimumWidth(max(anchos))
+
     def _elegir(self, modo: str) -> None:
         if modo != self._modo:
             self._modo = modo
@@ -161,7 +195,13 @@ class VentanaBarra(QWidget):
         extra = "".join(f"\n⚠ {aviso}" for aviso in avisos)
         self.setToolTip(AYUDA_BARRA + extra)
         self.boton_traducir.setToolTip(AYUDA_TRADUCIR + extra)
-        self.etiqueta_aviso.setText("  ".join(f"⚠ {aviso}" for aviso in avisos))
+        completo = "  ".join(f"⚠ {aviso}" for aviso in avisos)
+        recortado = self.etiqueta_aviso.fontMetrics().elidedText(
+            completo, Qt.TextElideMode.ElideRight, ANCHO_MAXIMO_AVISO - 8
+        )
+        self.etiqueta_aviso.setText(recortado)
+        self.etiqueta_aviso.setToolTip(completo)
+        self.etiqueta_aviso.setAccessibleName(completo)
         self.etiqueta_aviso.setVisible(bool(avisos))
         self.adjustSize()
 
@@ -210,13 +250,21 @@ def _estilo() -> str:
 #barra {{ background: {fondo}; border: 1px solid #3a352c; }}
 QLabel {{ color: {tenue}; font-size: 13px; padding: 0 2px; }}
 QPushButton {{
-    background: #1c1a16; color: {texto}; border: 1px solid #3a352c; border-radius: 4px;
-    padding: 3px 10px; font-family: "Bahnschrift", "Segoe UI"; font-size: 13px;
+    background: transparent; color: {texto}; border: 1px solid transparent; border-radius: 4px;
+    padding: 3px 8px; font-family: "Bahnschrift", "Segoe UI"; font-size: 13px;
 }}
-QPushButton:hover:!checked:!disabled {{ border-color: {ambar}; }}
-QPushButton:checked {{ background: {ambar}; color: {fondo}; border-color: {ambar}; }}
-QPushButton:disabled {{ color: #6b6457; }}
-QPushButton#ajustes {{ color: {ambar}; padding: 3px 6px; }}
-QPushButton#traducir:enabled {{ border-color: {ambar}; }}
+QPushButton:hover:!disabled {{ color: {ambar}; }}
+QPushButton#ajustes {{ color: {tenue}; }}
+QPushButton#modo {{
+    color: {tenue}; border: none; border-bottom: 2px solid transparent; border-radius: 0;
+    padding: 3px 6px;
+}}
+QPushButton#modo:checked {{ color: {ambar}; border-bottom: 2px solid {ambar}; }}
+QPushButton#traducir {{
+    background: {ambar}; color: {fondo}; border-color: {ambar}; font-weight: 600; padding: 3px 12px;
+}}
+QPushButton#traducir:hover {{ background: #f5b863; color: {fondo}; }}
+QPushButton#traducir:disabled {{ background: transparent; color: #8f8672; border-color: #3a352c; }}
+QPushButton#traducir[leyendo="true"]:disabled {{ color: {ambar}; border-color: {ambar}; }}
 QLabel#aviso {{ color: #e0795a; padding-left: 4px; }}
 """

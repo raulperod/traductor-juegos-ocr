@@ -215,6 +215,9 @@ class AppPanel(QObject):
         self._atajo_aplicado = deseado if motivo is None else None
         self.ventana_ajustes.mostrar_aviso_atajo(motivo)
         self.barra.avisar(motivo)
+        # El botón dice el atajo solo si de verdad funciona.
+        registrado = config.control.modo == "manual" and motivo is None
+        self.barra.mostrar_atajo(config.control.atajo if registrado else None)
 
     def _dentro_del_monitor(self, izquierda: int, arriba: int, monitor: Monitor) -> tuple[int, int]:
         """Posición física de la barrita recortada para que entre entera en el monitor."""

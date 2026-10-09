@@ -14,7 +14,12 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from tests.conftest import esperar_qt, procesar_eventos  # noqa: E402
 from traductor.ui import barra as barra_modulo  # noqa: E402
-from traductor.ui.barra import TEXTO_LEYENDO, TEXTO_TRADUCIR, VentanaBarra  # noqa: E402
+from traductor.ui.barra import (  # noqa: E402
+    ANCHO_MAXIMO_AVISO,
+    TEXTO_LEYENDO,
+    TEXTO_TRADUCIR,
+    VentanaBarra,
+)
 from traductor.ui.overlay import WDA_EXCLUDEFROMCAPTURE  # noqa: E402
 
 GWL_EXSTYLE = -20
@@ -32,13 +37,36 @@ def barra(app):
 
 def test_traducir_solo_en_manual_con_conexion_y_sin_rafaga(barra):
     barra.mostrar_estado("automatico", True, False)
-    assert barra.boton_auto.isChecked() and not barra.boton_traducir.isEnabled()
+    assert barra.boton_auto.isChecked() and barra.boton_traducir.isHidden()  # en Auto no hace falta
     barra.mostrar_estado("manual", False, False)
-    assert barra.boton_manual.isChecked() and not barra.boton_traducir.isEnabled()
+    assert barra.boton_manual.isChecked() and not barra.boton_traducir.isHidden()
+    assert not barra.boton_traducir.isEnabled()
     barra.mostrar_estado("manual", True, False)
     assert barra.boton_traducir.isEnabled() and barra.boton_traducir.text() == TEXTO_TRADUCIR
     barra.mostrar_estado("manual", True, True)
     assert not barra.boton_traducir.isEnabled() and barra.boton_traducir.text() == TEXTO_LEYENDO
+    assert barra.boton_traducir.property("leyendo") is True  # en ámbar, no como deshabilitado
+
+
+def test_traducir_muestra_el_atajo(barra):
+    barra.mostrar_estado("manual", True, False)
+    barra.mostrar_atajo("F9")
+    assert barra.boton_traducir.text() == "Traducir · F9"
+    barra.mostrar_atajo(None)
+    assert barra.boton_traducir.text() == TEXTO_TRADUCIR
+
+
+def test_ajustes_tiene_texto_e_icono(barra):
+    assert barra.boton_ajustes.text() == "Ajustes"
+    assert not barra.boton_ajustes.icon().isNull()
+
+
+def test_un_aviso_largo_no_ensancha_la_barra_sin_limite(barra):
+    largo = "El atajo Ctrl+Alt+Shift+F24 ya lo usa otro programa y no se pudo registrar"
+    barra.avisar(largo)
+    procesar_eventos(50)
+    assert barra.etiqueta_aviso.width() <= ANCHO_MAXIMO_AVISO
+    assert largo in barra.etiqueta_aviso.toolTip()
 
 
 def test_botones_emiten_sus_senales_y_mostrar_estado_no(barra):

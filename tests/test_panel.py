@@ -850,3 +850,18 @@ def test_mostrar_overlay_en_juego_lo_oculta_al_instante(panel):
     assert not panel.overlay.isVisible()  # sin esperar a que se escriba
     panel.pestana_pantalla.overlay_letra.setValue(41)  # la copia de Pantalla no lo vuelve a mostrar
     assert not panel.overlay.isVisible()
+
+
+def test_la_barra_muestra_el_atajo_registrado(panel):
+    panel.aplicar_configuracion(con_control(panel.config, modo="manual", atajo=ATAJO_DE_PRUEBA))
+    assert panel.barra.boton_traducir.text() == f"Traducir · {ATAJO_DE_PRUEBA}"
+
+
+def test_con_el_atajo_ocupado_la_barra_no_lo_promete(panel):
+    otro = AtajoGlobal()
+    assert otro.registrar(leer_atajo(ATAJO_DE_PRUEBA)) is None
+    try:
+        panel.aplicar_configuracion(con_control(panel.config, modo="manual", atajo=ATAJO_DE_PRUEBA))
+        assert panel.barra.boton_traducir.text() == "Traducir"
+    finally:
+        otro.quitar()
