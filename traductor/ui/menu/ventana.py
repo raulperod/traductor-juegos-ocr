@@ -39,7 +39,7 @@ PALABRAS_DE_PESTANA = (
     ("Juego", ("atajo", "[control]")),
     ("Lectura", ("ocr", "idioma", "preprocesado", "bucle")),
 )
-# Secciones que edita el menú; "Restaurar al abrir" solo toca estas.
+# Secciones que edita el menú; "Deshacer cambios" solo toca estas.
 SECCIONES_EDITABLES = (
     "captura", "overlay", "preprocesado", "bucle", "traduccion", "ollama", "control"
 )
@@ -143,7 +143,7 @@ class VentanaAjustes(QWidget):
         self._etiqueta_estado = QLabel()
         self._etiqueta_estado.setObjectName("estado")
         self._etiqueta_estado.setWordWrap(True)
-        self.boton_restaurar = QPushButton("Restaurar al abrir")
+        self.boton_restaurar = QPushButton("Deshacer cambios")
         self.boton_restaurar.setToolTip("Vuelve a los valores que había al abrir esta ventana")
         self.boton_restaurar.clicked.connect(self.restaurar_al_abrir)
         # Un error lleva a la pestaña donde se arregla.

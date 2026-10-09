@@ -85,9 +85,11 @@ button {
 
 .marca {
   display: flex;
+  flex: none;
   align-items: baseline;
   gap: 0.55rem;
   margin: 0;
+  white-space: nowrap;
   font-size: 0.82rem;
   font-weight: 600;
   letter-spacing: 0.24em;
@@ -119,6 +121,11 @@ button {
   border: 1px solid var(--linea);
   border-radius: 999px;
   white-space: nowrap;
+  min-width: 0;
+}
+
+/* Un estado largo se recorta; el completo queda en el título. */
+#estado-texto {
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -552,6 +559,42 @@ main {
 
 .sin-original .original {
   display: none;
+}
+
+/* ---------- Ayuda ---------- */
+
+.ayuda {
+  margin-top: clamp(2.5rem, 7vh, 4rem);
+  max-width: 44rem;
+  font-family: var(--ui);
+  font-size: 0.9rem;
+  line-height: 1.55;
+  color: var(--papel-tenue);
+}
+
+.ayuda summary {
+  width: fit-content;
+  cursor: pointer;
+  letter-spacing: 0.04em;
+}
+
+.ayuda summary::marker {
+  color: var(--ambar);
+}
+
+.ayuda summary:hover {
+  color: var(--ambar);
+}
+
+.ayuda p {
+  margin: 0.6rem 0 0;
+}
+
+.ayuda code {
+  font-family: var(--mono);
+  font-size: 0.85em;
+  color: var(--papel);
+  overflow-wrap: anywhere;
 }
 
 .solo-lector {

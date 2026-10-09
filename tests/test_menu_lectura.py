@@ -304,3 +304,18 @@ def test_valores_por_defecto_del_bucle(pestana, ruta):
     bucle = cargar_configuracion(ruta).bucle
     assert {clave: getattr(bucle, clave) for clave in BUCLE_POR_DEFECTO} == BUCLE_POR_DEFECTO
     assert pestana.intervalo_ms.value() == BUCLE_POR_DEFECTO["intervalo_ms"]
+
+
+def etiquetas(widget):
+    from PySide6.QtWidgets import QLabel
+
+    return {etiqueta.text() for etiqueta in widget.findChildren(QLabel)}
+
+
+def test_los_textos_hablan_como_el_jugador(pestana):
+    textos = etiquetas(pestana)
+    assert {"Blanco y negro", "Capturar cada", "Completo tras", "Cambio para releer",
+            "Mínimo de letras", "Repetido desde"} <= textos
+    assert not {"Binarización", "Umbral de cambio", "Similitud repetida"} & textos
+    combo = pestana._controles[("preprocesado", "binarizacion")]
+    assert [combo.itemText(i) for i in range(combo.count())] == ["No", "Automático", "Con umbral fijo"]

@@ -212,12 +212,12 @@ def test_prueba_rapida_muestra_traduccion_motor_y_tiempo(app, ruta):
     pestana = crear_pestana(ruta)
     try:
         pestana.texto_prueba.setText("Welcome!")
-        pestana.boton_traducir.click()
-        assert not pestana.boton_traducir.isEnabled()  # una prueba a la vez
+        pestana.boton_probar.click()
+        assert not pestana.boton_probar.isEnabled()  # una prueba a la vez
         esperar_qt(lambda: pestana.resultado_prueba.text() == "«Welcome!» traducido")
         assert pestana.detalle_prueba.text().startswith("falso · ")
         assert pestana.detalle_prueba.text().endswith(" ms")
-        assert pestana.boton_traducir.isEnabled()
+        assert pestana.boton_probar.isEnabled()
     finally:
         pestana.close()
 
@@ -226,10 +226,10 @@ def test_prueba_rapida_error_se_muestra(app, ruta):
     pestana = crear_pestana(ruta, FabricaFalsa(error="Falta el modelo de Argos"))
     try:
         pestana.texto_prueba.setText("Welcome!")
-        pestana.boton_traducir.click()
+        pestana.boton_probar.click()
         esperar_qt(lambda: pestana.resultado_prueba.text() == "Falta el modelo de Argos")
         assert pestana.resultado_prueba.property("tono") == "error"
-        assert pestana.boton_traducir.isEnabled()
+        assert pestana.boton_probar.isEnabled()
     finally:
         pestana.close()
 
@@ -240,7 +240,7 @@ def test_prueba_rapida_usa_los_cambios_aun_sin_escribir(app, ruta):
     try:
         pestana.motor.setCurrentIndex(pestana.motor.findData("ollama"))
         pestana.texto_prueba.setText("Hi")
-        pestana.boton_traducir.click()  # antes de los 200 ms del escritor
+        pestana.boton_probar.click()  # antes de los 200 ms del escritor
         esperar_qt(lambda: fabrica.configs)
         assert fabrica.configs[0].traduccion.motor == "ollama"
     finally:
@@ -252,7 +252,7 @@ def test_prueba_rapida_texto_vacio_no_traduce(app, ruta):
     pestana = crear_pestana(ruta, fabrica)
     try:
         pestana.texto_prueba.setText("   ")
-        pestana.boton_traducir.click()
+        pestana.boton_probar.click()
         procesar_eventos(200)
         assert fabrica.configs == []
     finally:
@@ -290,3 +290,16 @@ def test_consultas_pedidas_durante_otra_se_juntan_en_una(app, ruta):
         assert len(pedidos) == 2
     finally:
         pestana.close()
+
+
+def etiquetas(widget):
+    from PySide6.QtWidgets import QLabel
+
+    return {etiqueta.text() for etiqueta in widget.findChildren(QLabel)}
+
+
+def test_los_textos_hablan_como_el_jugador(pestana):
+    assert pestana.boton_probar.text() == "Probar"  # "Traducir" es el botón de la barrita
+    textos = etiquetas(pestana)
+    assert {"Creatividad", "Pasar a Argos tras", "Volver a Ollama tras"} <= textos
+    assert not {"Temperatura", "Espera máx.", "Reintento"} & textos

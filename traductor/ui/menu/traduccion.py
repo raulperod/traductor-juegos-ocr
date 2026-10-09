@@ -195,9 +195,9 @@ class PestanaTraduccion(QWidget):
         temperatura = crear_spinbox_decimal(*LIMITES_OLLAMA["temperatura"], paso=0.1)
         temperatura.setToolTip("0 = traducciones más fieles y estables; valores altos = más variadas")
         espera = crear_spinbox_decimal(*LIMITES_OLLAMA["tiempo_espera_s"], paso=1, decimales=0, sufijo=" s")
-        espera.setToolTip("Si Ollama tarda más que esto, esa línea se traduce con Argos")
+        espera.setToolTip("Si Ollama tarda más que esto, esa línea la traduce Argos")
         reintento = crear_spinbox_decimal(*LIMITES_OLLAMA["reintento_s"], paso=5, decimales=0, sufijo=" s")
-        reintento.setToolTip("Tras un fallo, segundos que se usa solo Argos antes de volver a probar Ollama")
+        reintento.setToolTip("Tras un fallo, traduce solo Argos durante este tiempo; después se vuelve a probar Ollama")
 
         cuadricula.addWidget(QLabel("Modelo"), 0, 0)
         cuadricula.addWidget(modelo, 0, 1, 1, 2)
@@ -209,11 +209,11 @@ class PestanaTraduccion(QWidget):
         self._agregar(cuadricula, 2, "Variante", "ollama", "variante", variante)
         cuadricula.addWidget(QLabel("Contexto"), 3, 0)
         cuadricula.addWidget(contexto, 3, 1)
-        cuadricula.addWidget(QLabel("Temperatura"), 3, 2)
+        cuadricula.addWidget(QLabel("Creatividad"), 3, 2)
         cuadricula.addWidget(temperatura, 3, 3)
-        cuadricula.addWidget(QLabel("Espera máx."), 4, 0)
+        cuadricula.addWidget(QLabel("Pasar a Argos tras"), 4, 0)
         cuadricula.addWidget(espera, 4, 1)
-        cuadricula.addWidget(QLabel("Reintento"), 4, 2)
+        cuadricula.addWidget(QLabel("Volver a Ollama tras"), 4, 2)
         cuadricula.addWidget(reintento, 4, 3)
         self._registrar("ollama", "contexto", contexto)
         self._registrar("ollama", "temperatura", temperatura)
@@ -227,11 +227,11 @@ class PestanaTraduccion(QWidget):
         self.texto_prueba = QLineEdit()
         self.texto_prueba.setPlaceholderText("Escribe una frase en inglés")
         self.texto_prueba.returnPressed.connect(self.traducir_prueba)
-        self.boton_traducir = QPushButton("Traducir")
-        self.boton_traducir.clicked.connect(self.traducir_prueba)
+        self.boton_probar = QPushButton("Probar")
+        self.boton_probar.clicked.connect(self.traducir_prueba)
         fila = QHBoxLayout()
         fila.addWidget(self.texto_prueba, 1)
-        fila.addWidget(self.boton_traducir)
+        fila.addWidget(self.boton_probar)
         self.resultado_prueba = QLabel()
         self.resultado_prueba.setObjectName("resultado_prueba")
         self.resultado_prueba.setTextFormat(Qt.TextFormat.PlainText)  # puede traer "<" del modelo
@@ -341,20 +341,20 @@ class PestanaTraduccion(QWidget):
 
     def traducir_prueba(self) -> None:
         texto = self.texto_prueba.text().strip()
-        if not texto or self._config is None or not self.boton_traducir.isEnabled():
+        if not texto or self._config is None or not self.boton_probar.isEnabled():
             return
-        self.boton_traducir.setEnabled(False)
+        self.boton_probar.setEnabled(False)
         self._mostrar_prueba(TEXTO_TRADUCIENDO, "", "vacio")
         threading.Thread(
             target=self._trabajador.ejecutar, args=(self._config, texto), daemon=True
         ).start()
 
     def _al_traducir(self, traduccion: str, ms: float, motor: str) -> None:
-        self.boton_traducir.setEnabled(True)
+        self.boton_probar.setEnabled(True)
         self._mostrar_prueba(traduccion, f"{motor} · {ms:.0f} ms", "")
 
     def _al_fallar_prueba(self, motivo: str) -> None:
-        self.boton_traducir.setEnabled(True)
+        self.boton_probar.setEnabled(True)
         self._mostrar_prueba(motivo, "", "error")
 
     def _mostrar_prueba(self, texto: str, detalle: str, tono: str) -> None:

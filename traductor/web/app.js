@@ -10,6 +10,9 @@ const ESPERA_MAXIMA_MS = 5000;
 
 const $ = (id) => document.getElementById(id);
 
+// Así nombra traductor/traduccion/respaldo.py al motor mientras traduce el respaldo.
+const RESPALDO = /^(.+) \(respaldo: (.+) no disponible\)$/;
+
 const estado = {
   entradas: [],
   limite: 50,
@@ -120,11 +123,11 @@ function reintentar(id) {
 function procesar(mensaje) {
   switch (mensaje.tipo) {
     case "estado": {
-      const podia = puedeReintentar();
+      const antes = claveDePintado();
       estado.servidor = mensaje;
       pintarEstado();
       pintarVisibilidad();
-      if (puedeReintentar() !== podia) pintarTodo({ animar: false });
+      if (claveDePintado() !== antes) pintarTodo({ animar: false });
       break;
     }
 
@@ -166,6 +169,27 @@ function procesar(mensaje) {
 
 // ---------- Pintado ----------
 
+// Lo del estado que cambia cómo se pintan las líneas (Reintentar y la espera en manual).
+function claveDePintado() {
+  const { modo, atajo } = estado.servidor;
+  return `${puedeReintentar()}|${modo}|${atajo}`;
+}
+
+// "ollama/hy-mt2:1.8b" → "Ollama (hy-mt2:1.8b)"; "argos" → "Argos".
+function motorLegible(nombre) {
+  if (nombre === "argos") return "Argos";
+  if (nombre.startsWith("ollama/")) return `Ollama (${nombre.slice("ollama/".length)})`;
+  return nombre;
+}
+
+function textoDeEspera() {
+  const { modo, atajo } = estado.servidor;
+  if (modo !== "manual") return "Esperando el primer diálogo…";
+  return atajo
+    ? `Pulsa ${atajo} para traducir el diálogo en pantalla.`
+    : "Pulsa «Traducir» en la barrita para traducir el diálogo en pantalla.";
+}
+
 // Escribir el mismo texto en una región viva puede volver a anunciarlo.
 function fijarTexto(elemento, texto) {
   if (elemento.textContent !== texto) elemento.textContent = texto;
@@ -184,9 +208,10 @@ function tipoDeFalla() {
 
 function pintarEstado() {
   const contenedor = $("estado");
-  const { capturando, motor, error, config_error, config_aviso, modo, leyendo } = estado.servidor;
+  const { capturando, motor, error, config_error, config_aviso, modo, leyendo, atajo } = estado.servidor;
   let clase;
   let mensaje;
+  let detalle = "";
 
   // La píldora resume; el detalle de una falla va en el aviso del escenario.
   if (!estado.conectado) {
@@ -200,12 +225,19 @@ function pintarEstado() {
     clase = "aviso";
     mensaje = "Configuración sin aplicar";
   } else if (capturando) {
-    clase = "conectado";
-    mensaje = motor ? `Capturando · ${motor}` : "Capturando";
+    const respaldo = motor?.match(RESPALDO);
+    clase = respaldo ? "aviso" : "conectado";
+    if (respaldo) {
+      const [, suplente, principal] = respaldo.map((parte) => motorLegible(parte));
+      mensaje = `Traduce ${suplente} (respaldo)`;
+      detalle = `${principal} no responde: traduce ${suplente} hasta que vuelva.`;
+    } else {
+      mensaje = motor ? `Capturando · ${motorLegible(motor)}` : "Capturando";
+    }
   } else if (modo === "manual") {
     // En manual no se captura hasta que el panel lo pide (botón Traducir o el atajo).
     clase = leyendo ? "conectado" : "pausa";
-    mensaje = leyendo ? "Leyendo…" : "Modo manual · en espera";
+    mensaje = leyendo ? "Leyendo…" : atajo ? `Manual · pulsa ${atajo}` : "Manual · en espera";
   } else {
     clase = "pausa";
     mensaje = "Captura detenida";
@@ -213,7 +245,8 @@ function pintarEstado() {
 
   contenedor.dataset.estado = clase;
   fijarTexto($("estado-texto"), mensaje);
-  contenedor.title = estado.conectado && config_aviso ? `${mensaje}\n${config_aviso}` : mensaje;
+  const avisos = [detalle, estado.conectado ? config_aviso : ""].filter(Boolean);
+  contenedor.title = [mensaje, ...avisos].join("\n");
   pintarAlerta();
   pintarFalla();
 }
@@ -323,7 +356,7 @@ function pintarActual(entrada, animar) {
     delete caja.dataset.traduciendo;
     delete traduccion.dataset.pendiente;
     delete traduccion.dataset.error;
-    traduccion.textContent = "Esperando el primer diálogo…";
+    traduccion.textContent = textoDeEspera();
     $("actual-original").textContent = "";
     $("actual-hora").textContent = "";
     return;
@@ -431,6 +464,8 @@ document.addEventListener("keydown", (evento) => {
   else return;
   evento.preventDefault();
 });
+
+$("ayuda-direccion").textContent = `http://IP-de-esta-PC${location.port ? `:${location.port}` : ""}/`;
 
 aplicarPreferencias();
 pintarTodo({ animar: false });

@@ -283,3 +283,18 @@ def test_en_estado_normal_la_barra_resume_conexion_perfil_y_modo(menu):
     ventana.mostrar_perfiles([], None)
     ventana.mostrar_estado_servidor({"modo": "automatico", "config_aplicada": None})
     assert ventana.texto_estado() == "Conectado · Automático"
+
+
+def etiquetas(widget):
+    from PySide6.QtWidgets import QLabel
+
+    return {etiqueta.text() for etiqueta in widget.findChildren(QLabel)}
+
+
+def test_los_textos_hablan_como_el_jugador(menu):
+    ventana, pestana, _, config = menu
+    assert ventana.boton_restaurar.text() == "Deshacer cambios"
+    textos = etiquetas(pestana)
+    assert {"Ubicación", "Tamaño de letra", "Opacidad del fondo"} <= textos
+    assert f"{config.overlay.tamano_letra} px" in textos  # con su unidad
+    assert "Fondo" not in textos

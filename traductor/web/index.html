@@ -58,6 +58,15 @@
       <ol class="lista" id="lista"></ol>
       <p class="historial-vacio" id="historial-vacio">Aquí aparecerán los diálogos anteriores.</p>
     </section>
+
+    <details class="ayuda">
+      <summary>¿Verla en el celular?</summary>
+      <p>Por seguridad, el traductor solo atiende a esta PC. Para abrir esta página desde otro equipo de tu red:
+        en <code>config.toml</code>, sección <code>[servidor]</code>, cambia <code>host</code> a <code>"0.0.0.0"</code>,
+        reinicia el traductor y entra desde el celular a <code id="ayuda-direccion">http://IP-de-esta-PC:8765/</code>
+        (la IP la muestra <code>ipconfig</code> como «Dirección IPv4»).</p>
+      <p>Cualquiera conectado a esa red podrá ver los diálogos.</p>
+    </details>
   </main>
 
   <!-- Para el lector de pantalla: solo cada traducción terminada, una vez. -->

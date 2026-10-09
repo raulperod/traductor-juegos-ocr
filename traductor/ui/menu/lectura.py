@@ -60,9 +60,9 @@ ALTO_IMAGEN = 60
 ALTO_TEXTO = 64
 """Unas 3 líneas; si el OCR lee más, el cuadro se desplaza y los controles no se mueven."""
 BINARIZACIONES = [
-    ("ninguna", "Ninguna"),
-    ("otsu", "Otsu (umbral automático)"),
-    ("umbral", "Umbral fijo"),
+    ("ninguna", "No"),
+    ("otsu", "Automático"),
+    ("umbral", "Con umbral fijo"),
 ]
 
 
@@ -195,16 +195,19 @@ class PestanaLectura(QWidget):
         binarizacion = QComboBox()
         for valor, texto in BINARIZACIONES:
             binarizacion.addItem(texto, valor)
-        binarizacion.setToolTip("Cualquier binarización convierte la imagen a escala de grises")
+        binarizacion.setToolTip(
+            "Deja la imagen en blanco y negro puros. «Automático» elige el corte solo (Otsu);\n"
+            "«Con umbral fijo» corta en el valor de Umbral."
+        )
         umbral = crear_spinbox(*LIMITES_PREPROCESADO["umbral"])
-        umbral.setToolTip('Solo con "Umbral fijo"')
+        umbral.setToolTip("Solo con «Con umbral fijo»: más alto, menos píxeles quedan blancos")
         grises = QCheckBox("Escala de grises")
         invertir = QCheckBox("Invertir colores")
         invertir.setToolTip("Texto claro sobre fondo oscuro → texto oscuro sobre fondo claro")
 
         self._agregar(cuadricula, 0, 0, "Escala", "preprocesado", "escala", escala)
         self._agregar(cuadricula, 0, 2, "Contraste", "preprocesado", "contraste", contraste)
-        self._agregar(cuadricula, 1, 0, "Binarización", "preprocesado", "binarizacion", binarizacion)
+        self._agregar(cuadricula, 1, 0, "Blanco y negro", "preprocesado", "binarizacion", binarizacion)
         self._agregar(cuadricula, 1, 2, "Umbral", "preprocesado", "umbral", umbral)
         self._agregar(cuadricula, 2, 0, None, "preprocesado", "escala_grises", grises)
         self._agregar(cuadricula, 2, 2, None, "preprocesado", "invertir", invertir)
@@ -262,11 +265,11 @@ class PestanaLectura(QWidget):
             "Desde esta similitud un texto se considera repetición del último diálogo"
         )
 
-        self._agregar(cuadricula, 0, 0, "Intervalo", "bucle", "intervalo_ms", intervalo)
-        self._agregar(cuadricula, 0, 2, "Tiempo estable", "bucle", "tiempo_estable_ms", estable)
-        self._agregar(cuadricula, 1, 0, "Umbral de cambio", "bucle", "umbral_cambio", cambio)
-        self._agregar(cuadricula, 1, 2, "Mín. caracteres", "bucle", "min_caracteres", caracteres)
-        self._agregar(cuadricula, 2, 0, "Similitud repetida", "bucle", "similitud_repetida", similitud)
+        self._agregar(cuadricula, 0, 0, "Capturar cada", "bucle", "intervalo_ms", intervalo)
+        self._agregar(cuadricula, 0, 2, "Completo tras", "bucle", "tiempo_estable_ms", estable)
+        self._agregar(cuadricula, 1, 0, "Cambio para releer", "bucle", "umbral_cambio", cambio)
+        self._agregar(cuadricula, 1, 2, "Mínimo de letras", "bucle", "min_caracteres", caracteres)
+        self._agregar(cuadricula, 2, 0, "Repetido desde", "bucle", "similitud_repetida", similitud)
         self.boton_por_defecto = QPushButton("Valores por defecto")
         self.boton_por_defecto.setToolTip("Vuelve a los valores con los que viene el traductor")
         self.boton_por_defecto.clicked.connect(self._volver_a_valores_por_defecto)

@@ -98,7 +98,7 @@ class PestanaPantalla(QWidget):
         for valor, texto in POSICIONES:
             self.overlay_posicion.addItem(texto, valor)
         self.overlay_posicion.currentIndexChanged.connect(self._al_cambiar_posicion)
-        formulario.addRow("Posición", self.overlay_posicion)
+        formulario.addRow("Ubicación", self.overlay_posicion)
 
         self.overlay_alto = crear_spinbox(*LIMITES_OVERLAY["alto"], " px")
         self.overlay_alto.setToolTip("Para encima, debajo y personalizada")
@@ -108,12 +108,12 @@ class PestanaPantalla(QWidget):
         self.overlay_letra = crear_deslizador(10, 200)
         self._valor_letra = QLabel()
         self.overlay_letra.valueChanged.connect(self._al_cambiar_letra)
-        formulario.addRow("Letra", self._fila(self.overlay_letra, self._valor_letra))
+        formulario.addRow("Tamaño de letra", self._fila(self.overlay_letra, self._valor_letra))
 
         self.overlay_opacidad = crear_deslizador(0, 100)
         self._valor_opacidad = QLabel()
         self.overlay_opacidad.valueChanged.connect(self._al_cambiar_opacidad)
-        formulario.addRow("Fondo", self._fila(self.overlay_opacidad, self._valor_opacidad))
+        formulario.addRow("Opacidad del fondo", self._fila(self.overlay_opacidad, self._valor_opacidad))
 
         self.overlay_original = QCheckBox("Mostrar también el texto en inglés")
         self.overlay_original.toggled.connect(
@@ -241,7 +241,7 @@ class PestanaPantalla(QWidget):
         self._cambiar("overlay", "opacidad_fondo", round(valor / 100, 2))
 
     def _pintar_valores(self) -> None:
-        self._valor_letra.setText(str(self.overlay_letra.value()))
+        self._valor_letra.setText(f"{self.overlay_letra.value()} px")
         self._valor_opacidad.setText(f"{self.overlay_opacidad.value()} %")
 
     def _actualizar_limites(self) -> None:
