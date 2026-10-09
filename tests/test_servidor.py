@@ -270,12 +270,13 @@ def ruta(tmp_path):
     return escribir_config(tmp_path, CONFIG_VALIDA)
 
 
-def iniciar_con_recarga(ruta, fuente, fabrica=None, traductor=None):
+def iniciar_con_recarga(ruta, fuente, fabrica=None, traductor=None, liberar=None):
     canal = CanalDialogos(limite=10)
     recarga = Recarga(
         VigilanteConfiguracion(ruta),
         cargar_configuracion(ruta),
         fabrica or (lambda config: TraductorFalso("nuevo", "nuevo")),
+        liberar or (lambda config: None),
     )
     app = app_con(canal, fuente, traductor or TraductorFalso("viejo", "viejo"), recarga=recarga)
     return canal, TestClient(app)
@@ -637,3 +638,62 @@ def test_varios_cambios_de_modo_seguidos_dejan_una_sola_captura():
         return resultado
 
     assert asyncio.run(escenario()) == (1, "automatico", True)
+
+
+# --- Liberar la memoria de video de Ollama ---
+
+
+def ruta_con_ollama(tmp_path):
+    # Un puerto sin nadie: la carga en segundo plano del modelo nuevo falla sin tocar un Ollama real.
+    texto = CONFIG_VALIDA.replace('motor = "argos"', 'motor = "ollama"').replace(
+        'url = "http://127.0.0.1:11434"', 'url = "http://127.0.0.1:9"'
+    )
+    return escribir_config(tmp_path, texto)
+
+
+def test_pasar_a_argos_libera_el_modelo_de_ollama(tmp_path):
+    ruta = ruta_con_ollama(tmp_path)
+    liberados = []
+    canal, cliente = iniciar_con_recarga(ruta, FuenteControlada(), liberar=liberados.append)
+    with cliente:
+        esperar(lambda: canal.estado["config_aplicada"] is not None)
+        guardar_valores(ruta, {"traduccion": {"motor": "argos"}})
+        esperar(lambda: liberados)
+        assert [config.modelo for config in liberados] == ["qwen2.5:7b"]
+
+
+def test_cambiar_de_modelo_libera_el_anterior(tmp_path):
+    ruta = ruta_con_ollama(tmp_path)
+    liberados = []
+    canal, cliente = iniciar_con_recarga(ruta, FuenteControlada(), liberar=liberados.append)
+    with cliente:
+        esperar(lambda: canal.estado["config_aplicada"] is not None)
+        guardar_valores(ruta, {"ollama": {"modelo": "hy-mt2:1.8b"}})
+        esperar(lambda: liberados)
+        assert [config.modelo for config in liberados] == ["qwen2.5:7b"]
+
+
+def test_otros_cambios_de_ollama_no_liberan_el_modelo(tmp_path):
+    ruta = ruta_con_ollama(tmp_path)
+    liberados = []
+    canal, cliente = iniciar_con_recarga(ruta, FuenteControlada(), liberar=liberados.append)
+    with cliente:
+        esperar(lambda: canal.estado["config_aplicada"] is not None)
+        nuevo_hash = guardar_valores(ruta, {"ollama": {"temperatura": 0.7}})
+        esperar(lambda: canal.estado["config_aplicada"] == nuevo_hash)
+        assert liberados == []
+
+
+def test_si_el_traductor_nuevo_falla_no_se_libera_nada(tmp_path):
+    ruta = ruta_con_ollama(tmp_path)
+    liberados = []
+
+    def fabrica(config):
+        raise ErrorTraduccion("No se encontró el modelo de Argos")
+
+    canal, cliente = iniciar_con_recarga(ruta, FuenteControlada(), fabrica, liberar=liberados.append)
+    with cliente:
+        esperar(lambda: canal.estado["config_aplicada"] is not None)
+        guardar_valores(ruta, {"traduccion": {"motor": "argos"}})
+        esperar(lambda: canal.estado["config_error"] is not None)
+        assert liberados == []  # se sigue traduciendo con Ollama

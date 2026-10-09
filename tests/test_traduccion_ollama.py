@@ -415,3 +415,17 @@ def test_sin_hy_mt2_el_aviso_indica_el_instalador(falso):
     aviso = traductor.verificar()
     assert "instalar_hy_mt2.py" in aviso
     assert "ollama pull" not in aviso
+
+
+def test_liberar_pide_soltar_el_modelo_de_la_memoria(falso):
+    crear(falso.url).liberar()
+    ruta, cuerpo = falso.peticiones[-1]
+    assert ruta == "/api/generate"
+    assert cuerpo == {"model": "qwen2.5:7b", "keep_alive": 0}
+
+
+def test_liberar_con_ollama_apagado_no_falla():
+    servidor = ServidorOllamaFalso()
+    url = servidor.url
+    servidor.cerrar()
+    crear(url).liberar()  # no hay memoria que liberar

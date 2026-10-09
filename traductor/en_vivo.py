@@ -9,7 +9,7 @@ from dataclasses import dataclass, fields
 
 from traductor.bucle import BucleCaptura
 from traductor.captura import CapturadorRegion
-from traductor.configuracion import ConfigCaptura, Configuracion
+from traductor.configuracion import ConfigCaptura, ConfigOllama, Configuracion
 from traductor.estabilizador import Dialogo, FinDialogo, contar_alfanumericos
 from traductor.ocr import MotorOCR, OCRWindows, validar_tamano
 from traductor.traduccion.base import Traductor
@@ -30,6 +30,18 @@ def secciones_cambiadas(anterior: Configuracion, nueva: Configuracion) -> set[st
 def lineas_de_contexto(config: Configuracion) -> int:
     """Diálogos anteriores que recibe el traductor; solo Ollama aprovecha el contexto."""
     return config.ollama.contexto if config.traduccion.motor == "ollama" else 0
+
+
+def modelo_ollama_a_liberar(anterior: Configuracion, nueva: Configuracion) -> ConfigOllama | None:
+    """El modelo de Ollama que queda sin uso al pasar de anterior a nueva: si se dejó de
+    usar Ollama o se cambió de modelo (o de servidor). Ollama lo mantendría en la memoria
+    de video MANTENER_CARGADO sin que nadie lo use, quitándosela al juego."""
+    if anterior.traduccion.motor != "ollama":
+        return None
+    sigue = (nueva.ollama.url, nueva.ollama.modelo) == (anterior.ollama.url, anterior.ollama.modelo)
+    if nueva.traduccion.motor == "ollama" and sigue:
+        return None
+    return anterior.ollama
 
 
 @dataclass

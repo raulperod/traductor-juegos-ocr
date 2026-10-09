@@ -182,6 +182,15 @@ class TraductorOllama:
             ESPERA_PRECARGA_S,
         )
 
+    def liberar(self) -> None:
+        """Pide a Ollama que suelte el modelo de la memoria de video ya (no espera los
+        MANTENER_CARGADO). Si había una traducción en curso, Ollama la termina antes. Con
+        Ollama apagado no hay nada que liberar: el error se ignora."""
+        try:
+            self._pedir("/api/generate", {"model": self.modelo, "keep_alive": 0}, ESPERA_VERIFICACION_S)
+        except ErrorTraduccion as error:
+            registro.info("No se pudo liberar %s en Ollama: %s", self.modelo, error)
+
     def cargar_en_segundo_plano(self) -> None:
         """Lanza precargar() en otro hilo, salvo que ya haya una carga en curso."""
         with self._cerrojo:

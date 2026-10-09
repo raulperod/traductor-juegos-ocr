@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+
 from traductor.configuracion import Configuracion, ConfigOllama
 from traductor.traduccion.base import ErrorTraduccion, LineaContexto, Traductor
 from traductor.traduccion.ollama import TraductorOllama
@@ -12,6 +14,7 @@ __all__ = [
     "Traductor",
     "crear_traductor",
     "crear_traductor_ollama",
+    "liberar_modelo_ollama",
 ]
 
 
@@ -39,6 +42,11 @@ def crear_traductor_ollama(config: ConfigOllama) -> TraductorOllama:
         temperatura=config.temperatura,
         tiempo_espera_s=config.tiempo_espera_s,
     )
+
+
+def liberar_modelo_ollama(config: ConfigOllama) -> None:
+    """Libera en otro hilo la memoria de video del modelo de config (sin esperar)."""
+    threading.Thread(target=crear_traductor_ollama(config).liberar, daemon=True).start()
 
 
 def _con_cache(traductor: Traductor, config: Configuracion) -> Traductor:

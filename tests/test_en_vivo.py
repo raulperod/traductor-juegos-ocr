@@ -11,7 +11,12 @@ import pytest
 from tests.ayudantes import CONFIG_VALIDA
 from traductor.captura import ErrorCaptura
 from traductor.configuracion import cargar_configuracion_desde_texto
-from traductor.en_vivo import CapturaEnVivo, lineas_de_contexto, secciones_cambiadas
+from traductor.en_vivo import (
+    CapturaEnVivo,
+    lineas_de_contexto,
+    modelo_ollama_a_liberar,
+    secciones_cambiadas,
+)
 from traductor.estabilizador import Dialogo
 from traductor.ocr import ErrorOCR, ResultadoOCR
 
@@ -277,3 +282,18 @@ def test_el_tope_de_la_rafaga_usa_el_reloj_inyectado(config):
     dialogo = correr(captura.leer_una_vez())  # tope por defecto: 5 s del reloj inyectado
     assert dialogo.texto == f"Line number {motor.llamadas}"
     assert time.monotonic() - inicio < 2.0
+
+
+# ---- Modelo de Ollama que queda sin uso ----
+
+
+def test_modelo_ollama_a_liberar(config):
+    con_ollama = con_cambios(config, traduccion={"motor": "ollama"})
+    # Se deja de usar Ollama, o se cambia de modelo o de servidor: se libera el anterior.
+    assert modelo_ollama_a_liberar(con_ollama, config) == con_ollama.ollama
+    assert modelo_ollama_a_liberar(con_ollama, con_cambios(con_ollama, ollama={"modelo": "otro:1b"})) == con_ollama.ollama
+    assert modelo_ollama_a_liberar(con_ollama, con_cambios(con_ollama, ollama={"url": "http://otra:11434"})) == con_ollama.ollama
+    # Sigue en uso (otros ajustes) o no se usaba: nada que liberar.
+    assert modelo_ollama_a_liberar(con_ollama, con_cambios(con_ollama, ollama={"temperatura": 0.7})) is None
+    assert modelo_ollama_a_liberar(config, con_ollama) is None
+    assert modelo_ollama_a_liberar(config, con_cambios(config, ollama={"modelo": "otro:1b"})) is None

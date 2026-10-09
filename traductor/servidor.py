@@ -26,10 +26,15 @@ from fastapi import FastAPI, WebSocket, status
 from fastapi.staticfiles import StaticFiles
 
 from traductor.canal import TIPO_TRADUCIR_AHORA, CanalDialogos, Mensaje
-from traductor.configuracion import Configuracion, ErrorConfiguracion
-from traductor.en_vivo import ReferenciaTraductor, lineas_de_contexto, secciones_cambiadas
+from traductor.configuracion import ConfigOllama, Configuracion, ErrorConfiguracion
+from traductor.en_vivo import (
+    ReferenciaTraductor,
+    lineas_de_contexto,
+    modelo_ollama_a_liberar,
+    secciones_cambiadas,
+)
 from traductor.estabilizador import Dialogo, FinDialogo
-from traductor.traduccion import crear_traductor, crear_traductor_ollama
+from traductor.traduccion import crear_traductor, crear_traductor_ollama, liberar_modelo_ollama
 from traductor.traduccion.base import Traductor
 from traductor.vigilancia import VigilanteConfiguracion
 
@@ -86,6 +91,8 @@ class Recarga:
     config: Configuracion
     """Configuración vigente; se actualiza cada vez que se aplica una nueva."""
     fabrica_traductor: Callable[[Configuracion], Traductor] = crear_traductor
+    liberar_ollama: Callable[[ConfigOllama], None] = liberar_modelo_ollama
+    """Suelta un modelo de Ollama que quedó sin uso (sin esperar)."""
 
 
 def crear_app(
@@ -334,6 +341,10 @@ async def _aplicar_configuracion(
         referencia.traductor = nuevo_traductor
         if nueva.traduccion.motor == "ollama":
             crear_traductor_ollama(nueva.ollama).cargar_en_segundo_plano()
+        # Un modelo que nadie va a usar le devuelve la memoria de video al juego.
+        sin_uso = modelo_ollama_a_liberar(recarga.config, nueva)
+        if sin_uso is not None:
+            recarga.liberar_ollama(sin_uso)
     referencia.lineas_contexto = lineas_de_contexto(nueva)
     recarga.config = nueva
     if cambios & SECCIONES_CAPTURA:

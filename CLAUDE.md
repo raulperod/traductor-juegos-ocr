@@ -64,7 +64,7 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
 | `traductor/bucle.py` | `BucleCaptura`: une captura → cambio → preprocesado → OCR → estabilizador; `ejecutar()` es un generador async con un `ResultadoCiclo` por vuelta. |
 | `traductor/imagen.py` | Utilidades de imagen compartidas (`leer_imagen`, `guardar_png`). |
 | `traductor/traduccion/base.py` | Interfaz `Traductor` (`async traducir(texto, contexto)`), `LineaContexto(original, traduccion)` y `ErrorTraduccion`. |
-| `traductor/traduccion/ollama.py` | `TraductorOllama`: API `/api/chat` de Ollama con urllib; prompt con contexto, limpieza de la respuesta, verificación, lista de modelos (`listar_modelos`), precarga y carga en segundo plano. Formato propio de Hy-MT2 (`armar_mensajes_hy_mt`) e instalación con la plantilla corregida (`instalar_hy_mt2`). |
+| `traductor/traduccion/ollama.py` | `TraductorOllama`: API `/api/chat` de Ollama con urllib; prompt con contexto, limpieza de la respuesta, verificación, lista de modelos (`listar_modelos`), precarga y carga en segundo plano, `liberar()` (suelta el modelo de la memoria de video). Formato propio de Hy-MT2 (`armar_mensajes_hy_mt`) e instalación con la plantilla corregida (`instalar_hy_mt2`). |
 | `traductor/traduccion/respaldo.py` | `TraductorConRespaldo`: principal (Ollama) y, si falla, respaldo (Argos); pausa el principal `reintento_s` tras un fallo. Su `nombre` indica el motor activo. |
 | `traductor/traduccion/argos.py` | `TraductorArgos`: modelo de Argos con CTranslate2 + SentencePiece (sin el paquete `argostranslate`, que arrastra torch). Divide en oraciones y traduce en lote. Instalación y verificación del modelo. |
 | `traductor/traduccion/cache.py` | `TraductorConCache`: envuelve cualquier `Traductor`; caché SQLite con clave (motor, texto). |
@@ -149,6 +149,12 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
     es un dato para el modelo, no código ni interfaz; medido con qwen2.5:7b, en
     español cometía errores de concordancia y de sentido que en inglés no.
   - urllib sin proxies (`ProxyHandler({})`): Ollama es local.
+  - El modelo queda en la memoria de video `MANTENER_CARGADO` (30 min) tras la
+    última traducción. Al aplicar una configuración que lo deja sin uso (motor a
+    Argos, otro modelo u otra URL; `modelo_ollama_a_liberar`), el servidor lo
+    libera en otro hilo (`liberar_modelo_ollama`, `keep_alive: 0`): esa memoria
+    vuelve al juego. Liberar un modelo que no está cargado no lo carga (verificado
+    con Ollama 0.40). Solo se libera si el traductor nuevo se armó bien.
   - **Hy-MT2** (`hy-mt2:1.8b`, el modelo por defecto): la plantilla que Ollama
     saca de su GGUF está rota (no inserta el texto; respondía "onse"), así que
     `instalar_hy_mt2()` lo descarga, lo crea con la oficial (`PLANTILLA_HY_MT`)
