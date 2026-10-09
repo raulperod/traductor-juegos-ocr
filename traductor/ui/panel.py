@@ -145,11 +145,12 @@ class AppPanel(QObject):
         self.barra.modo_elegido.connect(self.elegir_modo)
         self.barra.ajustes_pedidos.connect(self.abrir_ajustes)
         self.barra.movida.connect(self._guardar_posicion_barra)
-        self._aplicar_barra(config, monitor)
         self.atajo = AtajoGlobal()
         self.atajo.pulsado.connect(self.pedir_traduccion)
         self._atajo_aplicado: tuple[str, str] | None = None
+        # Primero el atajo: alarga "Traducir · F9", y la barrita se ubica con su ancho final.
         self._aplicar_atajo(config)
+        self._aplicar_barra(config, monitor)
         self._temporizador = QTimer(self)
         self._temporizador.timeout.connect(self._revisar_configuracion)
         self._temporizador.start(INTERVALO_VIGILANCIA_MS)
@@ -187,6 +188,9 @@ class AppPanel(QObject):
         """Ubica la barrita donde dice [control] (dentro del monitor de [captura]) y la
         muestra si está activa."""
         control = config.control
+        # Primero el estado (en manual aparece Traducir): la posición se recorta con el
+        # ancho final, si no la barrita crecería fuera del monitor.
+        self._mostrar_estado_barra()
         pantalla = pantalla_del_monitor(monitor)
         escala = pantalla.devicePixelRatio()
         origen = pantalla.geometry().topLeft()
@@ -199,7 +203,6 @@ class AppPanel(QObject):
             escala,
         )
         self.barra.setVisible(control.barra and not self._overlay_suspendido)
-        self._mostrar_estado_barra()
 
     def _aplicar_atajo(self, config: Configuracion) -> None:
         """En manual registra el atajo; en automático lo quita, para que la tecla llegue al

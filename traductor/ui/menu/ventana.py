@@ -6,6 +6,7 @@ La barra dice si el último cambio se guardó y si el servidor ya lo aplicó
 
 from __future__ import annotations
 
+import re
 from dataclasses import asdict
 from pathlib import Path
 from typing import Protocol
@@ -32,13 +33,30 @@ TEXTO_APLICADO = "✓ El servidor lo aplicó"
 TEXTO_SIN_CONEXION = "Servidor sin conexión: guardado en config.toml"
 TITULO = "Traductor · Ajustes"
 MODOS_LEGIBLES = {"automatico": "Automático", "manual": "Manual"}
-# A qué pestaña lleva un error, según de qué habla (la primera que coincide).
+# A qué pestaña lleva un error: la sección que nombra ("Reduce [preprocesado].escala")
+# y, si no nombra ninguna, lo que menciona (la primera que coincide). Las secciones
+# que el menú no edita ([ocr], [argos], [servidor], [perfil]) no llevan a ninguna.
+PESTANA_DE_SECCION = {
+    "captura": "Pantalla",
+    "overlay": "Pantalla",
+    "control": "Juego",
+    "preprocesado": "Lectura",
+    "bucle": "Lectura",
+    "traduccion": "Traducción",
+    "ollama": "Traducción",
+}
 PALABRAS_DE_PESTANA = (
-    ("Pantalla", ("monitor", "región", "region", "captura", "overlay")),
-    ("Traducción", ("ollama", "argos", "modelo", "tradu", "caché")),
-    ("Juego", ("atajo", "[control]")),
-    ("Lectura", ("ocr", "idioma", "preprocesado", "bucle")),
+    ("Pantalla", ("monitor", "región", "overlay")),
+    ("Juego", ("atajo", "barrita")),
+    ("Traducción", ("ollama", "argos", "modelo", "caché")),
+    ("Lectura", ("ocr", "preprocesado")),
 )
+SIN_PESTANA = ("idioma",)
+"""El idioma del OCR se instala en Windows ("Idioma y región" no es la región de captura)."""
+# Una ruta llega hasta los dos puntos que la siguen; no se mira ("...\TRADUCTOR\config.toml"
+# no habla de la traducción).
+_RUTA = re.compile(r"[A-Za-z]:\\[^:\n]*")
+_SECCION = re.compile(r"\[(\w+)\]")
 # Secciones que edita el menú; "Deshacer cambios" solo toca estas.
 SECCIONES_EDITABLES = (
     "captura", "overlay", "preprocesado", "bucle", "traduccion", "ollama", "control"
@@ -103,6 +121,20 @@ QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 QWidget:disabled { color: #5e574a; }
 QPushButton#peligro:disabled { color: #5e574a; }
 """
+
+
+def pestana_del_error(error: str) -> str | None:
+    """Nombre de la pestaña donde se arregla el error, o None si no es ninguna."""
+    texto = _RUTA.sub("", error).casefold()
+    seccion = _SECCION.search(texto)
+    if seccion is not None:
+        return PESTANA_DE_SECCION.get(seccion.group(1))
+    if any(palabra in texto for palabra in SIN_PESTANA):
+        return None
+    return next(
+        (pestana for pestana, palabras in PALABRAS_DE_PESTANA if any(p in texto for p in palabras)),
+        None,
+    )
 
 
 class PestanaMenu(Protocol):
@@ -296,17 +328,9 @@ class VentanaAjustes(QWidget):
 
     def _marcar_pestana(self, error: str | None) -> None:
         """⚠ en la pestaña donde se arregla el error y un botón para ir a ella."""
-        destino = None
-        if error:
-            minusculas = error.casefold()
-            destino = next(
-                (
-                    nombre
-                    for nombre, palabras in PALABRAS_DE_PESTANA
-                    if nombre in self._nombres and any(palabra in minusculas for palabra in palabras)
-                ),
-                None,
-            )
+        destino = pestana_del_error(error) if error else None
+        if destino not in self._nombres:
+            destino = None
         self._pestana_del_error = destino
         for indice, nombre in enumerate(self._nombres):
             self._pestanas_qt.setTabText(indice, f"⚠ {nombre}" if nombre == destino else nombre)

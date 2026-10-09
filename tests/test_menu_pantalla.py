@@ -298,3 +298,62 @@ def test_los_textos_hablan_como_el_jugador(menu):
     assert {"Ubicación", "Tamaño de letra", "Opacidad del fondo"} <= textos
     assert f"{config.overlay.tamano_letra} px" in textos  # con su unidad
     assert "Fondo" not in textos
+
+
+# ---- A qué pestaña lleva cada error (mensajes reales del proyecto) ----
+
+RUTA_COMO_LA_DEL_USUARIO = r"C:\Users\Ana\OneDrive\proyectos\TRADUCTOR\config.toml"
+
+
+@pytest.mark.parametrize(
+    ("error", "pestana"),
+    [
+        # Problemas del archivo: ninguna pestaña los arregla (y "TRADUCTOR" no es Traducción).
+        (f"Error de sintaxis en {RUTA_COMO_LA_DEL_USUARIO}: Expected '=' (at line 5, column 3)", None),
+        (f"No se pudo leer {RUTA_COMO_LA_DEL_USUARIO}: [WinError 32] El proceso no tiene acceso", None),
+        (f"{RUTA_COMO_LA_DEL_USUARIO} no está guardado en UTF-8: 'utf-8' codec can't decode", None),
+        (f"No se pudo guardar: No se pudo escribir {RUTA_COMO_LA_DEL_USUARIO}.tmp: Permission denied", None),
+        ("No se pudo guardar el perfil «Witcher 3»: No se pudo escribir "
+         r"C:\Users\Ana\TRADUCTOR\perfiles\Witcher 3.toml.tmp: denied", None),
+        # El idioma del OCR se instala en Windows ("Idioma y región" no es la región de captura).
+        ('No se pudo aplicar la configuración: El OCR de Windows para el idioma "en-US" no está '
+         "instalado.\n  1) Configuración > Hora e idioma > Idioma y región > Agregar un idioma", None),
+        ("[ocr].idioma debe ser un texto no vacío (valor recibido: '')", None),
+        ("[servidor].puerto debe ser mayor o igual a 1024 (valor recibido: 80)", None),
+        # La sección nombrada manda, aunque el mensaje empiece por "La captura se detuvo".
+        ("La captura se detuvo: La imagen mide 12000x1040 y el OCR de Windows acepta como máximo "
+         "10000 px por lado. Reduce [preprocesado].escala o el tamaño de la región.", "Lectura"),
+        ("[overlay].alto debe ser mayor o igual a 40 (valor recibido: 10)", "Pantalla"),
+        ("[bucle].intervalo_ms debe ser mayor o igual a 50 (valor recibido: 10)", "Lectura"),
+        ("[control].atajo: Atajo no válido 'Q': una letra o un número solos no valen", "Juego"),
+        # Sin sección, por lo que nombra.
+        ("No existe el monitor 2. Monitores disponibles: 1", "Pantalla"),
+        ("La captura se detuvo: La región (100, 100) de 800x200 termina en (900, 300) y se sale "
+         "del monitor 1, que mide 640x480", "Pantalla"),
+        ("El atajo F9 ya lo usa otro programa", "Juego"),
+        ("No se pudo aplicar la configuración: No se encontró el modelo de Argos", "Traducción"),
+    ],
+)
+def test_cada_error_lleva_a_la_pestana_donde_se_arregla(error, pestana):
+    from traductor.ui.menu.ventana import pestana_del_error
+
+    assert pestana_del_error(error) == pestana
+
+
+def test_el_monitor_no_conectado_no_se_puede_volver_a_elegir(app, ruta):
+    # Están el 1 y el 3; config.toml pide el 2.
+    monitores = [MONITORES[0], Monitor(numero=3, izquierda=3840, arriba=0, ancho=2560, alto=1080)]
+    config = cargar_configuracion(ruta)
+    escritor = EscritorConfig(ruta)
+    pestana = PestanaPantalla(escritor, monitores)
+    try:
+        pestana.cargar(replace(config, captura=replace(config.captura, monitor=2)))
+        assert not pestana.monitor.model().item(pestana.monitor.findData(2)).isEnabled()
+        pestana.monitor.setCurrentIndex(pestana.monitor.findData(3))
+        escritor.escribir_ya()
+        assert cargar_configuracion(ruta).captura.monitor == 3
+        pestana.monitor.setCurrentIndex(pestana.monitor.findData(2))  # a la fuerza
+        escritor.escribir_ya()
+        assert cargar_configuracion(ruta).captura.monitor == 3  # no escribe el 1 en silencio
+    finally:
+        pestana.close()

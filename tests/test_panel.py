@@ -865,3 +865,15 @@ def test_con_el_atajo_ocupado_la_barra_no_lo_promete(panel):
         assert panel.barra.boton_traducir.text() == "Traducir"
     finally:
         otro.quitar()
+
+
+def test_al_pasar_a_manual_la_barra_crece_sin_salirse_del_monitor(panel):
+    # En automático, pegada al borde derecho; en manual aparece "Traducir · atajo".
+    monitor = buscar_monitor(panel.config.captura.monitor)
+    pantalla = panel_modulo.pantalla_del_monitor(monitor)
+    panel.aplicar_configuracion(
+        con_control(panel.config, modo="automatico", barra_izquierda=monitor.ancho, barra_arriba=0)
+    )
+    panel.aplicar_configuracion(con_control(panel.config, modo="manual", atajo=ATAJO_DE_PRUEBA))
+    assert panel.barra.boton_traducir.isVisibleTo(panel.barra)
+    assert panel.barra.geometry().right() <= pantalla.geometry().right()

@@ -168,6 +168,9 @@ class PestanaPantalla(QWidget):
             self.monitor.addItem(f"{monitor.numero} · {monitor.ancho}×{monitor.alto}", monitor.numero)
         if self.monitor.findData(elegido) < 0:
             self.monitor.addItem(f"{elegido} · no conectado", elegido)
+            # Se ve como el elegido, pero no se puede volver a elegir: no hay región que
+            # calcular para un monitor que no está.
+            self.monitor.model().item(self.monitor.count() - 1).setEnabled(False)
         self.monitor.setCurrentIndex(self.monitor.findData(elegido))
 
     def _mostrar_region(self, captura: ConfigCaptura) -> None:
@@ -204,6 +207,8 @@ class PestanaPantalla(QWidget):
     def _al_cambiar_monitor(self, _indice: int) -> None:
         if self._cargando or self._config is None:
             return
+        if self.monitor.currentData() not in {monitor.numero for monitor in self._monitores}:
+            return  # el "no conectado": _monitor_actual() daría otro y se escribiría ese
         monitor = self._monitor_actual()
         actual = self._config.captura
         # La región tiene que entrar en el monitor nuevo; se calcula entera antes de

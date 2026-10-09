@@ -17,7 +17,9 @@
       <span class="marca-idiomas">EN → ES</span>
     </h1>
 
-    <div class="estado" id="estado" data-estado="conectando" role="status">
+    <!-- Sin role="status": el lector oye las traducciones (#anuncio) y las fallas (#alerta),
+         no cada "Leyendo…". -->
+    <div class="estado" id="estado" data-estado="conectando">
       <span class="estado-luz" aria-hidden="true"></span>
       <span id="estado-texto">Conectando…</span>
     </div>
