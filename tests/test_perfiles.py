@@ -1,0 +1,128 @@
+"""Pruebas de los archivos de perfiles (lógica sin Qt)."""
+
+import pytest
+
+from tests.ayudantes import CONFIG_VALIDA
+from traductor.configuracion import CLAVES_POR_SECCION, ErrorConfiguracion
+from traductor.perfiles import (
+    borrar_perfil,
+    carpeta_de_perfiles,
+    existe_perfil,
+    guardar_perfil,
+    leer_perfil,
+    listar_perfiles,
+    renombrar_perfil,
+    secciones_de_perfil,
+    validar_nombre,
+)
+
+
+@pytest.fixture
+def carpeta(tmp_path):
+    return tmp_path / "perfiles"
+
+
+def test_carpeta_de_perfiles_junto_a_config(tmp_path):
+    assert carpeta_de_perfiles(tmp_path / "config.toml") == tmp_path / "perfiles"
+
+
+@pytest.mark.parametrize(
+    "nombre, normal",
+    [
+        ("Witcher 3", "Witcher 3"),
+        ("  Hollow Knight  ", "Hollow Knight"),
+        ("Final Fantasy VII (2020)", "Final Fantasy VII (2020)"),
+        ("a" * 40, "a" * 40),
+    ],
+)
+def test_validar_nombre_valido(nombre, normal):
+    assert validar_nombre(nombre) == normal
+
+
+@pytest.mark.parametrize(
+    "nombre",
+    ["", "   ", "a" * 41, "a/b", "a\\b", 'a"b', "con:dos", "a*", "a?", "a<b", "a|b", "fin.", ".", "..", "tab\tx"],
+)
+def test_validar_nombre_invalido(nombre):
+    with pytest.raises(ErrorConfiguracion, match="perfil"):
+        validar_nombre(nombre)
+
+
+def test_listar_sin_carpeta_es_vacio(carpeta):
+    assert listar_perfiles(carpeta) == []
+
+
+def test_listar_en_orden_alfabetico_sin_mayusculas(carpeta):
+    for nombre in ("gamma", "Beta", "alfa"):
+        guardar_perfil(carpeta, nombre, {"bucle": {"intervalo_ms": 200}})
+    assert listar_perfiles(carpeta) == ["alfa", "Beta", "gamma"]
+
+
+def test_guardar_y_leer(carpeta):
+    valores = secciones_de_perfil(CONFIG_VALIDA)
+    assert guardar_perfil(carpeta, "Witcher 3", valores) is True
+    assert guardar_perfil(carpeta, "Witcher 3", valores) is False  # sin cambios no escribe
+    assert leer_perfil(carpeta, "Witcher 3") == valores
+    texto = (carpeta / "Witcher 3.toml").read_text(encoding="utf-8")
+    assert texto.startswith('# Perfil "Witcher 3" del traductor.')
+
+
+def test_secciones_de_perfil_sin_servidor_ni_perfil_y_rutas_relativas():
+    texto = CONFIG_VALIDA + '\n[control]\nmodo = "manual"\n\n[perfil]\nactivo = "X"\n'
+    valores = secciones_de_perfil(texto)
+    assert set(valores) == set(CLAVES_POR_SECCION) - {"servidor", "perfil"}
+    assert valores["traduccion"]["ruta_cache"] == "cache/traducciones.sqlite"
+    assert valores["overlay"]["tamano_letra"] == 34
+
+
+def test_leer_filtra_lo_desconocido(carpeta):
+    carpeta.mkdir()
+    (carpeta / "X.toml").write_text(
+        "[bucle]\nintervalo_ms = 300\ninventada = 1\n[servidor]\npuerto = 9000\n[rara]\na = 1\n",
+        encoding="utf-8",
+    )
+    assert leer_perfil(carpeta, "X") == {"bucle": {"intervalo_ms": 300}}
+
+
+def test_leer_inexistente_o_invalido_es_error(carpeta):
+    with pytest.raises(ErrorConfiguracion, match="«No»"):
+        leer_perfil(carpeta, "No")
+    carpeta.mkdir()
+    (carpeta / "Roto.toml").write_text("[bucle\n", encoding="utf-8")
+    with pytest.raises(ErrorConfiguracion, match="«Roto»"):
+        leer_perfil(carpeta, "Roto")
+
+
+def test_existe_perfil_sin_distinguir_mayusculas(carpeta):
+    guardar_perfil(carpeta, "Witcher 3", {})
+    assert existe_perfil(carpeta, "witcher 3") == "Witcher 3"
+    assert existe_perfil(carpeta, "otro") is None
+
+
+def test_renombrar(carpeta):
+    guardar_perfil(carpeta, "A", {"bucle": {"intervalo_ms": 300}})
+    assert renombrar_perfil(carpeta, "A", " B ") == "B"
+    assert listar_perfiles(carpeta) == ["B"]
+    assert leer_perfil(carpeta, "B") == {"bucle": {"intervalo_ms": 300}}
+    assert (carpeta / "B.toml").read_text(encoding="utf-8").startswith('# Perfil "B"')
+
+
+def test_renombrar_solo_mayusculas(carpeta):
+    guardar_perfil(carpeta, "witcher 3", {})
+    renombrar_perfil(carpeta, "witcher 3", "Witcher 3")
+    assert listar_perfiles(carpeta) == ["Witcher 3"]
+
+
+def test_renombrar_a_uno_existente_es_error(carpeta):
+    guardar_perfil(carpeta, "A", {})
+    guardar_perfil(carpeta, "B", {})
+    with pytest.raises(ErrorConfiguracion, match="Ya hay un perfil «B»"):
+        renombrar_perfil(carpeta, "A", "b")
+    assert listar_perfiles(carpeta) == ["A", "B"]
+
+
+def test_borrar(carpeta):
+    guardar_perfil(carpeta, "A", {})
+    borrar_perfil(carpeta, "A")
+    assert listar_perfiles(carpeta) == []
+    borrar_perfil(carpeta, "A")  # ya no estaba: no falla

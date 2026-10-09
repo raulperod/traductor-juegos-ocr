@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from traductor.configuracion import (
+    CLAVES_POR_SECCION,
     RUTA_PREDETERMINADA,
     Atajo,
     ConfigArgos,
@@ -13,6 +14,7 @@ from traductor.configuracion import (
     ConfigOCR,
     ConfigOllama,
     ConfigOverlay,
+    ConfigPerfil,
     ConfigPreprocesado,
     ConfigServidor,
     ConfigTraduccion,
@@ -584,3 +586,27 @@ def test_guardar_valores_agrega_la_seccion_con_finales_crlf(tmp_path):
 def test_control_que_no_es_una_seccion_es_error(tmp_path, texto):
     with pytest.raises(ErrorConfiguracion, match=r"\[control\]"):
         cargar_configuracion_desde_texto(texto, tmp_path)
+
+
+# ---- [perfil]: el perfil activo ----
+
+
+def test_perfil_por_defecto_si_falta_la_seccion(tmp_path):
+    assert cargar_configuracion_desde_texto(CONFIG_VALIDA, tmp_path).perfil == ConfigPerfil("")
+
+
+def test_perfil_activo_se_lee(tmp_path):
+    texto = CONFIG_VALIDA + '\n[perfil]\nactivo = "Witcher 3"\n'
+    assert cargar_configuracion_desde_texto(texto, tmp_path).perfil == ConfigPerfil("Witcher 3")
+
+
+@pytest.mark.parametrize("valor", ['"a/b"', "5"])
+def test_perfil_activo_invalido(tmp_path, valor):
+    with pytest.raises(ErrorConfiguracion, match=r"\[perfil\]\.activo"):
+        cargar_configuracion_desde_texto(CONFIG_VALIDA + f"\n[perfil]\nactivo = {valor}\n", tmp_path)
+
+
+def test_claves_por_seccion():
+    assert CLAVES_POR_SECCION["control"] == ("modo", "atajo", "barra", "barra_izquierda", "barra_arriba")
+    assert CLAVES_POR_SECCION["perfil"] == ("activo",)
+    assert "servidor" in CLAVES_POR_SECCION

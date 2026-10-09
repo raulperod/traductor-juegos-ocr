@@ -138,3 +138,8 @@ barra = true
 # (se guarda sola al arrastrarla).
 barra_izquierda = 40
 barra_arriba = 40
+
+[perfil]
+# Perfil del juego en uso; los ajustes se guardan solos en perfiles/<nombre>.toml.
+# Vacío = sin perfil. Se elige en el menú (arriba de las pestañas).
+activo = ""

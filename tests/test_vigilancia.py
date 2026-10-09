@@ -110,3 +110,20 @@ def test_bloqueo_breve_sin_cambios_devuelve_la_configuracion_al_recuperarse(ruta
     assert isinstance(vigilante.revisar(), Configuracion)
     assert vigilante.hash_actual == hash_configuracion(ruta.read_bytes())
     assert vigilante.revisar() is None
+
+
+def test_texto_actual_es_el_ultimo_texto_leido(ruta, monkeypatch):
+    vigilante = VigilanteConfiguracion(ruta)
+    assert vigilante.texto_actual is None
+    vigilante.revisar()
+    assert vigilante.texto_actual == ruta.read_bytes().decode("utf-8")
+    escribir_config(ruta.parent, CONFIG_VALIDA.replace("intervalo_ms = 200", "intervalo_ms = 1"))  # inválido
+    assert isinstance(vigilante.revisar(), ErrorConfiguracion)
+    assert vigilante.texto_actual == ruta.read_bytes().decode("utf-8")
+
+    def leer_bloqueado(self):
+        raise PermissionError("archivo en uso")
+
+    monkeypatch.setattr(Path, "read_bytes", leer_bloqueado)
+    vigilante.revisar()
+    assert vigilante.texto_actual is None

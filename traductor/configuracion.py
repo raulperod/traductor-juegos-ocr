@@ -13,7 +13,7 @@ import time
 import tomllib
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
-from typing import Any
+from typing import Any, get_type_hints
 
 RUTA_PREDETERMINADA = Path(__file__).resolve().parent.parent / "config.toml"
 
@@ -50,6 +50,11 @@ MODIFICADORES_ATAJO = ("Ctrl", "Alt", "Shift", "Win")
 LIMITES_CONTROL = {"barra_izquierda": (0, 20_000), "barra_arriba": (0, 20_000)}
 # [control] llegó con el modo manual: un config.toml anterior no la tiene y se
 # carga igual con estos valores.
+# [perfil] llegó con los perfiles por juego: vacío = sin perfil.
+PERFIL_POR_DEFECTO = {"activo": ""}
+LARGO_MAXIMO_PERFIL = 40
+# Caracteres que Windows no acepta en un nombre de archivo (el perfil es un archivo).
+_PROHIBIDOS_EN_NOMBRE = set('<>:"/\\|?*') | {chr(codigo) for codigo in range(32)}
 CONTROL_POR_DEFECTO = {
     "modo": "automatico",
     "atajo": "F9",
@@ -201,6 +206,12 @@ class ConfigControl:
 
 
 @dataclass(frozen=True)
+class ConfigPerfil:
+    activo: str
+    """Perfil del juego en uso (perfiles/<activo>.toml); vacío = sin perfil."""
+
+
+@dataclass(frozen=True)
 class Atajo:
     modificadores: tuple[str, ...]
     """Los de MODIFICADORES_ATAJO, en ese orden."""
@@ -223,6 +234,14 @@ class Configuracion:
     servidor: ConfigServidor
     overlay: ConfigOverlay
     control: ConfigControl
+    perfil: ConfigPerfil
+
+
+# Las claves que conoce el traductor en cada sección (los campos de su dataclass).
+CLAVES_POR_SECCION: dict[str, tuple[str, ...]] = {
+    nombre: tuple(campo.name for campo in fields(tipo))
+    for nombre, tipo in get_type_hints(Configuracion).items()
+}
 
 
 def cargar_configuracion(ruta: Path | str = RUTA_PREDETERMINADA) -> Configuracion:
@@ -256,6 +275,7 @@ def cargar_configuracion_desde_texto(
         servidor=_leer_servidor(_obtener_seccion(datos, "servidor")),
         overlay=_leer_overlay(_obtener_seccion(datos, "overlay")),
         control=_leer_control(_seccion_opcional(datos, "control")),
+        perfil=_leer_perfil(_seccion_opcional(datos, "perfil")),
     )
 
 
@@ -273,7 +293,7 @@ def guardar_valores(ruta: Path | str, cambios: dict[str, dict[str, Valor]]) -> s
     Devuelve el hash del contenido escrito.
     """
     ruta = Path(ruta)
-    original = _leer_para_editar(ruta)
+    original = leer_texto_configuracion(ruta)
     fin_de_linea = "\r\n" if "\r\n" in original else "\n"
     lineas = original.removeprefix(BOM).splitlines(keepends=True)
     for seccion, valores in cambios.items():
@@ -283,7 +303,7 @@ def guardar_valores(ruta: Path | str, cambios: dict[str, dict[str, Valor]]) -> s
     cargar_configuracion_desde_texto(nuevo, ruta.parent, origen=str(ruta))
     _verificar_edicion(original.removeprefix(BOM), nuevo, cambios, ruta)
     datos = ((BOM if original.startswith(BOM) else "") + nuevo).encode("utf-8")
-    _escribir_atomico(ruta, datos)
+    escribir_atomico(ruta, datos)
     return hash_configuracion(datos)
 
 
@@ -308,7 +328,7 @@ def _verificar_edicion(
         )
 
 
-def _leer_para_editar(ruta: Path) -> str:
+def leer_texto_configuracion(ruta: Path) -> str:
     """El texto de config.toml; los problemas de lectura salen como ErrorConfiguracion."""
     try:
         datos = ruta.read_bytes()
@@ -332,6 +352,26 @@ def guardar_region(ruta: Path | str, region: ConfigCaptura) -> str:
 def reemplazar_preprocesado(base: ConfigPreprocesado, **cambios: Any) -> ConfigPreprocesado:
     """Devuelve una copia con los cambios indicados, validados igual que al cargar el archivo."""
     return _leer_preprocesado(asdict(base) | cambios)
+
+
+def validar_nombre(nombre: str) -> str:
+    """El nombre de un perfil sin espacios al principio ni al final. El perfil es un
+    archivo (perfiles/<nombre>.toml): no se aceptan los caracteres que Windows rechaza
+    ni un punto final (Windows lo quita del nombre del archivo)."""
+    limpio = nombre.strip()
+
+    def invalido(motivo: str) -> ErrorConfiguracion:
+        return ErrorConfiguracion(f"Nombre de perfil no válido {nombre!r}: {motivo}")
+
+    if not limpio:
+        raise invalido("está vacío")
+    if len(limpio) > LARGO_MAXIMO_PERFIL:
+        raise invalido(f"tiene más de {LARGO_MAXIMO_PERFIL} caracteres")
+    if any(caracter in _PROHIBIDOS_EN_NOMBRE for caracter in limpio):
+        raise invalido('no puede tener < > : " / \\ | ? * ni caracteres de control')
+    if limpio.endswith("."):
+        raise invalido("no puede terminar en punto")
+    return limpio
 
 
 def leer_atajo(texto: str) -> Atajo:
@@ -498,6 +538,21 @@ def _leer_control(valores: dict[str, Any]) -> ConfigControl:
     )
 
 
+def _leer_perfil(valores: dict[str, Any]) -> ConfigPerfil:
+    # _LectorSeccion.texto exige un texto no vacío; acá vacío significa "sin perfil".
+    activo = valores.get("activo", PERFIL_POR_DEFECTO["activo"])
+    if not isinstance(activo, str):
+        raise ErrorConfiguracion(
+            f"[perfil].activo debe ser un texto (valor recibido: {activo!r})"
+        )
+    if not activo.strip():
+        return ConfigPerfil("")
+    try:
+        return ConfigPerfil(validar_nombre(activo))
+    except ErrorConfiguracion as error:
+        raise ErrorConfiguracion(f"[perfil].activo: {error}") from None
+
+
 def _escribir_en_seccion(
     lineas: list[str], seccion: str, valores: dict[str, Valor], fin_de_linea: str, ruta: Path
 ) -> None:
@@ -517,7 +572,7 @@ def _escribir_en_seccion(
     for indice in range(inicio + 1, fin):
         coincidencia = _CLAVE_VALOR.match(lineas[indice])
         if coincidencia and coincidencia["clave"] in pendientes:
-            valor = _formatear_valor(pendientes.pop(coincidencia["clave"]))
+            valor = formatear_valor(pendientes.pop(coincidencia["clave"]))
             lineas[indice] = f"{coincidencia['antes']}{valor}{coincidencia['despues']}"
     if not pendientes:
         return
@@ -529,7 +584,7 @@ def _escribir_en_seccion(
     if not lineas[ultima - 1].endswith(("\n", "\r")):
         lineas[ultima - 1] += fin_de_linea
     lineas[ultima:ultima] = [
-        f"{clave} = {_formatear_valor(valor)}{fin_de_linea}" for clave, valor in pendientes.items()
+        f"{clave} = {formatear_valor(valor)}{fin_de_linea}" for clave, valor in pendientes.items()
     ]
 
 
@@ -543,10 +598,10 @@ def _agregar_seccion(
     if lineas and lineas[-1].strip():
         lineas.append(fin_de_linea)
     lineas.append(f"[{seccion}]{fin_de_linea}")
-    lineas.extend(f"{clave} = {_formatear_valor(valor)}{fin_de_linea}" for clave, valor in valores.items())
+    lineas.extend(f"{clave} = {formatear_valor(valor)}{fin_de_linea}" for clave, valor in valores.items())
 
 
-def _formatear_valor(valor: Valor) -> str:
+def formatear_valor(valor: Valor) -> str:
     if isinstance(valor, bool):
         return "true" if valor else "false"
     if isinstance(valor, (int, float)):
@@ -556,7 +611,7 @@ def _formatear_valor(valor: Valor) -> str:
     raise TypeError(f"Tipo de valor no soportado en config.toml: {type(valor).__name__}")
 
 
-def _escribir_atomico(ruta: Path, datos: bytes) -> None:
+def escribir_atomico(ruta: Path, datos: bytes) -> None:
     temporal = ruta.with_name(ruta.name + ".tmp")
     try:
         temporal.write_bytes(datos)
