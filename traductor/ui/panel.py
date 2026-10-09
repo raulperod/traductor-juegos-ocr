@@ -403,6 +403,12 @@ class AppPanel(QObject):
         )
         self.estado_servidor.connect(self.ventana_ajustes.mostrar_estado_servidor)
         self.pestana_lectura.aviso_atajo.connect(self.ventana_ajustes.mostrar_aviso_atajo)
+        self.perfiles_actualizados.connect(self.ventana_ajustes.mostrar_perfiles)
+        barra_perfiles = self.ventana_ajustes.barra_perfiles
+        barra_perfiles.cambio_pedido.connect(self.cambiar_perfil)
+        barra_perfiles.nuevo_pedido.connect(self.crear_perfil)
+        barra_perfiles.renombrar_pedido.connect(self.renombrar_perfil)
+        barra_perfiles.borrar_pedido.connect(self.borrar_perfil)
         self.conexion_servidor.connect(self.ventana_ajustes.cambiar_conexion)
 
     def acomodar(self) -> None:

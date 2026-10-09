@@ -677,3 +677,22 @@ def test_el_guardado_automatico_usa_el_perfil_del_archivo(panel, ruta, monkeypat
     monkeypatch.setattr(panel, "_buscar_monitor", lanzar(ErrorCaptura("No existe el monitor 1")))
     guardar_valores(ruta, {"overlay": {"tamano_letra": 44}})
     esperar_qt(lambda: leer_perfil(panel.carpeta_perfiles, "A")["overlay"]["tamano_letra"] == 44, 1500)
+
+
+def test_la_barra_de_perfiles_sigue_al_panel(panel):
+    barra = panel.ventana_ajustes.barra_perfiles
+    panel.crear_perfil("A")
+    assert barra.lista.currentData() == "A"
+    assert panel.ventana_ajustes.windowTitle() == "Traductor · Ajustes — A"
+    panel.cambiar_perfil(None)
+    assert barra.lista.currentData() is None
+    assert panel.ventana_ajustes.windowTitle() == "Traductor · Ajustes"
+
+
+def test_elegir_en_la_barra_cambia_de_perfil(panel, ruta):
+    panel.crear_perfil("A")
+    perfil_b(panel)
+    panel.cambiar_perfil("A")  # la barra se actualiza con la lista nueva (A y B)
+    barra = panel.ventana_ajustes.barra_perfiles
+    barra.lista.setCurrentIndex(barra.lista.findData("B"))
+    assert cargar_configuracion(ruta).perfil.activo == "B"

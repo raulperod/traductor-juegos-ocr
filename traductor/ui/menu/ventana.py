@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 from traductor.configuracion import Configuracion, ErrorConfiguracion, cargar_configuracion
 from traductor.ui.menu.controles import cambiar_tono
 from traductor.ui.menu.escritor import EscritorConfig
+from traductor.ui.menu.perfiles import BarraPerfiles
 from traductor.ui.overlay import crear_icono, excluir_de_captura
 
 TEXTO_GUARDANDO = "Guardando…"
@@ -30,6 +31,7 @@ TEXTO_ESPERANDO = "Guardado; esperando al servidor…"
 TEXTO_APLICADO = "✓ El servidor lo aplicó"
 TEXTO_SIN_CONEXION = "Servidor sin conexión: guardado en config.toml"
 # Secciones que edita el menú; "Restaurar al abrir" solo toca estas.
+TITULO = "Traductor · Ajustes"
 SECCIONES_EDITABLES = (
     "captura", "overlay", "preprocesado", "bucle", "traduccion", "ollama", "control"
 )
@@ -95,7 +97,7 @@ class VentanaAjustes(QWidget):
         pestanas: list[tuple[str, PestanaMenu]],
     ) -> None:
         super().__init__()
-        self.setWindowTitle("Traductor · Ajustes")
+        self.setWindowTitle(TITULO)
         self.setWindowIcon(crear_icono())
         # Encima del juego mientras se ajusta; se cierra o se minimiza como cualquier ventana.
         self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint)
@@ -116,6 +118,8 @@ class VentanaAjustes(QWidget):
         self._error_local: str | None = None
         self._aviso_atajo: str | None = None
 
+        # Arriba de las pestañas: el perfil del juego se ve y se cambia desde cualquiera.
+        self.barra_perfiles = BarraPerfiles()
         pestanas_qt = QTabWidget()
         for nombre, pestana in pestanas:
             pestanas_qt.addTab(pestana, nombre)
@@ -129,6 +133,7 @@ class VentanaAjustes(QWidget):
         barra.addWidget(self._etiqueta_estado, 1)
         barra.addWidget(self.boton_restaurar)
         diseno = QVBoxLayout(self)
+        diseno.addWidget(self.barra_perfiles)
         diseno.addWidget(pestanas_qt, 1)
         diseno.addLayout(barra)
 
@@ -152,6 +157,11 @@ class VentanaAjustes(QWidget):
             self._config = config
             return
         self.cargar(config)
+
+    def mostrar_perfiles(self, perfiles: list[str], activo: str | None) -> None:
+        """La lista de perfiles y el activo, también en el título de la ventana."""
+        self.barra_perfiles.mostrar(perfiles, activo)
+        self.setWindowTitle(f"{TITULO} — {activo}" if activo else TITULO)
 
     def cambiar_de_perfil(self, config: Configuracion) -> None:
         """Se eligió otro perfil: todas las pestañas muestran sus valores y "Restaurar al

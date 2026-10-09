@@ -73,6 +73,7 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
 | `traductor/servidor.py` | `crear_app()`: FastAPI con `/` (página) y `/ws`; al arrancar lanza las tareas de captura (continua en automático; en manual, `ControlCaptura` y una ráfaga por pedido), traducción (en orden, de a una) y, con una `Recarga`, vigilancia de `config.toml`. |
 | `traductor/en_vivo.py` | `CapturaEnVivo` (captura → OCR → estabilizador, `aplicar(config)` sin cortar; `leer_una_vez()`, la ráfaga del modo manual), `ReferenciaTraductor` (traductor intercambiable), `secciones_cambiadas`, `lineas_de_contexto`. |
 | `traductor/avisos.py` | `avisar()` y `ejecutar_con_avisos()`: mensajes al usuario en la consola o, sin consola (`pythonw.exe`), en una ventana de aviso. |
+| `traductor/perfiles.py` | Perfiles por juego (lógica sin Qt): `perfiles/<nombre>.toml` con las secciones de `config.toml` salvo `[servidor]` y `[perfil]`; listar, guardar (solo si cambió), leer, renombrar, borrar, `existe_perfil` (sin distinguir mayúsculas) y `secciones_de_perfil`. |
 | `traductor/vigilancia.py` | `VigilanteConfiguracion.revisar()`: configuración nueva, error o `None` si el contenido (hash) no cambió. |
 | `traductor/web/` | Página sin frameworks: `index.html`, `estilos.css`, `app.js` (WebSocket con reconexión). |
 | `traductor/ui/modelo_overlay.py` | Lógica sin Qt: `EstadoOverlay` (qué mostrar según los mensajes), geometría del overlay, correspondencia monitor↔pantalla, coordenadas del selector. |
@@ -80,13 +81,13 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
 | `traductor/ui/panel.py` | `AppPanel`: el proceso de escritorio (ícono ▼ en la bandeja, menú de ajustes, overlay, barrita, atajo, cliente WebSocket); vigila `config.toml` cada 0.5 s y aplica `[captura]`/`[overlay]` al overlay y `[control]` a la barrita y al atajo. `ejecutar_panel()` abre los ajustes al arrancar. `bloquear_instancia_unica()` evita dos paneles. |
 | `traductor/ui/barra.py` | `VentanaBarra`: la barrita flotante (Auto \| Manual, Traducir, ▼ para los ajustes); siempre encima, sin tomar el foco y excluida de la captura; se arrastra y avisa su posición en píxeles físicos. |
 | `traductor/ui/atajo.py` | `AtajoGlobal`: el atajo de `[control]` con `RegisterHotKey` (WM_HOTKEY por un filtro de eventos nativos de Qt); `codigos_win32()`. |
-| `traductor/ui/menu/` | Menú de ajustes: `escritor.py` (`EscritorConfig`: junta cambios y escribe a los 500 ms), `ventana.py` (`VentanaAjustes`: pestañas, barra de estado, "Restaurar al abrir"), `pantalla.py` (pestaña Pantalla), `lectura.py` (pestaña Lectura: grupo Modo de `[control]` (modo, atajo con `QKeySequenceEdit`, barrita), `[preprocesado]` y `[bucle]` con vista previa del OCR; `TrabajadorVistaPrevia` en un QThread), `traduccion.py` (pestaña Traducción: motor, caché, Ollama con su estado y lista de modelos, prueba rápida sin caché), `controles.py` (spinboxes, área desplazable y `conectar_control`/`mostrar_valor`, que unen cada control con su clave de `config.toml`). |
+| `traductor/ui/menu/` | Menú de ajustes: `escritor.py` (`EscritorConfig`: junta cambios y escribe a los 500 ms), `ventana.py` (`VentanaAjustes`: pestañas, barra de estado, "Restaurar al abrir"), `pantalla.py` (pestaña Pantalla), `lectura.py` (pestaña Lectura: grupo Modo de `[control]` (modo, atajo con `QKeySequenceEdit`, barrita), `[preprocesado]` y `[bucle]` con vista previa del OCR; `TrabajadorVistaPrevia` en un QThread), `perfiles.py` (`BarraPerfiles`, arriba de las pestañas: elegir, nuevo, renombrar, borrar; solo pide, el panel hace el trabajo), `traduccion.py` (pestaña Traducción: motor, caché, Ollama con su estado y lista de modelos, prueba rápida sin caché), `controles.py` (spinboxes, área desplazable y `conectar_control`/`mostrar_valor`, que unen cada control con su clave de `config.toml`). |
 | `traductor/ui/acomodar.py` | Modo "Acomodar en pantalla": `MarcoEditable`/`MarcoRegion`/`MarcoOverlay` arrastrables sobre el juego y `ModoAcomodar` (Guardar/Cancelar). |
 | `traductor/ui/geometria.py` | Lógica sin Qt para arrastrar, redimensionar y mover con flechas (píxeles físicos). |
 | `traductor/ui/selector_region.py` | `SelectorRegion`: arrastrar un rectángulo sobre una captura congelada del monitor (corre su propio `QEventLoop`). |
 | `scripts/` | Scripts de prueba y diagnóstico, ejecutables directamente. |
 | `tests/` | Pruebas con pytest. |
-| `capturas/`, `modelos/`, `cache/` | Salida de scripts, modelos descargados y caché de traducciones (ignorados por git). |
+| `capturas/`, `modelos/`, `cache/`, `perfiles/` | Salida de scripts, modelos descargados, caché de traducciones y perfiles por juego (ignorados por git). |
 
 ## Convenciones
 
@@ -189,6 +190,22 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
   panel no aplica nada (tampoco el modo ni el atajo), como el servidor. El campo
   del atajo (`CampoAtajo`) graba la tecla física (código virtual de Windows): Qt
   llama "Ctrl+Shift+%" a Ctrl+Shift+5 en un teclado español.
+- **Perfiles por juego**: `config.toml` sigue siendo la configuración en uso; un
+  perfil es una copia de sus valores (tal como están escritos, con rutas
+  relativas, solo claves conocidas: `CLAVES_POR_SECCION`) en
+  `perfiles/<nombre>.toml`, salvo `[servidor]` y `[perfil]`. `[perfil].activo`
+  dice cuál está en uso (vacío = sin perfil). Cambiar de perfil (`AppPanel`):
+  primero se escribe lo pendiente del menú y se guarda el perfil activo; después,
+  una sola `guardar_valores` con los valores del elegido y `activo` (validada
+  entera: un valor inválido no cambia nada); se aplica en el acto, se recargan
+  todas las pestañas y "Restaurar al abrir" pasa a referirse al perfil nuevo.
+  Se cancela si un ajuste del menú no se pudo escribir (archivo en uso): se
+  escribiría después con otro perfil activo y quedaría en el perfil equivocado.
+  Guardado automático: cada versión nueva de `config.toml` se copia al perfil
+  activo con el texto que leyó la vigilancia (`texto_actual`) y el `activo` de
+  ese texto, no de `self.config` (que queda viejo si no se pudo aplicar); también
+  al arrancar el panel. Los nombres no distinguen mayúsculas (en Windows serían
+  el mismo archivo). Los diálogos de la barra se excluyen de la captura.
 - **Panel y menú**: un solo proceso Qt (ícono, menú, overlay y barrita); al
   arrancar se abren los ajustes y el clic izquierdo en el ▼ los vuelve a abrir. "Salir" cierra el panel e
   `iniciar_servidor.py` se detiene al ver que el panel terminó (sin consola,
@@ -261,7 +278,9 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
   algo parecido a "clave = valor"); si no, no escribe. Todo problema de
   lectura o escritura sale como `ErrorConfiguracion` (`ErrorArchivoEnUso` si
   vale reintentar). Devuelve el hash. `guardar_region()` la usa. No usar un
-  serializador TOML (borraría los comentarios).
+  serializador TOML (borraría los comentarios). `formatear_valor`,
+  `escribir_atomico` y `leer_texto_configuracion` son públicas: los perfiles
+  escriben con el mismo formato y la misma escritura atómica.
 - **Seguridad del WebSocket**: `origen_valido()` exige Origin == `http://{Host}`
   y, si se escucha solo en 127.0.0.1, que Host sea un nombre local (evita que
   otros sitios o un DNS rebinding lean los diálogos).
@@ -349,3 +368,5 @@ Pantalla, Lectura y Traducción y el modo "Acomodar en pantalla"; todo se aplica
 en vivo (`docs/superpowers/specs/2026-10-07-menu-control-design.md`).
 ✅ Modo manual con barrita flotante y atajo global, y ajustes abiertos al arrancar
 (`docs/superpowers/specs/2026-10-08-modo-manual-barra-design.md`).
+✅ Perfiles de configuración por juego, elegidos desde el menú y guardados solos
+(`docs/superpowers/specs/2026-10-08-perfiles-design.md`).
