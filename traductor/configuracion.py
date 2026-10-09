@@ -255,7 +255,7 @@ def cargar_configuracion_desde_texto(
         ollama=_leer_ollama(_obtener_seccion(datos, "ollama")),
         servidor=_leer_servidor(_obtener_seccion(datos, "servidor")),
         overlay=_leer_overlay(_obtener_seccion(datos, "overlay")),
-        control=_leer_control(datos.get("control", {})),
+        control=_leer_control(_seccion_opcional(datos, "control")),
     )
 
 
@@ -580,6 +580,16 @@ def _obtener_seccion(datos: dict[str, Any], nombre: str) -> dict[str, Any]:
     seccion = datos.get(nombre)
     if not isinstance(seccion, dict):
         raise ErrorConfiguracion(f"Falta la sección [{nombre}] en config.toml")
+    return seccion
+
+
+def _seccion_opcional(datos: dict[str, Any], nombre: str) -> dict[str, Any]:
+    """Una sección que puede faltar (llegó después: un config.toml anterior no la tiene)."""
+    seccion = datos.get(nombre, {})
+    if not isinstance(seccion, dict):
+        raise ErrorConfiguracion(
+            f"[{nombre}] debe ser una sección: una línea [{nombre}] y sus valores debajo"
+        )
     return seccion
 
 

@@ -574,3 +574,13 @@ def test_guardar_valores_agrega_la_seccion_con_finales_crlf(tmp_path):
     ruta.write_bytes(CONFIG_VALIDA.replace("\n", "\r\n").encode("utf-8"))
     guardar_valores(ruta, {"control": {"modo": "manual"}})
     assert ruta.read_bytes().endswith(b'false\r\n\r\n[control]\r\nmodo = "manual"\r\n')
+
+
+@pytest.mark.parametrize(
+    "texto",
+    ["control = 5\n" + CONFIG_VALIDA, CONFIG_VALIDA + '\n[[control]]\nmodo = "manual"\n'],
+    ids=["clave_suelta", "lista_de_tablas"],
+)
+def test_control_que_no_es_una_seccion_es_error(tmp_path, texto):
+    with pytest.raises(ErrorConfiguracion, match=r"\[control\]"):
+        cargar_configuracion_desde_texto(texto, tmp_path)
