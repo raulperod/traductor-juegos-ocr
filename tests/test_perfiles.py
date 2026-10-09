@@ -133,3 +133,41 @@ def test_leer_un_valor_que_no_es_escalar_es_error(carpeta):
     (carpeta / "Raro.toml").write_text("[overlay]\ntamano_letra = [60]\n", encoding="utf-8")
     with pytest.raises(ErrorConfiguracion, match="«Raro».*tamano_letra"):
         leer_perfil(carpeta, "Raro")
+
+
+@pytest.mark.parametrize("nombre", ["borrar\x7f", "(sin perfil)", "(SIN PERFIL)", "CON", "nul", "COM1", "lpt9", "Aux"])
+def test_validar_nombre_rechaza_control_sin_perfil_y_reservados(nombre):
+    with pytest.raises(ErrorConfiguracion, match="perfil"):
+        validar_nombre(nombre)
+
+
+def test_validar_nombre_acepta_los_que_solo_se_parecen_a_reservados():
+    assert validar_nombre("Console") == "Console"
+    assert validar_nombre("COM10") == "COM10"
+
+
+@pytest.mark.parametrize("nombre", ["../config", "..\\config", "sub/perfil", "."])
+def test_un_nombre_con_ruta_no_sale_de_la_carpeta(tmp_path, nombre):
+    carpeta = tmp_path / "perfiles"
+    carpeta.mkdir()
+    config = tmp_path / "config.toml"
+    config.write_text("[bucle]\nintervalo_ms = 200\n", encoding="utf-8")
+    with pytest.raises(ErrorConfiguracion):
+        leer_perfil(carpeta, nombre)
+    with pytest.raises(ErrorConfiguracion):
+        borrar_perfil(carpeta, nombre)
+    assert config.exists()
+
+
+def test_renombrar_no_falla_si_no_se_puede_reescribir_el_encabezado(carpeta, monkeypatch):
+    # El archivo ya cambió de nombre: un encabezado viejo es solo cosmético.
+    from traductor import perfiles
+
+    guardar_perfil(carpeta, "A", {"bucle": {"intervalo_ms": 300}})
+
+    def en_uso(ruta, datos):
+        raise ErrorConfiguracion("en uso")
+
+    monkeypatch.setattr(perfiles, "escribir_atomico", en_uso)
+    assert renombrar_perfil(carpeta, "A", "B") == "B"
+    assert listar_perfiles(carpeta) == ["B"]

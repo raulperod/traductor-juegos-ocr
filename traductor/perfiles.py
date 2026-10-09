@@ -119,7 +119,10 @@ def renombrar_perfil(carpeta: Path, viejo: str, nuevo: str) -> str:
         _archivo(carpeta, viejo).rename(_archivo(carpeta, nuevo))
     except OSError as error:
         raise ErrorConfiguracion(f"No se pudo renombrar el perfil «{viejo}»: {error}") from None
-    guardar_perfil(carpeta, nuevo, valores)  # el encabezado lleva el nombre
+    try:
+        guardar_perfil(carpeta, nuevo, valores)  # el encabezado lleva el nombre
+    except ErrorConfiguracion:
+        pass  # el archivo ya cambió de nombre; un encabezado viejo es solo cosmético
     return nuevo
 
 
@@ -132,6 +135,9 @@ def borrar_perfil(carpeta: Path, nombre: str) -> None:
 
 
 def _archivo(carpeta: Path, nombre: str) -> Path:
+    # Defensa: un nombre con una ruta ("../config") nunca sale de la carpeta.
+    if not nombre or nombre in {".", ".."} or Path(nombre).name != nombre or "/" in nombre or "\\" in nombre:
+        raise ErrorConfiguracion(f"Nombre de perfil no válido {nombre!r}")
     return carpeta / f"{nombre}.toml"
 
 

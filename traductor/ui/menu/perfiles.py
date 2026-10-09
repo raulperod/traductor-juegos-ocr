@@ -23,9 +23,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from traductor.configuracion import NOMBRE_SIN_PERFIL
 from traductor.ui.overlay import excluir_de_captura
 
-SIN_PERFIL = "(sin perfil)"
+SIN_PERFIL = NOMBRE_SIN_PERFIL
 ETIQUETA_NOMBRE = "Nombre del juego:"
 
 

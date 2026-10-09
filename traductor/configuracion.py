@@ -50,11 +50,6 @@ MODIFICADORES_ATAJO = ("Ctrl", "Alt", "Shift", "Win")
 LIMITES_CONTROL = {"barra_izquierda": (0, 20_000), "barra_arriba": (0, 20_000)}
 # [control] llegó con el modo manual: un config.toml anterior no la tiene y se
 # carga igual con estos valores.
-# [perfil] llegó con los perfiles por juego: vacío = sin perfil.
-PERFIL_POR_DEFECTO = {"activo": ""}
-LARGO_MAXIMO_PERFIL = 40
-# Caracteres que Windows no acepta en un nombre de archivo (el perfil es un archivo).
-_PROHIBIDOS_EN_NOMBRE = set('<>:"/\\|?*') | {chr(codigo) for codigo in range(32)}
 CONTROL_POR_DEFECTO = {
     "modo": "automatico",
     "atajo": "F9",
@@ -62,6 +57,18 @@ CONTROL_POR_DEFECTO = {
     "barra_izquierda": 40,
     "barra_arriba": 40,
 }
+# [perfil] llegó con los perfiles por juego: vacío = sin perfil.
+PERFIL_POR_DEFECTO = {"activo": ""}
+LARGO_MAXIMO_PERFIL = 40
+NOMBRE_SIN_PERFIL = "(sin perfil)"
+"""Cómo se muestra "sin perfil" en el menú: no puede ser el nombre de un perfil."""
+# Caracteres que Windows no acepta en un nombre de archivo (el perfil es un archivo),
+# y DEL, que dejaría el archivo del perfil ilegible para TOML.
+_PROHIBIDOS_EN_NOMBRE = set('<>:"/\\|?*') | {chr(codigo) for codigo in [*range(32), 127]}
+# Nombres de dispositivo de Windows: "CON.toml" no es un archivo en Windows 10.
+_NOMBRES_RESERVADOS = frozenset(
+    {"con", "prn", "aux", "nul", *(f"com{n}" for n in range(1, 10)), *(f"lpt{n}" for n in range(1, 10))}
+)
 
 Valor = int | float | bool | str
 BOM = "﻿"
@@ -371,6 +378,10 @@ def validar_nombre(nombre: str) -> str:
         raise invalido('no puede tener < > : " / \\ | ? * ni caracteres de control')
     if limpio.endswith("."):
         raise invalido("no puede terminar en punto")
+    if limpio.casefold() == NOMBRE_SIN_PERFIL.casefold():
+        raise invalido("es el de la opción «sin perfil»")
+    if limpio.split(".")[0].strip().casefold() in _NOMBRES_RESERVADOS:
+        raise invalido("Windows lo reserva para un dispositivo")
     return limpio
 
 
