@@ -19,6 +19,7 @@ from traductor.configuracion import (  # noqa: E402
     ErrorConfiguracion,
     cargar_configuracion,
     guardar_valores,
+    hash_configuracion,
     leer_atajo,
 )
 from traductor.ui.atajo import AtajoGlobal  # noqa: E402
@@ -31,7 +32,7 @@ from traductor.perfiles import (  # noqa: E402
     secciones_de_perfil,
 )
 from traductor.ui import panel as panel_modulo  # noqa: E402
-from traductor.ui.menu.ventana import VentanaAjustes  # noqa: E402
+from traductor.ui.menu.ventana import TEXTO_APLICADO, VentanaAjustes  # noqa: E402
 from traductor.ui.panel import AppPanel, bloquear_instancia_unica, ejecutar_panel  # noqa: E402
 
 
@@ -672,9 +673,11 @@ def test_restaurar_al_abrir_tras_cambiar_de_perfil(panel, ruta):
 
 
 def test_el_guardado_automatico_usa_el_perfil_del_archivo(panel, ruta, monkeypatch):
-    # Sin el monitor el panel no aplica nada (self.config queda viejo); el perfil igual se guarda.
-    panel.crear_perfil("A")
+    # Sin el monitor el panel no aplica nada: self.config queda sin perfil, pero el
+    # archivo dice "A" y el perfil igual se guarda.
     monkeypatch.setattr(panel, "_buscar_monitor", lanzar(ErrorCaptura("No existe el monitor 1")))
+    panel.crear_perfil("A")
+    assert panel.config.perfil.activo == ""
     guardar_valores(ruta, {"overlay": {"tamano_letra": 44}})
     esperar_qt(lambda: leer_perfil(panel.carpeta_perfiles, "A")["overlay"]["tamano_letra"] == 44, 1500)
 
@@ -696,3 +699,43 @@ def test_elegir_en_la_barra_cambia_de_perfil(panel, ruta):
     barra = panel.ventana_ajustes.barra_perfiles
     barra.lista.setCurrentIndex(barra.lista.findData("B"))
     assert cargar_configuracion(ruta).perfil.activo == "B"
+
+
+# ---- Revisión de la rama perfiles ----
+
+
+def test_un_perfil_con_un_valor_raro_avisa_y_la_lista_sigue_al_activo(panel, ruta):
+    panel.crear_perfil("A")
+    (panel.carpeta_perfiles / "Lista.toml").write_text("[overlay]\ntamano_letra = [60]\n", encoding="utf-8")
+    emitidos = []
+    panel.perfiles_actualizados.connect(lambda lista, activo: emitidos.append((lista, activo)))
+    panel.cambiar_perfil("Lista")
+    assert cargar_configuracion(ruta).perfil.activo == "A"
+    assert "tamano_letra" in panel.ventana_ajustes.texto_estado()
+    assert emitidos[-1] == (["A", "Lista"], "A")
+
+
+def test_tras_cambiar_de_perfil_la_barra_de_estado_sigue_al_servidor(panel, ruta):
+    panel.cambiar_conexion(True)
+    panel.escritor.cambiar("overlay", "tamano_letra", 40)  # un cambio del menú en la sesión
+    panel.escritor.escribir_ya()
+    panel.crear_perfil("A")
+    perfil_b(panel)
+    panel.cambiar_perfil("B")
+    estado = {"tipo": "estado", "config_aplicada": hash_configuracion(ruta.read_bytes())}
+    panel.recibir_mensaje(estado)
+    assert panel.ventana_ajustes.texto_estado() == TEXTO_APLICADO
+
+
+def test_editar_activo_a_mano_carga_ese_perfil(panel, ruta):
+    panel.crear_perfil("A")
+    perfil_b(panel)
+    guardar_valores(ruta, {"perfil": {"activo": "B"}})
+    esperar_qt(lambda: cargar_configuracion(ruta).overlay.tamano_letra == 60, 2000)
+    assert leer_perfil(panel.carpeta_perfiles, "B")["overlay"]["tamano_letra"] == 60  # B no se pisó
+    esperar_qt(lambda: panel.ventana_ajustes.barra_perfiles.lista.currentData() == "B", 1000)
+
+
+def test_activo_a_mano_con_un_nombre_nuevo_crea_el_perfil(panel, ruta):
+    guardar_valores(ruta, {"perfil": {"activo": "Nuevo"}})
+    esperar_qt(lambda: listar_perfiles(panel.carpeta_perfiles) == ["Nuevo"], 1500)

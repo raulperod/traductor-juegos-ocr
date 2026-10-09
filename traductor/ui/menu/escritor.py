@@ -77,6 +77,12 @@ class EscritorConfig(QObject):
         self.guardado.emit(hash_escrito)
         return True
 
+    def registrar_propio(self, hash_: str) -> None:
+        """Una escritura hecha por otro camino (p. ej., un cambio de perfil) cuenta como
+        propia: la barra de estado la sigue ("esperando al servidor", "aplicado")."""
+        self._propios.append(hash_)
+        self.guardado.emit(hash_)
+
     def es_propio(self, hash_: str | None) -> bool:
         """Si ese hash lo escribió este escritor (para no recargar los controles con su propio cambio).
 

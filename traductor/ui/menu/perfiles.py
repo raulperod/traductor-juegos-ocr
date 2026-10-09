@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import QEvent, QObject, Signal
 from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
@@ -89,6 +89,9 @@ class BarraPerfiles(QWidget):
         diseno.addWidget(self.boton_borrar)
 
         self.lista.currentIndexChanged.connect(lambda _indice: self.cambio_pedido.emit(self.lista.currentData()))
+        # Cada paso de la rueda sería un cambio de perfil completo (también de modelo en el
+        # servidor): con la lista cerrada, la rueda no hace nada.
+        self.lista.installEventFilter(self)
         self.boton_nuevo.clicked.connect(self._nuevo)
         self.boton_renombrar.clicked.connect(self._renombrar)
         self.boton_borrar.clicked.connect(self._borrar)
@@ -109,6 +112,11 @@ class BarraPerfiles(QWidget):
         hay_perfil = self.lista.currentData() is not None
         self.boton_renombrar.setEnabled(hay_perfil)
         self.boton_borrar.setEnabled(hay_perfil)
+
+    def eventFilter(self, objeto: QObject, evento: QEvent) -> bool:  # noqa: N802 (nombre de Qt)
+        if objeto is self.lista and evento.type() == QEvent.Type.Wheel and not self.lista.view().isVisible():
+            return True
+        return super().eventFilter(objeto, evento)
 
     def _nuevo(self) -> None:
         nombre = self._pedir_nombre(self, "Nuevo perfil", "")

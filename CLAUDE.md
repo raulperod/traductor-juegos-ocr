@@ -206,6 +206,13 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
   ese texto, no de `self.config` (que queda viejo si no se pudo aplicar); también
   al arrancar el panel. Los nombres no distinguen mayúsculas (en Windows serían
   el mismo archivo). Los diálogos de la barra se excluyen de la captura.
+  `activo` cambiado a mano con el panel abierto carga ese perfil si existe
+  (`_cambio_de_perfil_a_mano`, comparando con `_activo_conocido`); con el panel
+  cerrado no se puede distinguir de un cambio de valores y los ajustes pasan a
+  ese perfil al arrancar. Las escrituras de perfiles se registran como propias
+  del escritor (`registrar_propio`) para que la barra de estado las siga. Un
+  perfil con un valor que no es escalar (lista, fecha, tabla) es ilegible. La
+  rueda del mouse no cambia de perfil (cada paso cargaría otro modelo).
 - **Panel y menú**: un solo proceso Qt (ícono, menú, overlay y barrita); al
   arrancar se abren los ajustes y el clic izquierdo en el ▼ los vuelve a abrir. "Salir" cierra el panel e
   `iniciar_servidor.py` se detiene al ver que el panel terminó (sin consola,

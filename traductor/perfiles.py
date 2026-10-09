@@ -101,7 +101,10 @@ def leer_perfil(carpeta: Path, nombre: str) -> Valores:
         raise ErrorConfiguracion(f"No se pudo leer el perfil «{nombre}»: no existe") from None
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
         raise ErrorConfiguracion(f"No se pudo leer el perfil «{nombre}»: {error}") from None
-    return _filtrar(datos)
+    try:
+        return _filtrar(datos)
+    except ErrorConfiguracion as error:
+        raise ErrorConfiguracion(f"No se pudo leer el perfil «{nombre}»: {error}") from None
 
 
 def renombrar_perfil(carpeta: Path, viejo: str, nuevo: str) -> str:
@@ -139,6 +142,10 @@ def _filtrar(datos: dict) -> Valores:
         if seccion in SECCIONES_FUERA_DE_PERFIL or not isinstance(datos.get(seccion), dict):
             continue
         conocidas = {clave: valor for clave, valor in datos[seccion].items() if clave in claves}
+        for clave, valor in conocidas.items():
+            # Una lista, una fecha o una tabla (editado a mano) no se puede escribir en config.toml.
+            if not isinstance(valor, (bool, int, float, str)):
+                raise ErrorConfiguracion(f"[{seccion}].{clave} no es un valor simple (valor recibido: {valor!r})")
         if conocidas:
             valores[seccion] = conocidas
     return valores

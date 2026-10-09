@@ -141,5 +141,7 @@ barra_arriba = 40
 
 [perfil]
 # Perfil del juego en uso; los ajustes se guardan solos en perfiles/<nombre>.toml.
-# Vacío = sin perfil. Se elige en el menú (arriba de las pestañas).
+# Vacío = sin perfil. Se elige en el menú (arriba de las pestañas). Si lo cambias
+# aquí con el traductor abierto, se cargan los ajustes de ese perfil; con el
+# traductor cerrado, los ajustes de este archivo se guardan en él al abrirlo.
 activo = ""

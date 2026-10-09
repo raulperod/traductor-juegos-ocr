@@ -126,3 +126,10 @@ def test_borrar(carpeta):
     borrar_perfil(carpeta, "A")
     assert listar_perfiles(carpeta) == []
     borrar_perfil(carpeta, "A")  # ya no estaba: no falla
+
+
+def test_leer_un_valor_que_no_es_escalar_es_error(carpeta):
+    carpeta.mkdir()
+    (carpeta / "Raro.toml").write_text("[overlay]\ntamano_letra = [60]\n", encoding="utf-8")
+    with pytest.raises(ErrorConfiguracion, match="«Raro».*tamano_letra"):
+        leer_perfil(carpeta, "Raro")

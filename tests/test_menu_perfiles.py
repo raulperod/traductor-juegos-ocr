@@ -121,3 +121,20 @@ def test_los_dialogos_se_excluyen_de_la_captura(app, abrir):
     else:
         assert confirmar_con_dialogo(None, "A") is False
     assert afinidades == [WDA_EXCLUDEFROMCAPTURE]
+
+
+def test_la_rueda_no_cambia_de_perfil(barra):
+    from PySide6.QtCore import QPoint, QPointF, Qt
+    from PySide6.QtGui import QWheelEvent
+    from PySide6.QtWidgets import QApplication
+
+    barra.mostrar(["A", "B"], "A")
+    barra.show()
+    pedidos = []
+    barra.cambio_pedido.connect(pedidos.append)
+    rueda = QWheelEvent(
+        QPointF(5, 5), QPointF(5, 5), QPoint(0, 0), QPoint(0, -120), Qt.MouseButton.NoButton,
+        Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.NoScrollPhase, False,
+    )
+    QApplication.sendEvent(barra.lista, rueda)
+    assert pedidos == [] and barra.lista.currentData() == "A"
