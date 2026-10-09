@@ -138,10 +138,11 @@ button {
   background: var(--apagado);
 }
 
+/* Late unas veces al conectar y después queda quieta. */
 .estado[data-estado="conectado"] .estado-luz {
   background: var(--verde);
   box-shadow: 0 0 0 0 rgba(156, 196, 111, 0.6);
-  animation: latido 2.4s ease-out infinite;
+  animation: latido 2.4s ease-out 3;
 }
 
 .estado[data-estado="conectando"] .estado-luz,
@@ -185,9 +186,11 @@ button {
   transition: border-color 160ms ease, background-color 160ms ease, color 160ms ease;
 }
 
-.controles button:hover:not(:disabled) {
-  border-color: rgba(240, 164, 58, 0.55);
-  color: var(--ambar);
+@media (hover: hover) {
+  .controles button:hover:not(:disabled) {
+    border-color: rgba(240, 164, 58, 0.55);
+    color: var(--ambar);
+  }
 }
 
 .controles button:disabled {
@@ -346,12 +349,8 @@ main {
 
 .traduccion[data-pendiente] {
   font-style: italic;
-  color: transparent;
-  background: linear-gradient(90deg, var(--apagado) 0%, var(--papel-tenue) 50%, var(--apagado) 100%);
-  background-size: 200% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  animation: brillo 1.6s linear infinite;
+  color: var(--papel-tenue);
+  animation: respiro 1.2s ease-in-out infinite alternate;
 }
 
 .traduccion[data-error] {
@@ -401,7 +400,11 @@ main {
   bottom: 0.9rem;
   font-size: 0.75rem;
   color: var(--ambar);
-  animation: rebote 1.1s ease-in-out infinite;
+}
+
+/* Rebota al terminar la traducción, no todo el tiempo. */
+.siguiente.entra {
+  animation: rebote 0.9s ease-in-out 2;
 }
 
 .caja[data-vacio] .siguiente,
@@ -446,9 +449,11 @@ main {
   transition: background-color 160ms ease, border-color 160ms ease;
 }
 
-.reintentar:hover {
-  background: var(--ambar-suave);
-  border-color: var(--ambar);
+@media (hover: hover) {
+  .reintentar:hover {
+    background: var(--ambar-suave);
+    border-color: var(--ambar);
+  }
 }
 
 .caja.entra {
@@ -582,8 +587,45 @@ main {
   color: var(--ambar);
 }
 
-.ayuda summary:hover {
-  color: var(--ambar);
+@media (hover: hover) {
+  .ayuda summary:hover {
+    color: var(--ambar);
+  }
+}
+
+/* ---------- Volver a la línea actual ---------- */
+
+.ir-al-actual {
+  position: fixed;
+  left: 50%;
+  bottom: max(1.25rem, env(safe-area-inset-bottom));
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 2.75rem;
+  padding: 0.55rem 1.1rem;
+  font-family: var(--ui);
+  font-size: 0.88rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--tinta);
+  background: var(--ambar);
+  border: none;
+  border-radius: 999px;
+  box-shadow: 0 12px 28px -10px rgba(0, 0, 0, 0.85);
+  cursor: pointer;
+  transform: translateX(-50%);
+  animation: asomar 260ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.ir-al-actual[hidden] {
+  display: none;
+}
+
+.ir-al-actual svg {
+  width: 1rem;
+  height: 1rem;
 }
 
 .ayuda p {
@@ -641,9 +683,16 @@ main {
   }
 }
 
-@keyframes brillo {
+@keyframes respiro {
   to {
-    background-position: -200% 0;
+    opacity: 0.55;
+  }
+}
+
+@keyframes asomar {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 0.6rem);
   }
 }
 
@@ -671,12 +720,37 @@ main {
   }
 }
 
+/* ---------- Táctil ---------- */
+
+/* Blancos de 44 px para el dedo. */
+@media (pointer: coarse) {
+  .controles button,
+  .reintentar {
+    min-height: 2.75rem;
+  }
+
+  .controles button {
+    min-width: 2.75rem;
+  }
+}
+
 /* ---------- Pantallas angostas ---------- */
 
 @media (max-width: 640px) {
+  /* La cabecera se va al bajar: en el celular cada línea de alto cuenta. */
   .barra {
+    position: static;
     flex-wrap: wrap;
     gap: 0.6rem 1rem;
+  }
+
+  /* La línea actual bien por encima del historial. */
+  .traduccion {
+    font-size: calc(1.85rem * var(--escala));
+  }
+
+  .lista .traduccion {
+    font-size: calc(1rem * var(--escala));
   }
 
   .estado {

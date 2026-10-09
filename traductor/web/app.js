@@ -7,6 +7,7 @@ const ESCALAS = [0.8, 0.9, 1, 1.15, 1.3, 1.5, 1.75, 2];
 const ESCALA_INICIAL = 2; // índice de 1
 const CLAVE_PREFERENCIAS = "traductor.preferencias";
 const ESPERA_MAXIMA_MS = 5000;
+const MOVIMIENTO_REDUCIDO = matchMedia("(prefers-reduced-motion: reduce)");
 
 const $ = (id) => document.getElementById(id);
 
@@ -152,6 +153,7 @@ function procesar(mensaje) {
       pintarTodo({ animar: !esAmpliacion });
       pintarVisibilidad();
       anunciarActual();
+      if (!esAmpliacion && !cajaALaVista) $("ir-al-actual").hidden = false;
       break;
     }
 
@@ -353,6 +355,7 @@ function pintarActual(entrada, animar) {
 
   if (!entrada) {
     caja.dataset.vacio = "";
+    caja.style.minHeight = "";
     delete caja.dataset.traduciendo;
     delete traduccion.dataset.pendiente;
     delete traduccion.dataset.error;
@@ -363,8 +366,15 @@ function pintarActual(entrada, animar) {
   }
 
   delete caja.dataset.vacio;
+  const traduciendo = entrada.traduccion === null && !entrada.error;
+  // Mientras traduce, la caja no se encoge: cambia de alto una vez y no dos.
+  if (traduciendo && caja.dataset.traduciendo === undefined) {
+    caja.style.minHeight = `${caja.offsetHeight}px`;
+  } else if (!traduciendo) {
+    caja.style.minHeight = "";
+  }
   pintarTraduccion(traduccion, entrada);
-  if (entrada.traduccion === null && !entrada.error) {
+  if (traduciendo) {
     caja.dataset.traduciendo = "";
   } else {
     delete caja.dataset.traduciendo;
@@ -430,7 +440,8 @@ function reiniciarAnimacion(elemento) {
 
 // ---------- Lector de pantalla ----------
 
-// Un anuncio por línea, cuando su traducción termina (no el "traduciendo…").
+// Un anuncio por línea, cuando su traducción termina (no el "traduciendo…"); es
+// también el momento en que el ▼ invita a seguir, como en el juego.
 let ultimoAnuncio = "";
 
 function anunciarActual({ callado = false } = {}) {
@@ -440,8 +451,26 @@ function anunciarActual({ callado = false } = {}) {
   const clave = `${entrada.id}\n${texto}`;
   if (clave === ultimoAnuncio) return;
   ultimoAnuncio = clave;
-  if (!callado) $("anuncio").textContent = texto;
+  if (callado) return;
+  $("anuncio").textContent = texto;
+  if (!entrada.error) reiniciarAnimacion(document.querySelector(".siguiente"));
 }
+
+// ---------- Volver a la línea actual ----------
+
+let cajaALaVista = true;
+
+new IntersectionObserver(
+  ([registro]) => {
+    cajaALaVista = registro.intersectionRatio >= 0.5;
+    if (cajaALaVista) $("ir-al-actual").hidden = true;
+  },
+  { threshold: [0, 0.5, 1] },
+).observe($("actual"));
+
+$("ir-al-actual").addEventListener("click", () => {
+  window.scrollTo({ top: 0, behavior: MOVIMIENTO_REDUCIDO.matches ? "auto" : "smooth" });
+});
 
 // ---------- Inicio ----------
 
