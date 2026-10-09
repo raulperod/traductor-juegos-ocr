@@ -30,7 +30,9 @@ TEXTO_ESPERANDO = "Guardado; esperando al servidor…"
 TEXTO_APLICADO = "✓ El servidor lo aplicó"
 TEXTO_SIN_CONEXION = "Servidor sin conexión: guardado en config.toml"
 # Secciones que edita el menú; "Restaurar al abrir" solo toca estas.
-SECCIONES_EDITABLES = ("captura", "overlay", "preprocesado", "bucle", "traduccion", "ollama")
+SECCIONES_EDITABLES = (
+    "captura", "overlay", "preprocesado", "bucle", "traduccion", "ollama", "control"
+)
 
 ESTILO = """
 QWidget { background: #0e0d0b; color: #f1e8d4; font-family: "Bahnschrift", "Segoe UI";

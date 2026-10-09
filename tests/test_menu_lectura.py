@@ -10,6 +10,7 @@ import pytest
 
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="solo en Windows")
 
+from PySide6.QtGui import QKeySequence  # noqa: E402
 from PySide6.QtWidgets import QAbstractSpinBox, QTabWidget  # noqa: E402
 
 from tests.ayudantes import CONFIG_VALIDA, escribir_config  # noqa: E402
@@ -27,6 +28,7 @@ from traductor.ui.menu.lectura import (  # noqa: E402
     PestanaLectura,
     ResultadoVistaPrevia,
     TrabajadorVistaPrevia,
+    texto_de_secuencia,
 )
 from traductor.ui.menu.pantalla import PestanaPantalla  # noqa: E402
 from traductor.ui.menu.ventana import VentanaAjustes  # noqa: E402
@@ -281,3 +283,54 @@ def test_pedidos_durante_el_ocr_se_juntan_en_uno(app, ruta):
     finally:
         lectura.detener()
         lectura.close()
+
+
+# ---- Grupo Modo: automático/manual, atajo y barrita ----
+
+
+def test_el_grupo_modo_escribe_modo_y_barra(pestana, ruta):
+    pestana.modo.setCurrentIndex(pestana.modo.findData("manual"))
+    pestana.barra.setChecked(False)
+    procesar_eventos(500)
+    control = cargar_configuracion(ruta).control
+    assert (control.modo, control.barra) == ("manual", False)
+
+
+def test_un_atajo_valido_se_escribe_normalizado(pestana, ruta):
+    avisos = []
+    pestana.aviso_atajo.connect(avisos.append)
+    pestana.atajo.setKeySequence(QKeySequence("Ctrl+Shift+T"))
+    pestana.atajo.editingFinished.emit()
+    procesar_eventos(500)
+    assert cargar_configuracion(ruta).control.atajo == "Ctrl+Shift+T"
+    assert avisos == [None]
+
+
+def test_un_atajo_invalido_avisa_y_no_se_escribe(pestana, ruta):
+    avisos = []
+    pestana.aviso_atajo.connect(avisos.append)
+    pestana.atajo.setKeySequence(QKeySequence("T"))
+    pestana.atajo.editingFinished.emit()
+    procesar_eventos(500)
+    assert "Atajo no válido" in avisos[-1]
+    assert cargar_configuracion(ruta).control.atajo == "F9"
+    assert texto_de_secuencia(pestana.atajo.keySequence()) == "F9"  # vuelve al vigente
+
+
+def test_cargar_muestra_el_atajo(pestana, ruta):
+    config = cargar_configuracion(ruta)
+    pestana.cargar(replace(config, control=replace(config.control, atajo="Win+F12")))
+    assert texto_de_secuencia(pestana.atajo.keySequence()) == "Win+F12"
+
+
+def test_texto_de_secuencia_usa_win():
+    assert texto_de_secuencia(QKeySequence("Meta+F12")) == "Win+F12"
+    assert texto_de_secuencia(QKeySequence("Alt+Ctrl+F9")) == "Ctrl+Alt+F9"
+
+
+def test_mostrar_modo_no_escribe(pestana, ruta):
+    antes = ruta.read_text(encoding="utf-8")
+    pestana.mostrar_modo("manual")
+    procesar_eventos(400)
+    assert pestana.modo.currentData() == "manual"
+    assert ruta.read_text(encoding="utf-8") == antes

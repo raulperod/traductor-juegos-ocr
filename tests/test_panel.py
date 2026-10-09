@@ -8,6 +8,7 @@ import pytest
 
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="solo en Windows")
 
+from PySide6.QtCore import QTimer  # noqa: E402
 from PySide6.QtWidgets import QTabWidget  # noqa: E402
 
 from tests.ayudantes import CONFIG_VALIDA, escribir_config  # noqa: E402
@@ -17,7 +18,9 @@ from traductor.configuracion import cargar_configuracion, guardar_valores, leer_
 from traductor.ui.atajo import AtajoGlobal  # noqa: E402
 from traductor.ui.modelo_overlay import Rectangulo  # noqa: E402
 from traductor.ui.overlay import rectangulo_logico  # noqa: E402
-from traductor.ui.panel import AppPanel, bloquear_instancia_unica  # noqa: E402
+from traductor.ui import panel as panel_modulo  # noqa: E402
+from traductor.ui.menu.ventana import VentanaAjustes  # noqa: E402
+from traductor.ui.panel import AppPanel, bloquear_instancia_unica, ejecutar_panel  # noqa: E402
 
 
 # Desde que el panel registra el atajo en modo manual, las pruebas nunca deben tomar F9.
@@ -421,3 +424,39 @@ def test_cerrar_el_panel_quita_el_atajo(app, tmp_path):
         assert otro.registrar(leer_atajo(ATAJO_DE_PRUEBA)) is None
     finally:
         otro.quitar()
+
+
+# ---- Ajustes abiertos al arrancar y el grupo Modo del menú ----
+
+
+def test_ejecutar_panel_abre_los_ajustes(app, ruta, monkeypatch):
+    monkeypatch.setattr(panel_modulo.signal, "signal", lambda *args: None)  # no tocar el Ctrl+C de pytest
+    visibles = []
+
+    def revisar():
+        visibles.append(
+            any(isinstance(ventana, VentanaAjustes) and ventana.isVisible() for ventana in app.topLevelWidgets())
+        )
+        app.quit()
+
+    QTimer.singleShot(300, revisar)
+    assert ejecutar_panel(app, ruta, conectar=False) == 0
+    assert visibles == [True]
+
+
+def test_elegir_modo_en_la_barra_actualiza_el_menu(panel):
+    panel.barra.boton_manual.click()
+    assert panel.pestana_lectura.modo.currentData() == "manual"
+
+
+def test_un_atajo_invalido_en_el_menu_se_ve_en_la_barra_de_estado(panel):
+    panel.pestana_lectura.aviso_atajo.emit("Atajo no válido 'T': una letra o un número solos…")
+    assert "Atajo no válido" in panel.ventana_ajustes.texto_estado()
+
+
+def test_restaurar_al_abrir_incluye_el_modo(panel, ruta):
+    panel.abrir_ajustes()
+    panel.barra.boton_manual.click()
+    assert cargar_configuracion(ruta).control.modo == "manual"
+    panel.ventana_ajustes.boton_restaurar.click()
+    assert cargar_configuracion(ruta).control.modo == "automatico"

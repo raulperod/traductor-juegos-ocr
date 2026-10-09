@@ -1,7 +1,8 @@
 """Panel: el proceso de escritorio con el ícono de la bandeja, el menú y el overlay.
 
-- El ícono ▼ de la bandeja abre el menú de ajustes (clic izquierdo) y tiene un
-  menú contextual: Ajustes…, Mostrar/ocultar overlay (temporal) y Salir.
+- Al arrancar abre el menú de ajustes. El ícono ▼ de la bandeja lo vuelve a abrir
+  (clic izquierdo) y tiene un menú contextual: Ajustes…, Mostrar/ocultar overlay
+  (temporal) y Salir.
 - Vigila config.toml (cada 0.5 s) y aplica [overlay] y [captura] al overlay en vivo.
 - Recibe los diálogos del servidor por WebSocket y los muestra en el overlay.
 - Muestra la barrita ([control]): el modo Auto/Manual y el botón Traducir, que
@@ -270,6 +271,7 @@ class AppPanel(QObject):
             lambda nueva: self.ventana_ajustes.cambio_externo(nueva, self.vigilante.hash_actual)
         )
         self.estado_servidor.connect(self.ventana_ajustes.mostrar_estado_servidor)
+        self.pestana_lectura.aviso_atajo.connect(self.ventana_ajustes.mostrar_aviso_atajo)
         self.conexion_servidor.connect(self.ventana_ajustes.cambiar_conexion)
 
     def acomodar(self) -> None:
@@ -379,6 +381,8 @@ class AppPanel(QObject):
         """Modo elegido en la barrita: se escribe enseguida, sin el retardo del menú."""
         self.escritor.cambiar("control", "modo", modo)
         self.escritor.escribir_ya()
+        # El menú no se recarga con un cambio propio (es_propio): se le avisa aparte.
+        self.pestana_lectura.mostrar_modo(modo)
         self.aplicar_configuracion(replace(self.config, control=replace(self.config.control, modo=modo)))
 
     def _guardar_posicion_barra(self, izquierda: int, arriba: int) -> None:
@@ -443,14 +447,18 @@ class AppPanel(QObject):
         self.icono.hide()
 
 
-def ejecutar_panel(app: QApplication, ruta_config: Path) -> int:
-    """Crea el panel y corre el bucle de Qt hasta Salir o Ctrl+C."""
+def ejecutar_panel(app: QApplication, ruta_config: Path, conectar: bool = True) -> int:
+    """Crea el panel, abre los ajustes y corre el bucle de Qt hasta Salir o Ctrl+C.
+
+    conectar=False no se conecta al servidor (pruebas).
+    """
     try:
         config = cargar_configuracion(ruta_config)
-        panel = AppPanel(app, ruta_config, config)
+        panel = AppPanel(app, ruta_config, config, conectar=conectar)
     except (ErrorConfiguracion, ErrorCaptura) as error:
         avisar(f"Error: {error}")
         return 1
+    panel.abrir_ajustes()
 
     # Qt no deja que Python procese Ctrl+C mientras corre su bucle: un temporizador
     # le devuelve el control cada tanto.
