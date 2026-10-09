@@ -13,7 +13,8 @@ from PySide6.QtWidgets import QTabWidget  # noqa: E402
 from tests.ayudantes import CONFIG_VALIDA, escribir_config  # noqa: E402
 from tests.conftest import esperar_qt, procesar_eventos  # noqa: E402
 from traductor.captura import buscar_monitor  # noqa: E402
-from traductor.configuracion import cargar_configuracion, guardar_valores  # noqa: E402
+from traductor.configuracion import cargar_configuracion, guardar_valores, leer_atajo  # noqa: E402
+from traductor.ui.atajo import AtajoGlobal  # noqa: E402
 from traductor.ui.modelo_overlay import Rectangulo  # noqa: E402
 from traductor.ui.overlay import rectangulo_logico  # noqa: E402
 from traductor.ui.panel import AppPanel, bloquear_instancia_unica  # noqa: E402
@@ -369,3 +370,54 @@ def test_el_selector_oculta_la_barra_y_la_restaura(panel, monkeypatch):
     panel.elegir_sobre_captura()
     assert visible_durante == [False]
     assert panel.barra.isVisible()
+
+
+# ---- El atajo global ----
+
+ATAJO_DE_PRUEBA = "Ctrl+Alt+Shift+F24"
+
+
+def test_el_atajo_se_registra_solo_en_manual(panel):
+    con_atajo = con_control(panel.config, atajo=ATAJO_DE_PRUEBA)
+    panel.aplicar_configuracion(con_atajo)
+    assert panel.atajo.registrado is None
+    panel.aplicar_configuracion(con_control(con_atajo, modo="manual"))
+    assert str(panel.atajo.registrado) == ATAJO_DE_PRUEBA
+    panel.aplicar_configuracion(con_atajo)
+    assert panel.atajo.registrado is None
+
+
+def test_el_atajo_pulsado_pide_la_traduccion(panel):
+    enviados = cliente_falso(panel)
+    panel.aplicar_configuracion(con_control(panel.config, modo="manual"))
+    panel.cambiar_conexion(True)
+    panel.atajo.pulsado.emit()
+    assert enviados == [{"tipo": "traducir_ahora"}]
+
+
+def test_atajo_ocupado_se_avisa_en_el_menu_y_en_la_barra(panel):
+    otro = AtajoGlobal()
+    assert otro.registrar(leer_atajo(ATAJO_DE_PRUEBA)) is None
+    try:
+        panel.aplicar_configuracion(con_control(panel.config, modo="manual", atajo=ATAJO_DE_PRUEBA))
+        assert "ya lo usa otro programa" in panel.ventana_ajustes.texto_estado()
+        assert "ya lo usa otro programa" in panel.barra.toolTip()
+        panel.aplicar_configuracion(con_control(panel.config, modo="automatico"))
+        assert "ya lo usa" not in panel.ventana_ajustes.texto_estado()
+        assert "ya lo usa" not in panel.barra.toolTip()
+    finally:
+        otro.quitar()
+
+
+def test_cerrar_el_panel_quita_el_atajo(app, tmp_path):
+    ruta = escribir_config(
+        tmp_path, CONFIG_VALIDA + f'\n[control]\nmodo = "manual"\natajo = "{ATAJO_DE_PRUEBA}"\n'
+    )
+    panel = AppPanel(app, ruta, cargar_configuracion(ruta), conectar=False)
+    assert str(panel.atajo.registrado) == ATAJO_DE_PRUEBA
+    panel.cerrar()
+    otro = AtajoGlobal()
+    try:
+        assert otro.registrar(leer_atajo(ATAJO_DE_PRUEBA)) is None
+    finally:
+        otro.quitar()

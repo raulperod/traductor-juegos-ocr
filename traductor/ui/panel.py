@@ -6,6 +6,7 @@
 - Recibe los diálogos del servidor por WebSocket y los muestra en el overlay.
 - Muestra la barrita ([control]): el modo Auto/Manual y el botón Traducir, que
   manda el pedido de traducción al servidor por el mismo WebSocket.
+- En modo manual registra el atajo global de [control], que hace lo mismo que Traducir.
 """
 
 from __future__ import annotations
@@ -32,8 +33,10 @@ from traductor.configuracion import (
     Configuracion,
     ErrorConfiguracion,
     cargar_configuracion,
+    leer_atajo,
 )
 from traductor.ui.acomodar import ModoAcomodar
+from traductor.ui.atajo import AtajoGlobal
 from traductor.ui.barra import VentanaBarra
 from traductor.ui.menu.escritor import EscritorConfig
 from traductor.ui.menu.lectura import PestanaLectura, TrabajadorVistaPrevia
@@ -124,6 +127,10 @@ class AppPanel(QObject):
         self.barra.ajustes_pedidos.connect(self.abrir_ajustes)
         self.barra.movida.connect(self._guardar_posicion_barra)
         self._aplicar_barra(config, monitor)
+        self.atajo = AtajoGlobal()
+        self.atajo.pulsado.connect(self.pedir_traduccion)
+        self._atajo_aplicado: tuple[str, str] | None = None
+        self._aplicar_atajo(config)
         self._temporizador = QTimer(self)
         self._temporizador.timeout.connect(self._revisar_configuracion)
         self._temporizador.start(INTERVALO_VIGILANCIA_MS)
@@ -138,8 +145,10 @@ class AppPanel(QObject):
     # ---- Configuración ----
 
     def aplicar_configuracion(self, config: Configuracion) -> None:
-        """Aplica [captura] y [overlay] al overlay en vivo (y la región a la vista previa)."""
+        """Aplica [captura] y [overlay] al overlay en vivo (y la región a la vista previa),
+        y [control] a la barrita y al atajo."""
         self.pestana_lectura.usar_captura(config.captura)
+        self._aplicar_atajo(config)
         try:
             monitor = self._buscar_monitor(config.captura.monitor)
         except ErrorCaptura as error:
@@ -176,6 +185,21 @@ class AppPanel(QObject):
         )
         self.barra.setVisible(control.barra and not self._overlay_suspendido)
         self._mostrar_estado_barra()
+
+    def _aplicar_atajo(self, config: Configuracion) -> None:
+        """En manual registra el atajo; en automático lo quita, para que la tecla llegue al
+        juego. Si no se pudo registrar, lo vuelve a intentar con el próximo cambio."""
+        deseado = (config.control.modo, config.control.atajo)
+        if deseado == self._atajo_aplicado:
+            return
+        motivo = None
+        if config.control.modo == "manual":
+            motivo = self.atajo.registrar(leer_atajo(config.control.atajo))
+        else:
+            self.atajo.quitar()
+        self._atajo_aplicado = deseado if motivo is None else None
+        self.ventana_ajustes.mostrar_aviso_atajo(motivo)
+        self.barra.avisar(motivo)
 
     def _mostrar_estado_barra(self) -> None:
         self.barra.mostrar_estado(self.config.control.modo, self._estado.conectado, self._leyendo)
@@ -406,6 +430,7 @@ class AppPanel(QObject):
     def cerrar(self) -> None:
         """Detiene la conexión y la vigilancia y cierra las ventanas."""
         self._temporizador.stop()
+        self.atajo.quitar()
         self.pestana_lectura.detener()
         if self.modo_acomodar is not None:
             self.modo_acomodar.cancelar()

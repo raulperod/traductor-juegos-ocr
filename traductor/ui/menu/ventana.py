@@ -112,6 +112,7 @@ class VentanaAjustes(QWidget):
         self._guardando = False
         self._fallo: str | None = None
         self._error_local: str | None = None
+        self._aviso_atajo: str | None = None
 
         pestanas_qt = QTabWidget()
         for nombre, pestana in pestanas:
@@ -201,6 +202,11 @@ class VentanaAjustes(QWidget):
         self._error_local = mensaje
         self._pintar_estado()
 
+    def mostrar_aviso_atajo(self, mensaje: str | None) -> None:
+        """El atajo no se pudo registrar o no es válido; None lo retira."""
+        self._aviso_atajo = mensaje
+        self._pintar_estado()
+
     def texto_estado(self) -> str:
         return self._etiqueta_estado.text()
 
@@ -228,8 +234,8 @@ class VentanaAjustes(QWidget):
             texto, tono = f"No se pudo guardar: {self._fallo}", "error"
         elif self._guardando:
             texto, tono = TEXTO_GUARDANDO, ""
-        elif self._error_local:
-            texto, tono = f"⚠ {self._error_local}", "error"
+        elif self._error_local or self._aviso_atajo:
+            texto, tono = f"⚠ {self._error_local or self._aviso_atajo}", "error"
         elif self._conectado is False:
             texto, tono = TEXTO_SIN_CONEXION, "aviso"
         elif error_servidor:
