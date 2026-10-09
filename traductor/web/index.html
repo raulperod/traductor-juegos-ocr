@@ -11,29 +11,43 @@
 </head>
 <body>
   <header class="barra">
-    <div class="marca">
+    <h1 class="marca">
       <span class="marca-signo" aria-hidden="true">▼</span>
       <span>Traductor</span>
       <span class="marca-idiomas">EN → ES</span>
-    </div>
+    </h1>
 
-    <div class="estado" id="estado" data-estado="conectando" role="status" aria-live="polite">
+    <div class="estado" id="estado" data-estado="conectando" role="status">
       <span class="estado-luz" aria-hidden="true"></span>
       <span id="estado-texto">Conectando…</span>
     </div>
 
     <div class="controles" role="group" aria-label="Opciones de lectura">
-      <button type="button" id="boton-menos" title="Letra más pequeña (tecla −)" aria-label="Letra más pequeña">A−</button>
-      <button type="button" id="boton-mas" title="Letra más grande (tecla +)" aria-label="Letra más grande">A+</button>
-      <button type="button" id="boton-original" title="Mostrar u ocultar el texto en inglés (tecla O)" aria-pressed="true">Original</button>
+      <button type="button" id="boton-menos" title="Letra más pequeña (Alt + −)" aria-label="Letra más pequeña" aria-keyshortcuts="Alt+-">A−</button>
+      <button type="button" id="boton-mas" title="Letra más grande (Alt + +)" aria-label="Letra más grande" aria-keyshortcuts="Alt+=">A+</button>
+      <button type="button" id="boton-original" title="Mostrar u ocultar el texto en inglés (Alt + O)" aria-pressed="true" aria-keyshortcuts="Alt+O">Original</button>
     </div>
   </header>
 
   <main>
     <section class="escenario" aria-label="Diálogo actual">
+      <div class="alerta" id="alerta" role="alert" hidden>
+        <svg class="alerta-icono" viewBox="0 0 20 20" aria-hidden="true">
+          <circle cx="10" cy="10" r="8.2" fill="none" stroke="currentColor" stroke-width="1.6"/>
+          <path d="M10 5.6v5.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+          <circle cx="10" cy="14.2" r="1.1" fill="currentColor"/>
+        </svg>
+        <div class="alerta-texto">
+          <p class="alerta-titulo" id="alerta-titulo"></p>
+          <p class="alerta-detalle" id="alerta-detalle"></p>
+          <p class="alerta-ayuda" id="alerta-ayuda"></p>
+        </div>
+      </div>
+
       <article class="caja" id="actual" data-vacio>
-        <p class="caja-hora" id="actual-hora"></p>
-        <p class="traduccion" id="actual-traduccion" aria-live="polite">Esperando el primer diálogo…</p>
+        <p class="caja-hora"><span id="actual-hora"></span><span class="sello" id="sello" hidden></span></p>
+        <p class="traduccion" id="actual-traduccion">Esperando el primer diálogo…</p>
+        <button type="button" class="reintentar" id="actual-reintentar" hidden>Reintentar</button>
         <p class="original" id="actual-original" lang="en"></p>
         <span class="siguiente" aria-hidden="true">▼</span>
       </article>
@@ -45,6 +59,9 @@
       <p class="historial-vacio" id="historial-vacio">Aquí aparecerán los diálogos anteriores.</p>
     </section>
   </main>
+
+  <!-- Para el lector de pantalla: solo cada traducción terminada, una vez. -->
+  <p class="solo-lector" id="anuncio" aria-live="polite"></p>
 
   <noscript><p class="sin-js">Esta página necesita JavaScript para recibir los diálogos.</p></noscript>
 </body>

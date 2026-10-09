@@ -31,6 +31,14 @@ TEXTO_ESPERANDO = "Guardado; esperando al servidor…"
 TEXTO_APLICADO = "✓ El servidor lo aplicó"
 TEXTO_SIN_CONEXION = "Servidor sin conexión: guardado en config.toml"
 TITULO = "Traductor · Ajustes"
+MODOS_LEGIBLES = {"automatico": "Automático", "manual": "Manual"}
+# A qué pestaña lleva un error, según de qué habla (la primera que coincide).
+PALABRAS_DE_PESTANA = (
+    ("Pantalla", ("monitor", "región", "region", "captura", "overlay")),
+    ("Traducción", ("ollama", "argos", "modelo", "tradu", "caché")),
+    ("Juego", ("atajo", "[control]")),
+    ("Lectura", ("ocr", "idioma", "preprocesado", "bucle")),
+)
 # Secciones que edita el menú; "Restaurar al abrir" solo toca estas.
 SECCIONES_EDITABLES = (
     "captura", "overlay", "preprocesado", "bucle", "traduccion", "ollama", "control"
@@ -121,20 +129,30 @@ class VentanaAjustes(QWidget):
         self._error_local: str | None = None
         self._aviso_atajo: str | None = None
         self._aviso_perfil: str | None = None
+        self._perfil_activo: str | None = None
 
         # Arriba de las pestañas: el perfil del juego se ve y se cambia desde cualquiera.
         self.barra_perfiles = BarraPerfiles()
         pestanas_qt = QTabWidget()
         for nombre, pestana in pestanas:
             pestanas_qt.addTab(pestana, nombre)
+        self._pestanas_qt = pestanas_qt
+        self._nombres = [nombre for nombre, _ in pestanas]
+        self._pestana_del_error: str | None = None
+        pestanas_qt.currentChanged.connect(lambda _indice: self._pintar_estado())
         self._etiqueta_estado = QLabel()
         self._etiqueta_estado.setObjectName("estado")
         self._etiqueta_estado.setWordWrap(True)
         self.boton_restaurar = QPushButton("Restaurar al abrir")
         self.boton_restaurar.setToolTip("Vuelve a los valores que había al abrir esta ventana")
         self.boton_restaurar.clicked.connect(self.restaurar_al_abrir)
+        # Un error lleva a la pestaña donde se arregla.
+        self.boton_ir = QPushButton()
+        self.boton_ir.clicked.connect(self._ir_a_la_pestana_del_error)
+        self.boton_ir.hide()
         barra = QHBoxLayout()
         barra.addWidget(self._etiqueta_estado, 1)
+        barra.addWidget(self.boton_ir)
         barra.addWidget(self.boton_restaurar)
         diseno = QVBoxLayout(self)
         diseno.addWidget(self.barra_perfiles)
@@ -166,6 +184,8 @@ class VentanaAjustes(QWidget):
         """La lista de perfiles y el activo, también en el título de la ventana."""
         self.barra_perfiles.mostrar(perfiles, activo)
         self.setWindowTitle(f"{TITULO} — {activo}" if activo else TITULO)
+        self._perfil_activo = activo
+        self._pintar_estado()
 
     def cambiar_de_perfil(self, config: Configuracion) -> None:
         """Se eligió otro perfil: todas las pestañas muestran sus valores y "Restaurar al
@@ -259,26 +279,67 @@ class VentanaAjustes(QWidget):
         self._fallo = motivo
         self._pintar_estado()
 
+    def _ir_a_la_pestana_del_error(self) -> None:
+        if self._pestana_del_error in self._nombres:
+            self._pestanas_qt.setCurrentIndex(self._nombres.index(self._pestana_del_error))
+
+    def _marcar_pestana(self, error: str | None) -> None:
+        """⚠ en la pestaña donde se arregla el error y un botón para ir a ella."""
+        destino = None
+        if error:
+            minusculas = error.casefold()
+            destino = next(
+                (
+                    nombre
+                    for nombre, palabras in PALABRAS_DE_PESTANA
+                    if nombre in self._nombres and any(palabra in minusculas for palabra in palabras)
+                ),
+                None,
+            )
+        self._pestana_del_error = destino
+        for indice, nombre in enumerate(self._nombres):
+            self._pestanas_qt.setTabText(indice, f"⚠ {nombre}" if nombre == destino else nombre)
+        actual = self._nombres[self._pestanas_qt.currentIndex()] if self._nombres else None
+        self.boton_ir.setText(f"Ir a {destino}" if destino else "")
+        self.boton_ir.setVisible(destino is not None and destino != actual)
+
+    def _resumen(self) -> list[str]:
+        """En estado normal: conexión, perfil y modo ("Conectado · Witcher 3 · Manual")."""
+        partes = []
+        if self._conectado:
+            partes.append("Conectado")
+        if self._perfil_activo:
+            partes.append(self._perfil_activo)
+        modo = MODOS_LEGIBLES.get(self._estado_servidor.get("modo"))
+        if self._conectado and modo:
+            partes.append(modo)
+        return partes
+
     def _pintar_estado(self) -> None:
         error_servidor = self._estado_servidor.get("config_error")
         # Por ejemplo, "La captura se detuvo: …": aplicado o no, el traductor no anda.
         error_captura = self._estado_servidor.get("error")
         aviso = self._estado_servidor.get("config_aviso")
+        error = None
         if self._fallo:
             texto, tono = f"No se pudo guardar: {self._fallo}", "error"
             # Lo que el fallo impidió (p. ej., cambiar de perfil) también tiene que verse.
             otro = self._error_local or self._aviso_perfil or self._aviso_atajo
             if otro:
                 texto += f" · ⚠ {otro}"
+            error = texto
         elif self._guardando:
             texto, tono = TEXTO_GUARDANDO, ""
         elif self._error_local or self._aviso_perfil or self._aviso_atajo:
-            texto, tono = f"⚠ {self._error_local or self._aviso_perfil or self._aviso_atajo}", "error"
+            error = self._error_local or self._aviso_perfil or self._aviso_atajo
+            texto, tono = f"⚠ {error}", "error"
         elif self._conectado is False:
             texto, tono = TEXTO_SIN_CONEXION, "aviso"
         elif error_servidor:
+            error = error_servidor
             texto, tono = f"⚠ {error_servidor}", "error"
         elif error_captura:
+            error = error_captura
             texto, tono = f"⚠ {error_captura}", "error"
         else:
             partes, tono = [], ""
@@ -286,9 +347,11 @@ class VentanaAjustes(QWidget):
                 aplicado = self._estado_servidor.get("config_aplicada") == self._ultimo_hash
                 partes.append(TEXTO_APLICADO if aplicado else TEXTO_ESPERANDO)
                 tono = "ok" if aplicado else ""
+            partes.extend(self._resumen())
             if aviso:
                 partes.append(aviso)
                 tono = "aviso"
             texto = " · ".join(partes)
+        self._marcar_pestana(error)
         self._etiqueta_estado.setText(texto)
         cambiar_tono(self._etiqueta_estado, tono)

@@ -147,6 +147,7 @@ def test_flujo_completo_con_ampliacion():
         **ESTADO_CONFIG_INICIAL,
         "modo": "automatico",
         "leyendo": False,
+        "atajo": None,
     }
     assert historial["entradas"] == []
     assert (primero["tipo"], primero["id"], primero["original"]) == ("dialogo", 1, "Hello")
@@ -697,3 +698,49 @@ def test_si_el_traductor_nuevo_falla_no_se_libera_nada(tmp_path):
         guardar_valores(ruta, {"traduccion": {"motor": "argos"}})
         esperar(lambda: canal.estado["config_error"] is not None)
         assert liberados == []  # se sigue traduciendo con Ollama
+
+
+# --- Reintentar una traducción fallida (lo pide la página) ---
+
+
+class TraductorQueFallaUnaVez(TraductorFalso):
+    def __init__(self):
+        super().__init__()
+        self.llamadas = 0
+
+    async def traducir(self, texto, contexto=()):
+        self.llamadas += 1
+        if self.llamadas == 1:
+            raise RuntimeError("Ollama no respondió a tiempo")
+        return await super().traducir(texto, contexto)
+
+
+def test_reintentar_por_el_websocket_vuelve_a_traducir():
+    canal = CanalDialogos(limite=5)
+    traductor = TraductorQueFallaUnaVez()
+    app = app_con(canal, fuente_tras_conexion(canal, [dialogo("Hello")]), traductor)
+    with TestClient(app) as cliente, cliente.websocket_connect("/ws") as ws:
+        esperar(lambda: canal.entradas and canal.entradas[0].error is not None)
+        ws.send_json({"tipo": "reintentar", "id": canal.entradas[0].id})
+        esperar(lambda: traduccion_de(canal, "Hello") == "ES:Hello")
+        assert canal.entradas[0].error is None
+
+
+def test_un_reintentar_invalido_se_ignora():
+    canal = CanalDialogos(limite=5)
+    app = app_con(canal, fuente_tras_conexion(canal, [dialogo("Hello")]))
+    with TestClient(app) as cliente, cliente.websocket_connect("/ws") as ws:
+        esperar(lambda: traduccion_de(canal, "Hello") == "ES:Hello")
+        for mensaje in ({"tipo": "reintentar"}, {"tipo": "reintentar", "id": "1"}, {"tipo": "reintentar", "id": 99}):
+            ws.send_json(mensaje)
+        ws.send_json({"tipo": "reintentar", "id": True})
+        time.sleep(0.2)
+        assert traduccion_de(canal, "Hello") == "ES:Hello"
+
+
+def test_el_estado_lleva_el_atajo(ruta):
+    canal, cliente = iniciar_con_recarga(ruta, FuenteControlada())
+    with cliente:
+        esperar(lambda: canal.estado["atajo"] == "F9")  # el de por defecto
+        guardar_valores(ruta, {"control": {"atajo": "Ctrl+F8"}})
+        esperar(lambda: canal.estado["atajo"] == "Ctrl+F8")

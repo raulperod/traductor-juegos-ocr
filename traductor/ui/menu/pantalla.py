@@ -57,8 +57,7 @@ class PestanaPantalla(QWidget):
         formulario = QFormLayout(grupo)
 
         self.monitor = QComboBox()
-        for monitor in self._monitores:
-            self.monitor.addItem(f"{monitor.numero} · {monitor.ancho}×{monitor.alto}", monitor.numero)
+        self._llenar_monitores(self._monitores[0].numero if self._monitores else 1)
         self.monitor.currentIndexChanged.connect(self._al_cambiar_monitor)
         formulario.addRow("Monitor", self.monitor)
 
@@ -146,8 +145,7 @@ class PestanaPantalla(QWidget):
         self._cargando = True
         try:
             self._config = config
-            indice = self.monitor.findData(config.captura.monitor)
-            self.monitor.setCurrentIndex(max(indice, 0))
+            self._llenar_monitores(config.captura.monitor)
             self._mostrar_region(config.captura)
 
             overlay = config.overlay
@@ -160,6 +158,17 @@ class PestanaPantalla(QWidget):
             self._habilitar_alto()
         finally:
             self._cargando = False
+
+    def _llenar_monitores(self, elegido: int) -> None:
+        """Los monitores conectados y, si config.toml pide uno que no está, también ese
+        ("2 · no conectado"): el combo no debe mostrar otro como si fuera el elegido, y
+        elegir uno real tiene que ser un cambio."""
+        self.monitor.clear()
+        for monitor in self._monitores:
+            self.monitor.addItem(f"{monitor.numero} · {monitor.ancho}×{monitor.alto}", monitor.numero)
+        if self.monitor.findData(elegido) < 0:
+            self.monitor.addItem(f"{elegido} · no conectado", elegido)
+        self.monitor.setCurrentIndex(self.monitor.findData(elegido))
 
     def _mostrar_region(self, captura: ConfigCaptura) -> None:
         monitor = self._monitor_actual()

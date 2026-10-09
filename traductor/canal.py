@@ -6,7 +6,8 @@ que el canal deja en la cola de ese cliente. Mensajes (diccionarios JSON):
     {"tipo": "historial", "entradas": [...], "limite": N}    al suscribirse
     {"tipo": "estado", "capturando": bool, "motor": str|None, "error": str|None,
      "dialogo_visible": bool, "config_aplicada": str|None, "config_error": str|None,
-     "config_aviso": str|None, "modo": "automatico"|"manual", "leyendo": bool}
+     "config_aviso": str|None, "modo": "automatico"|"manual", "leyendo": bool,
+     "atajo": str|None}
     {"tipo": "dialogo", "id", "original", "traduccion", "error", "hora", "reemplaza": id|None}
     {"tipo": "traduccion", "id", "traduccion", "error"}
 
@@ -16,12 +17,15 @@ config_aplicada es el hash de la versión de config.toml que el servidor aplicó
 config_error, por qué la última versión no se pudo aplicar; config_aviso, un
 cambio que requiere reiniciar. modo es el de [control]: en "manual" no se
 captura (capturando es false) salvo en una ráfaga a pedido, mientras la cual
-leyendo es true.
+leyendo es true. atajo es el de [control] (la página lo menciona en modo manual).
 
-Del cliente al servidor (el panel; la página no envía nada):
+Del cliente al servidor:
 
-    {"tipo": "traducir_ahora"}    pide una ráfaga; se ignora en modo automático
-                                  o si ya hay una en curso
+    {"tipo": "traducir_ahora"}    (el panel) pide una ráfaga; se ignora en modo
+                                  automático o si ya hay una en curso
+    {"tipo": "reintentar", "id"}  (la página) vuelve a traducir una línea que
+                                  falló; llega un "traduccion" con todo en null
+                                  (pendiente) y después el resultado
 
 Todo otro mensaje del cliente se ignora.
 """
@@ -39,6 +43,7 @@ from traductor.traduccion.base import LineaContexto
 
 Mensaje = dict[str, Any]
 TIPO_TRADUCIR_AHORA = "traducir_ahora"
+TIPO_REINTENTAR = "reintentar"
 
 
 def hora_actual() -> str:
@@ -73,6 +78,7 @@ class CanalDialogos:
             "config_aviso": None,
             "modo": "automatico",
             "leyendo": False,
+            "atajo": None,
         }
 
     @property
@@ -152,6 +158,16 @@ class CanalDialogos:
         self._difundir(
             {"tipo": "traduccion", "id": id_entrada, "traduccion": traduccion, "error": error}
         )
+
+    def reintentar(self, id_entrada: int) -> bool:
+        """Deja una línea que falló pendiente otra vez; True si había que reintentarla."""
+        entrada = self._buscar(id_entrada)
+        if entrada is None or entrada.error is None:
+            return False
+        entrada.traduccion = None
+        entrada.error = None
+        self._difundir({"tipo": "traduccion", "id": id_entrada, "traduccion": None, "error": None})
+        return True
 
     def actualizar_estado(self, **cambios: Any) -> None:
         """Cambia capturando, motor o error y avisa a los clientes si algo cambió."""

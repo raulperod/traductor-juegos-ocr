@@ -144,6 +144,7 @@ def test_actualizar_estado_combina_y_difunde(canal):
         "config_aviso": None,
         "modo": "automatico",
         "leyendo": False,
+        "atajo": None,
     }
     assert vaciar(canal.suscribir())[0] == ultimo
 
@@ -168,6 +169,7 @@ def test_visibilidad_del_dialogo(canal):
             "config_aviso": None,
             "modo": "automatico",
             "leyendo": False,
+            "atajo": None,
         }
     ]
     canal.publicar_fin_dialogo()  # sin cambios: no se repite
@@ -180,3 +182,21 @@ def test_estado_devuelve_una_copia(canal):
     estado["motor"] = "otro"
     assert canal.estado["motor"] == "argos"
     assert canal.estado["config_error"] is None
+
+
+def test_reintentar_una_linea_fallida(canal):
+    cliente = canal.suscribir()
+    entrada = canal.publicar_dialogo("Hello")
+    canal.publicar_traduccion(entrada.id, None, error="Ollama no respondió")
+    vaciar(cliente)
+    assert canal.reintentar(entrada.id) is True
+    assert canal.pendiente(entrada.id) == "Hello"
+    assert vaciar(cliente) == [{"tipo": "traduccion", "id": entrada.id, "traduccion": None, "error": None}]
+
+
+def test_solo_se_reintenta_una_linea_fallida_que_existe(canal):
+    entrada = canal.publicar_dialogo("Hello")
+    assert canal.reintentar(entrada.id) is False  # todavía sin traducir
+    canal.publicar_traduccion(entrada.id, "Hola")
+    assert canal.reintentar(entrada.id) is False  # traducida bien
+    assert canal.reintentar(999) is False

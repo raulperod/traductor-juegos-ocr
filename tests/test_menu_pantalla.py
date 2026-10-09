@@ -234,3 +234,52 @@ def test_cambiar_a_un_monitor_mas_chico_ajusta_la_region_sin_negativos(app, ruta
         2, 0, 560, 1920, 520,
     )
     pestana.close()
+
+
+# ---- Estados y errores ----
+
+
+def test_un_monitor_que_no_esta_se_muestra_como_tal(menu, ruta):
+    ventana, pestana, escritor, config = menu
+    ausente = max(monitor.numero for monitor in MONITORES) + 1
+    ventana.cargar(replace(config, captura=replace(config.captura, monitor=ausente)))
+    assert pestana.monitor.currentData() == ausente
+    assert "no conectado" in pestana.monitor.currentText()
+    pestana.monitor.setCurrentIndex(pestana.monitor.findData(MONITORES[0].numero))  # elegir uno real es un cambio
+    escritor.escribir_ya()
+    assert cargar_configuracion(ruta).captura.monitor == MONITORES[0].numero
+
+
+def test_un_error_marca_su_pestana_y_lleva_a_ella(app, ruta):
+    from PySide6.QtWidgets import QTabWidget, QWidget
+
+    config = cargar_configuracion(ruta)
+    escritor = EscritorConfig(ruta)
+    pantalla = PestanaPantalla(escritor, MONITORES)
+    otra = QWidget()
+    otra.cargar = lambda config: None
+    ventana = VentanaAjustes(escritor, config, [("Juego", otra), ("Pantalla", pantalla)])
+    try:
+        pestanas = ventana.findChild(QTabWidget)
+        ventana.mostrar_error_local("No existe el monitor 2. Monitores disponibles: 1")
+        assert "No existe el monitor 2" in ventana.texto_estado()
+        assert pestanas.tabText(1) == "⚠ Pantalla"
+        assert not ventana.boton_ir.isHidden() and ventana.boton_ir.text() == "Ir a Pantalla"
+        ventana.boton_ir.click()
+        assert pestanas.currentIndex() == 1
+        ventana.mostrar_error_local(None)
+        assert pestanas.tabText(1) == "Pantalla"
+        assert ventana.boton_ir.isHidden()
+    finally:
+        ventana.close()
+
+
+def test_en_estado_normal_la_barra_resume_conexion_perfil_y_modo(menu):
+    ventana, _, _, _ = menu
+    ventana.cambiar_conexion(True)
+    ventana.mostrar_perfiles(["Witcher 3"], "Witcher 3")
+    ventana.mostrar_estado_servidor({"modo": "manual", "config_aplicada": None})
+    assert ventana.texto_estado() == "Conectado · Witcher 3 · Manual"
+    ventana.mostrar_perfiles([], None)
+    ventana.mostrar_estado_servidor({"modo": "automatico", "config_aplicada": None})
+    assert ventana.texto_estado() == "Conectado · Automático"

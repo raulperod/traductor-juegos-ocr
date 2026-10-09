@@ -15,6 +15,9 @@ const estado = {
   limite: 50,
   conectado: false,
   intentos: 0,
+  socket: null,
+  // Desde cuándo lo que se ve puede estar viejo (sin conexión o captura detenida).
+  fallaDesde: null,
   servidor: {
     capturando: false,
     motor: null,
@@ -76,6 +79,7 @@ function alternarOriginal() {
 function conectar() {
   const protocolo = location.protocol === "https:" ? "wss" : "ws";
   const socket = new WebSocket(`${protocolo}://${location.host}/ws`);
+  estado.socket = socket;
 
   socket.addEventListener("open", () => {
     estado.conectado = true;
@@ -93,26 +97,44 @@ function conectar() {
 
   socket.addEventListener("close", () => {
     estado.conectado = false;
+    estado.socket = null;
     estado.intentos += 1;
     pintarEstado();
+    pintarTodo({ animar: false });
     const espera = Math.min(ESPERA_MAXIMA_MS, 500 * 2 ** (estado.intentos - 1));
     setTimeout(conectar, espera);
   });
 }
 
+// Los servidores anteriores a "reintentar" tampoco mandan el atajo en el estado:
+// sin él, el botón no haría nada.
+function puedeReintentar() {
+  return estado.conectado && "atajo" in estado.servidor;
+}
+
+function reintentar(id) {
+  if (!puedeReintentar() || estado.socket?.readyState !== WebSocket.OPEN) return;
+  estado.socket.send(JSON.stringify({ tipo: "reintentar", id }));
+}
+
 function procesar(mensaje) {
   switch (mensaje.tipo) {
-    case "estado":
+    case "estado": {
+      const podia = puedeReintentar();
       estado.servidor = mensaje;
       pintarEstado();
       pintarVisibilidad();
+      if (puedeReintentar() !== podia) pintarTodo({ animar: false });
       break;
+    }
 
     case "historial":
       estado.entradas = mensaje.entradas;
       estado.limite = mensaje.limite;
       pintarTodo({ animar: false });
       pintarVisibilidad();
+      // Lo que ya estaba al conectar no se anuncia.
+      anunciarActual({ callado: true });
       break;
 
     case "dialogo": {
@@ -126,6 +148,7 @@ function procesar(mensaje) {
       estado.servidor.dialogo_visible = true;
       pintarTodo({ animar: !esAmpliacion });
       pintarVisibilidad();
+      anunciarActual();
       break;
     }
 
@@ -135,6 +158,7 @@ function procesar(mensaje) {
       entrada.traduccion = mensaje.traduccion;
       entrada.error = mensaje.error;
       pintarTodo({ animar: false });
+      anunciarActual();
       break;
     }
   }
@@ -142,23 +166,39 @@ function procesar(mensaje) {
 
 // ---------- Pintado ----------
 
+// Escribir el mismo texto en una región viva puede volver a anunciarlo.
+function fijarTexto(elemento, texto) {
+  if (elemento.textContent !== texto) elemento.textContent = texto;
+}
+
+// "La captura se detuvo: No existe el monitor 2" → qué pasó y por qué.
+function partirError(texto) {
+  const corte = texto.indexOf(": ");
+  return corte < 0 ? [texto, ""] : [texto.slice(0, corte), texto.slice(corte + 2)];
+}
+
+function tipoDeFalla() {
+  if (!estado.conectado) return estado.intentos > 0 ? "sin-conexion" : null;
+  return estado.servidor.error ? "error" : null;
+}
+
 function pintarEstado() {
   const contenedor = $("estado");
-  const texto = $("estado-texto");
   const { capturando, motor, error, config_error, config_aviso, modo, leyendo } = estado.servidor;
   let clase;
   let mensaje;
 
+  // La píldora resume; el detalle de una falla va en el aviso del escenario.
   if (!estado.conectado) {
     clase = estado.intentos > 0 ? "reconectando" : "conectando";
-    mensaje = estado.intentos > 0 ? "Sin conexión, reintentando…" : "Conectando…";
+    mensaje = estado.intentos > 0 ? "Sin conexión" : "Conectando…";
   } else if (error) {
     clase = "error";
-    mensaje = error;
+    [mensaje] = partirError(error);
   } else if (config_error) {
     // config.toml tiene un error: el traductor sigue con la configuración anterior.
-    clase = "error";
-    mensaje = `Configuración: ${config_error}`;
+    clase = "aviso";
+    mensaje = "Configuración sin aplicar";
   } else if (capturando) {
     clase = "conectado";
     mensaje = motor ? `Capturando · ${motor}` : "Capturando";
@@ -172,8 +212,66 @@ function pintarEstado() {
   }
 
   contenedor.dataset.estado = clase;
-  texto.textContent = mensaje;
+  fijarTexto($("estado-texto"), mensaje);
   contenedor.title = estado.conectado && config_aviso ? `${mensaje}\n${config_aviso}` : mensaje;
+  pintarAlerta();
+  pintarFalla();
+}
+
+// El aviso grande del escenario: qué pasó y qué hacer.
+function pintarAlerta() {
+  const { error, config_error, modo } = estado.servidor;
+  let tono = null;
+  let titulo = "";
+  let detalle = "";
+  let ayuda = "";
+
+  if (!estado.conectado) {
+    if (estado.intentos > 0) {
+      tono = "aviso";
+      titulo = "Sin conexión con el traductor";
+      ayuda = "Si lo cerraste, vuelve a abrirlo: esta página se reconecta sola.";
+    }
+  } else if (error) {
+    tono = "error";
+    [titulo, detalle] = partirError(error);
+    ayuda =
+      modo === "manual"
+        ? "Se vuelve a intentar con el próximo pedido (Traducir o el atajo)."
+        : "Corrígelo en Ajustes (el ▼ de la bandeja): al guardar, la captura vuelve a arrancar.";
+  } else if (config_error) {
+    tono = "aviso";
+    titulo = "No se aplicó el último cambio de configuración";
+    detalle = config_error;
+    ayuda = "Sigue la configuración anterior hasta que se corrija en Ajustes (el ▼ de la bandeja).";
+  }
+
+  const alerta = $("alerta");
+  alerta.hidden = tono === null;
+  if (tono === null) return;
+  alerta.dataset.tono = tono;
+  fijarTexto($("alerta-titulo"), titulo);
+  fijarTexto($("alerta-detalle"), detalle);
+  fijarTexto($("alerta-ayuda"), ayuda);
+}
+
+// Filete del color de la falla y el sello "desactualizado · desde 21:31".
+function pintarFalla() {
+  const tipo = tipoDeFalla();
+  if (tipo === null) estado.fallaDesde = null;
+  else estado.fallaDesde ??= new Date();
+
+  const caja = $("actual");
+  const sello = $("sello");
+  if (tipo === null) {
+    delete caja.dataset.falla;
+    sello.hidden = true;
+    return;
+  }
+  caja.dataset.falla = tipo;
+  const desde = estado.fallaDesde.toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
+  fijarTexto(sello, `Desactualizado · desde ${desde}`);
+  sello.hidden = false;
 }
 
 // Atenúa el diálogo actual cuando la caja del juego ya se cerró.
@@ -192,12 +290,16 @@ function pintarTodo({ animar }) {
   pintarHistorial(entradas.slice(0, -1).reverse(), animar);
 }
 
+function textoDeError(entrada) {
+  return `No se pudo traducir: ${entrada.error}`;
+}
+
 function pintarTraduccion(elemento, entrada) {
   delete elemento.dataset.pendiente;
   delete elemento.dataset.error;
   if (entrada.error) {
     elemento.dataset.error = "";
-    elemento.textContent = `No se pudo traducir: ${entrada.error}`;
+    elemento.textContent = textoDeError(entrada);
   } else if (entrada.traduccion === null) {
     elemento.dataset.pendiente = "";
     elemento.textContent = "traduciendo…";
@@ -206,9 +308,15 @@ function pintarTraduccion(elemento, entrada) {
   }
 }
 
+function pintarReintentar(boton, entrada) {
+  boton.hidden = !(entrada?.error && puedeReintentar());
+  if (!boton.hidden) boton.dataset.id = String(entrada.id);
+}
+
 function pintarActual(entrada, animar) {
   const caja = $("actual");
   const traduccion = $("actual-traduccion");
+  pintarReintentar($("actual-reintentar"), entrada);
 
   if (!entrada) {
     caja.dataset.vacio = "";
@@ -252,6 +360,7 @@ function pintarHistorial(previas, animar) {
     }
     nodo.querySelector(".hora").textContent = entrada.hora;
     pintarTraduccion(nodo.querySelector(".traduccion"), entrada);
+    pintarReintentar(nodo.querySelector(".reintentar"), entrada);
     nodo.querySelector(".original").textContent = entrada.original;
     return nodo;
   });
@@ -267,10 +376,15 @@ function crearNodoHistorial() {
   hora.className = "hora";
   const traduccion = document.createElement("p");
   traduccion.className = "traduccion";
+  const boton = document.createElement("button");
+  boton.type = "button";
+  boton.className = "reintentar";
+  boton.textContent = "Reintentar";
+  boton.hidden = true;
   const original = document.createElement("p");
   original.className = "original";
   original.lang = "en";
-  nodo.append(hora, traduccion, original);
+  nodo.append(hora, traduccion, boton, original);
   return nodo;
 }
 
@@ -281,17 +395,41 @@ function reiniciarAnimacion(elemento) {
   elemento.addEventListener("animationend", () => elemento.classList.remove("entra"), { once: true });
 }
 
+// ---------- Lector de pantalla ----------
+
+// Un anuncio por línea, cuando su traducción termina (no el "traduciendo…").
+let ultimoAnuncio = "";
+
+function anunciarActual({ callado = false } = {}) {
+  const entrada = estado.entradas.at(-1);
+  if (!entrada || (entrada.traduccion === null && !entrada.error)) return;
+  const texto = entrada.error ? textoDeError(entrada) : entrada.traduccion;
+  const clave = `${entrada.id}\n${texto}`;
+  if (clave === ultimoAnuncio) return;
+  ultimoAnuncio = clave;
+  if (!callado) $("anuncio").textContent = texto;
+}
+
 // ---------- Inicio ----------
 
 $("boton-menos").addEventListener("click", () => cambiarEscala(-1));
 $("boton-mas").addEventListener("click", () => cambiarEscala(1));
 $("boton-original").addEventListener("click", alternarOriginal);
 
+document.addEventListener("click", (evento) => {
+  const boton = evento.target.closest(".reintentar");
+  if (boton?.dataset.id) reintentar(Number(boton.dataset.id));
+});
+
+// Con Alt: una tecla sola chocaría con los atajos del lector de pantalla (WCAG 2.1.4).
 document.addEventListener("keydown", (evento) => {
-  if (evento.ctrlKey || evento.metaKey || evento.altKey) return;
-  if (evento.key === "+" || evento.key === "=") cambiarEscala(1);
-  else if (evento.key === "-") cambiarEscala(-1);
-  else if (evento.key.toLowerCase() === "o") alternarOriginal();
+  if (!evento.altKey || evento.ctrlKey || evento.metaKey) return;
+  const tecla = evento.key.toLowerCase();
+  if (tecla === "+" || tecla === "=" || evento.code === "NumpadAdd") cambiarEscala(1);
+  else if (tecla === "-" || evento.code === "NumpadSubtract") cambiarEscala(-1);
+  else if (tecla === "o") alternarOriginal();
+  else return;
+  evento.preventDefault();
 });
 
 aplicarPreferencias();

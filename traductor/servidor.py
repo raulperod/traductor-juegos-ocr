@@ -25,7 +25,7 @@ from typing import Protocol
 from fastapi import FastAPI, WebSocket, status
 from fastapi.staticfiles import StaticFiles
 
-from traductor.canal import TIPO_TRADUCIR_AHORA, CanalDialogos, Mensaje
+from traductor.canal import TIPO_REINTENTAR, TIPO_TRADUCIR_AHORA, CanalDialogos, Mensaje
 from traductor.configuracion import ConfigOllama, Configuracion, ErrorConfiguracion
 from traductor.en_vivo import (
     ReferenciaTraductor,
@@ -110,14 +110,16 @@ def crear_app(
     """
 
     control = ControlCaptura(recarga.config.control.modo if recarga is not None else "automatico")
+    atajo = recarga.config.control.atajo if recarga is not None else None
+    # Ids de diálogos por traducir: los pone la captura y los reintentos que pide la página.
+    pendientes: asyncio.Queue[int] = asyncio.Queue()
 
     @asynccontextmanager
     async def ciclo_de_vida(_app: FastAPI) -> AsyncIterator[None]:
-        pendientes: asyncio.Queue[int] = asyncio.Queue()
         # La vigilancia lo activa al aplicar [captura]/[preprocesado]/[bucle]/[ocr]:
         # si la captura se había detenido, vuelve a intentarlo con la configuración nueva.
         reinicio = asyncio.Event()
-        canal.actualizar_estado(motor=referencia.traductor.nombre, modo=control.modo)
+        canal.actualizar_estado(motor=referencia.traductor.nombre, modo=control.modo, atajo=atajo)
         tareas = [
             asyncio.create_task(_capturar(captura, canal, pendientes, reinicio, control)),
             asyncio.create_task(_traducir(referencia, canal, pendientes)),
@@ -147,7 +149,7 @@ def crear_app(
         await websocket.accept()
         cola = canal.suscribir()
         envio = asyncio.create_task(_enviar_mensajes(websocket, cola))
-        recepcion = asyncio.create_task(_recibir_mensajes(websocket, control))
+        recepcion = asyncio.create_task(_recibir_mensajes(websocket, control, canal, pendientes))
         try:
             await asyncio.wait({envio, recepcion}, return_when=asyncio.FIRST_COMPLETED)
         finally:
@@ -353,6 +355,7 @@ async def _aplicar_configuracion(
         control.cambiar_modo(nueva.control.modo)
     canal.actualizar_estado(
         motor=referencia.traductor.nombre,
+        atajo=nueva.control.atajo,
         config_aplicada=recarga.vigilante.hash_actual,
         config_error=None,
         config_aviso=AVISO_SERVIDOR if nueva.servidor != config_arranque.servidor else None,
@@ -385,13 +388,26 @@ async def _enviar_mensajes(websocket: WebSocket, cola: asyncio.Queue[Mensaje]) -
         await websocket.send_text(json.dumps(mensaje, ensure_ascii=False))
 
 
-async def _recibir_mensajes(websocket: WebSocket, control: ControlCaptura) -> None:
-    """Pedidos del panel; la página no envía nada (recibir también avisa del cierre)."""
+async def _recibir_mensajes(
+    websocket: WebSocket,
+    control: ControlCaptura,
+    canal: CanalDialogos,
+    pendientes: asyncio.Queue[int],
+) -> None:
+    """Pedidos del panel (traducir ahora) y de la página (reintentar una línea que
+    falló); recibir también avisa del cierre. Lo que no se reconoce se ignora."""
     while True:
         texto = await websocket.receive_text()
         try:
             mensaje = json.loads(texto)
         except ValueError:
             continue
-        if isinstance(mensaje, dict) and mensaje.get("tipo") == TIPO_TRADUCIR_AHORA:
+        if not isinstance(mensaje, dict):
+            continue
+        if mensaje.get("tipo") == TIPO_TRADUCIR_AHORA:
             control.pedir()
+        elif mensaje.get("tipo") == TIPO_REINTENTAR:
+            id_entrada = mensaje.get("id")
+            # bool es un int en Python: true no es un id.
+            if isinstance(id_entrada, int) and not isinstance(id_entrada, bool) and canal.reintentar(id_entrada):
+                pendientes.put_nowait(id_entrada)

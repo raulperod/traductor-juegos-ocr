@@ -725,7 +725,7 @@ def test_tras_cambiar_de_perfil_la_barra_de_estado_sigue_al_servidor(panel, ruta
     panel.cambiar_perfil("B")
     estado = {"tipo": "estado", "config_aplicada": hash_configuracion(ruta.read_bytes())}
     panel.recibir_mensaje(estado)
-    assert panel.ventana_ajustes.texto_estado() == TEXTO_APLICADO
+    assert panel.ventana_ajustes.texto_estado().startswith(TEXTO_APLICADO)
 
 
 def test_editar_activo_a_mano_carga_ese_perfil(panel, ruta):
