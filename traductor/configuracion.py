@@ -11,7 +11,7 @@ import hashlib
 import re
 import time
 import tomllib
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 from typing import Any
 
@@ -43,6 +43,19 @@ LIMITES_OLLAMA = {
     "tiempo_espera_s": (1.0, 300.0),
     "reintento_s": (0.0, 3600.0),
     "temperatura": (0.0, 2.0),
+}
+MODOS_CONTROL = ("automatico", "manual")
+# Modificadores de un atajo, en el orden en que se escriben.
+MODIFICADORES_ATAJO = ("Ctrl", "Alt", "Shift", "Win")
+LIMITES_CONTROL = {"barra_izquierda": (0, 20_000), "barra_arriba": (0, 20_000)}
+# [control] llegó con el modo manual: un config.toml anterior no la tiene y se
+# carga igual con estos valores.
+CONTROL_POR_DEFECTO = {
+    "modo": "automatico",
+    "atajo": "F9",
+    "barra": True,
+    "barra_izquierda": 40,
+    "barra_arriba": 40,
 }
 
 Valor = int | float | bool | str
@@ -176,6 +189,29 @@ class ConfigOverlay:
 
 
 @dataclass(frozen=True)
+class ConfigControl:
+    modo: str
+    """"automatico" (captura continua) o "manual" (solo cuando se pide)."""
+    atajo: str
+    """Tecla que pide la traducción en modo manual, normalizada ("Ctrl+Shift+T")."""
+    barra: bool
+    barra_izquierda: int
+    """Posición de la barrita: píxeles físicos, relativos al monitor de [captura]."""
+    barra_arriba: int
+
+
+@dataclass(frozen=True)
+class Atajo:
+    modificadores: tuple[str, ...]
+    """Los de MODIFICADORES_ATAJO, en ese orden."""
+    tecla: str
+    """F1-F24, A-Z o 0-9."""
+
+    def __str__(self) -> str:
+        return "+".join((*self.modificadores, self.tecla))
+
+
+@dataclass(frozen=True)
 class Configuracion:
     captura: ConfigCaptura
     preprocesado: ConfigPreprocesado
@@ -186,6 +222,7 @@ class Configuracion:
     ollama: ConfigOllama
     servidor: ConfigServidor
     overlay: ConfigOverlay
+    control: ConfigControl
 
 
 def cargar_configuracion(ruta: Path | str = RUTA_PREDETERMINADA) -> Configuracion:
@@ -218,6 +255,7 @@ def cargar_configuracion_desde_texto(
         ollama=_leer_ollama(_obtener_seccion(datos, "ollama")),
         servidor=_leer_servidor(_obtener_seccion(datos, "servidor")),
         overlay=_leer_overlay(_obtener_seccion(datos, "overlay")),
+        control=_leer_control(datos.get("control", {})),
     )
 
 
@@ -294,6 +332,54 @@ def guardar_region(ruta: Path | str, region: ConfigCaptura) -> str:
 def reemplazar_preprocesado(base: ConfigPreprocesado, **cambios: Any) -> ConfigPreprocesado:
     """Devuelve una copia con los cambios indicados, validados igual que al cargar el archivo."""
     return _leer_preprocesado(asdict(base) | cambios)
+
+
+def leer_atajo(texto: str) -> Atajo:
+    """Lee un atajo como "Ctrl+Shift+T": modificadores (Ctrl, Alt, Shift, Win; "Meta",
+    como lo llama Qt, es Win) y al final una tecla F1-F24, A-Z o 0-9. No distingue
+    mayúsculas. Una letra o un número solos no valen: robarían esa tecla al escribir."""
+
+    def invalido(motivo: str) -> ErrorConfiguracion:
+        return ErrorConfiguracion(f"Atajo no válido {texto!r}: {motivo}")
+
+    if not texto.strip():
+        raise invalido("está vacío")
+    partes = [parte.strip() for parte in texto.split("+")]
+    modificadores: list[str] = []
+    teclas: list[tuple[int, str]] = []
+    for indice, parte in enumerate(partes):
+        modificador = _MODIFICADORES_POR_NOMBRE.get(parte.lower())
+        if modificador is not None:
+            if modificador in modificadores:
+                raise invalido(f"{modificador} está repetido")
+            modificadores.append(modificador)
+            continue
+        tecla = _tecla_de_atajo(parte)
+        if tecla is None:
+            raise invalido(
+                f"parte desconocida: {parte!r} (usa F1-F24, A-Z o 0-9 con Ctrl, Alt, Shift o Win)"
+            )
+        teclas.append((indice, tecla))
+    if len(teclas) != 1 or teclas[0][0] != len(partes) - 1:
+        raise invalido("debe terminar en una tecla: F1-F24, A-Z o 0-9")
+    tecla = teclas[0][1]
+    if not modificadores and tecla not in _TECLAS_F:
+        raise invalido("una letra o un número solos necesitan Ctrl, Alt, Shift o Win")
+    return Atajo(tuple(sorted(modificadores, key=MODIFICADORES_ATAJO.index)), tecla)
+
+
+_MODIFICADORES_POR_NOMBRE = {"ctrl": "Ctrl", "alt": "Alt", "shift": "Shift", "win": "Win", "meta": "Win"}
+_TECLAS_F = frozenset(f"F{numero}" for numero in range(1, 25))
+
+
+def _tecla_de_atajo(parte: str) -> str | None:
+    """La tecla en su forma normal, o None si no es una tecla de atajo admitida."""
+    mayuscula = parte.upper()
+    if mayuscula in _TECLAS_F:
+        return mayuscula
+    if len(mayuscula) == 1 and ("A" <= mayuscula <= "Z" or "0" <= mayuscula <= "9"):
+        return mayuscula
+    return None
 
 
 def _leer_captura(valores: dict[str, Any]) -> ConfigCaptura:
@@ -391,13 +477,37 @@ def _leer_servidor(valores: dict[str, Any]) -> ConfigServidor:
     )
 
 
+def _leer_control(valores: dict[str, Any]) -> ConfigControl:
+    seccion = _LectorSeccion("control", valores)
+    defecto = CONTROL_POR_DEFECTO
+    texto_atajo = seccion.texto("atajo", por_defecto=defecto["atajo"])
+    try:
+        atajo = leer_atajo(texto_atajo)
+    except ErrorConfiguracion as error:
+        raise ErrorConfiguracion(f"[control].atajo: {error}") from None
+    return ConfigControl(
+        modo=seccion.opcion("modo", MODOS_CONTROL, por_defecto=defecto["modo"]),
+        atajo=str(atajo),
+        barra=seccion.booleano("barra", por_defecto=defecto["barra"]),
+        barra_izquierda=seccion.entero(
+            "barra_izquierda", *LIMITES_CONTROL["barra_izquierda"], por_defecto=defecto["barra_izquierda"]
+        ),
+        barra_arriba=seccion.entero(
+            "barra_arriba", *LIMITES_CONTROL["barra_arriba"], por_defecto=defecto["barra_arriba"]
+        ),
+    )
+
+
 def _escribir_en_seccion(
     lineas: list[str], seccion: str, valores: dict[str, Valor], fin_de_linea: str, ruta: Path
 ) -> None:
     cabecera = re.compile(rf"^\s*\[{re.escape(seccion)}\]\s*(#.*)?$")
     inicio = next((i for i, linea in enumerate(lineas) if cabecera.match(linea)), None)
     if inicio is None:
-        raise ErrorConfiguracion(f"Falta la sección [{seccion}] en {ruta}")
+        if seccion not in {campo.name for campo in fields(Configuracion)}:
+            raise ErrorConfiguracion(f"Sección desconocida [{seccion}] en {ruta}")
+        _agregar_seccion(lineas, seccion, valores, fin_de_linea)
+        return
     fin = next(
         (i for i in range(inicio + 1, len(lineas)) if _CABECERA_SECCION.match(lineas[i])),
         len(lineas),
@@ -421,6 +531,19 @@ def _escribir_en_seccion(
     lineas[ultima:ultima] = [
         f"{clave} = {_formatear_valor(valor)}{fin_de_linea}" for clave, valor in pendientes.items()
     ]
+
+
+def _agregar_seccion(
+    lineas: list[str], seccion: str, valores: dict[str, Valor], fin_de_linea: str
+) -> None:
+    """Una sección que el archivo no tiene (un config.toml anterior) va al final,
+    tras una línea en blanco."""
+    if lineas and not lineas[-1].endswith(("\n", "\r")):
+        lineas[-1] += fin_de_linea
+    if lineas and lineas[-1].strip():
+        lineas.append(fin_de_linea)
+    lineas.append(f"[{seccion}]{fin_de_linea}")
+    lineas.extend(f"{clave} = {_formatear_valor(valor)}{fin_de_linea}" for clave, valor in valores.items())
 
 
 def _formatear_valor(valor: Valor) -> str:
@@ -490,15 +613,15 @@ class _LectorSeccion:
             raise self._error(clave, "debe ser true o false", valor)
         return valor
 
-    def opcion(self, clave: str, opciones: tuple[str, ...]) -> str:
-        valor = self._obtener(clave)
+    def opcion(self, clave: str, opciones: tuple[str, ...], por_defecto: str | None = None) -> str:
+        valor = self._obtener(clave, por_defecto)
         if valor not in opciones:
             lista = ", ".join(f'"{opcion}"' for opcion in opciones)
             raise self._error(clave, f"debe ser uno de: {lista}", valor)
         return valor
 
-    def texto(self, clave: str) -> str:
-        valor = self._obtener(clave)
+    def texto(self, clave: str, por_defecto: str | None = None) -> str:
+        valor = self._obtener(clave, por_defecto)
         if not isinstance(valor, str) or not valor.strip():
             raise self._error(clave, "debe ser un texto no vacío", valor)
         return valor.strip()

@@ -122,3 +122,19 @@ tamano_letra = 20
 # 0 = sin fondo, 1 = fondo opaco.
 opacidad_fondo = 0.8
 mostrar_original = false
+
+[control]
+# "automatico": captura cada intervalo_ms y traduce cada diálogo nuevo.
+# "manual": no captura nada hasta que se pide (botón Traducir de la barrita o el
+# atajo). Aligera el juego: sin capturas ni OCR mientras no se pide.
+modo = "automatico"
+# Tecla que pide la traducción en modo manual; mientras está en manual, el juego
+# no la recibe. Ctrl, Alt, Shift y Win con F1-F24, una letra o un número:
+# "F9", "Ctrl+Shift+T". Una letra o un número solos no valen.
+atajo = "F9"
+# Barrita flotante, siempre encima del juego, con el modo y el botón Traducir.
+barra = true
+# Posición de la barrita: píxeles físicos, relativos al monitor de [captura]
+# (se guarda sola al arrastrarla).
+barra_izquierda = 40
+barra_arriba = 40

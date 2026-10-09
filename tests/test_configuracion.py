@@ -5,9 +5,11 @@ import pytest
 
 from traductor.configuracion import (
     RUTA_PREDETERMINADA,
+    Atajo,
     ConfigArgos,
     ConfigBucle,
     ConfigCaptura,
+    ConfigControl,
     ConfigOCR,
     ConfigOllama,
     ConfigOverlay,
@@ -21,6 +23,7 @@ from traductor.configuracion import (
     guardar_region,
     guardar_valores,
     hash_configuracion,
+    leer_atajo,
     reemplazar_preprocesado,
 )
 
@@ -489,3 +492,85 @@ def test_overlay_sin_las_claves_nuevas_usa_valores_por_defecto(tmp_path):
     overlay = cargar_configuracion(escribir_config(tmp_path, texto)).overlay
     assert (overlay.activo, overlay.izquierda, overlay.arriba, overlay.ancho) == (True, 0, 0, 1200)
 
+
+
+# ---- [control]: modo, atajo y barrita ----
+
+CONTROL_MANUAL = (
+    '\n[control]\nmodo = "manual"\natajo = "shift+ctrl+t"\nbarra = false\n'
+    "barra_izquierda = 100\nbarra_arriba = 200\n"
+)
+
+
+def test_control_por_defecto_si_falta_la_seccion(tmp_path):
+    config = cargar_configuracion_desde_texto(CONFIG_VALIDA, tmp_path)
+    assert config.control == ConfigControl("automatico", "F9", True, 40, 40)
+
+
+def test_control_lee_y_normaliza_los_valores(tmp_path):
+    config = cargar_configuracion_desde_texto(CONFIG_VALIDA + CONTROL_MANUAL, tmp_path)
+    assert config.control == ConfigControl("manual", "Ctrl+Shift+T", False, 100, 200)
+
+
+def test_control_con_claves_faltantes_usa_las_de_por_defecto(tmp_path):
+    config = cargar_configuracion_desde_texto(CONFIG_VALIDA + '\n[control]\nmodo = "manual"\n', tmp_path)
+    assert config.control == ConfigControl("manual", "F9", True, 40, 40)
+
+
+@pytest.mark.parametrize(
+    "linea, mensaje",
+    [
+        ('modo = "a veces"', r"\[control\]\.modo"),
+        ('atajo = "T"', r"\[control\]\.atajo.*Atajo no válido"),
+        ("barra_izquierda = -1", r"\[control\]\.barra_izquierda"),
+        ('barra = "si"', r"\[control\]\.barra"),
+    ],
+)
+def test_control_invalido(tmp_path, linea, mensaje):
+    with pytest.raises(ErrorConfiguracion, match=mensaje):
+        cargar_configuracion_desde_texto(CONFIG_VALIDA + f"\n[control]\n{linea}\n", tmp_path)
+
+
+@pytest.mark.parametrize(
+    "texto, normal",
+    [
+        ("F9", "F9"),
+        ("ctrl+shift+t", "Ctrl+Shift+T"),
+        ("shift+alt+5", "Alt+Shift+5"),
+        ("Win+F12", "Win+F12"),
+        (" F24 ", "F24"),
+        ("Ctrl + F1", "Ctrl+F1"),
+        ("meta+f2", "Win+F2"),
+    ],
+)
+def test_leer_atajo_valido(texto, normal):
+    assert str(leer_atajo(texto)) == normal
+
+
+@pytest.mark.parametrize(
+    "texto",
+    ["", "T", "5", "Ctrl+", "Ctrl+Shift", "Ctrl+Ctrl+T", "F25", "F0", "Ctrl+Ñ", "Hyper+T",
+     "Ctrl+T+U", "Ctrl+F9+Alt"],
+)
+def test_leer_atajo_invalido(texto):
+    with pytest.raises(ErrorConfiguracion, match="Atajo no válido"):
+        leer_atajo(texto)
+
+
+def test_atajo_separa_modificadores_y_tecla():
+    assert leer_atajo("alt+ctrl+f9") == Atajo(("Ctrl", "Alt"), "F9")
+
+
+def test_guardar_valores_agrega_una_seccion_que_falta(tmp_path):
+    ruta = escribir_config(tmp_path, CONFIG_VALIDA)
+    guardar_valores(ruta, {"control": {"modo": "manual", "barra_arriba": 300}})
+    texto = ruta.read_text(encoding="utf-8")
+    assert texto == CONFIG_VALIDA + '\n[control]\nmodo = "manual"\nbarra_arriba = 300\n'
+    assert cargar_configuracion(ruta).control.modo == "manual"
+
+
+def test_guardar_valores_agrega_la_seccion_con_finales_crlf(tmp_path):
+    ruta = tmp_path / "config.toml"
+    ruta.write_bytes(CONFIG_VALIDA.replace("\n", "\r\n").encode("utf-8"))
+    guardar_valores(ruta, {"control": {"modo": "manual"}})
+    assert ruta.read_bytes().endswith(b'false\r\n\r\n[control]\r\nmodo = "manual"\r\n')
