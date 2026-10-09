@@ -153,6 +153,12 @@ class VentanaAjustes(QWidget):
             return
         self.cargar(config)
 
+    def cambiar_de_perfil(self, config: Configuracion) -> None:
+        """Se eligió otro perfil: todas las pestañas muestran sus valores y "Restaurar al
+        abrir" vuelve a ellos (si no, metería los del perfil anterior en el nuevo)."""
+        self.cargar(config)
+        self._config_al_abrir = config
+
     def restaurar_al_abrir(self) -> None:
         self._escritor.descartar_pendientes()
         # Se compara con el archivo tal como está ahora: self._config puede no reflejar
@@ -234,6 +240,10 @@ class VentanaAjustes(QWidget):
         aviso = self._estado_servidor.get("config_aviso")
         if self._fallo:
             texto, tono = f"No se pudo guardar: {self._fallo}", "error"
+            # Lo que el fallo impidió (p. ej., cambiar de perfil) también tiene que verse.
+            otro = self._error_local or self._aviso_atajo
+            if otro:
+                texto += f" · ⚠ {otro}"
         elif self._guardando:
             texto, tono = TEXTO_GUARDANDO, ""
         elif self._error_local or self._aviso_atajo:

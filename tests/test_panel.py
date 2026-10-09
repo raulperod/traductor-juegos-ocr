@@ -24,6 +24,12 @@ from traductor.configuracion import (  # noqa: E402
 from traductor.ui.atajo import AtajoGlobal  # noqa: E402
 from traductor.ui.modelo_overlay import Rectangulo  # noqa: E402
 from traductor.ui.overlay import rectangulo_logico  # noqa: E402
+from traductor.perfiles import (  # noqa: E402
+    guardar_perfil,
+    leer_perfil,
+    listar_perfiles,
+    secciones_de_perfil,
+)
 from traductor.ui import panel as panel_modulo  # noqa: E402
 from traductor.ui.menu.ventana import VentanaAjustes  # noqa: E402
 from traductor.ui.panel import AppPanel, bloquear_instancia_unica, ejecutar_panel  # noqa: E402
@@ -535,3 +541,139 @@ def test_con_el_archivo_en_uso_el_modo_se_aplica_y_se_guarda_al_reintentar(panel
     panel.barra.boton_manual.click()
     assert panel.config.control.modo == "manual"
     assert panel.escritor.hay_pendientes
+
+
+# ---- Perfiles por juego ----
+
+
+def lanzar(error):
+    def funcion(*_args, **_kwargs):
+        raise error
+
+    return funcion
+
+
+def perfil_b(panel):
+    """Un perfil "B" con el overlay en otro lugar y otra letra."""
+    guardar_perfil(
+        panel.carpeta_perfiles,
+        "B",
+        {"overlay": {"tamano_letra": 60, "posicion": "personalizada", "izquierda": 300, "arriba": 500,
+                     "ancho": 1200, "alto": 300}},
+    )
+
+
+def test_crear_perfil_guarda_los_ajustes_y_lo_activa(panel, ruta):
+    emitidos = []
+    panel.perfiles_actualizados.connect(lambda lista, activo: emitidos.append((lista, activo)))
+    panel.crear_perfil("Witcher 3")
+    assert cargar_configuracion(ruta).perfil.activo == "Witcher 3"
+    texto = ruta.read_bytes().decode("utf-8")
+    assert leer_perfil(panel.carpeta_perfiles, "Witcher 3") == secciones_de_perfil(texto)
+    assert emitidos[-1] == (["Witcher 3"], "Witcher 3")
+
+
+def test_un_nombre_repetido_no_crea_nada(panel):
+    panel.crear_perfil("Witcher 3")
+    panel.crear_perfil("witcher 3")
+    assert listar_perfiles(panel.carpeta_perfiles) == ["Witcher 3"]
+    assert "Ya hay un perfil «Witcher 3»" in panel.ventana_ajustes.texto_estado()
+
+
+def test_un_ajuste_cambiado_se_guarda_solo_en_el_perfil_activo(panel, ruta):
+    panel.crear_perfil("A")
+    guardar_valores(ruta, {"overlay": {"tamano_letra": 40}})
+    esperar_qt(lambda: leer_perfil(panel.carpeta_perfiles, "A")["overlay"]["tamano_letra"] == 40, 1500)
+
+
+def test_cambiar_de_perfil_aplica_sus_valores_y_conserva_el_anterior(panel, ruta):
+    panel.crear_perfil("A")
+    perfil_b(panel)
+    panel.escritor.cambiar("overlay", "tamano_letra", 41)  # pendiente, sin escribir todavía
+    panel.cambiar_perfil("B")
+    config = cargar_configuracion(ruta)
+    assert (config.perfil.activo, config.overlay.tamano_letra) == ("B", 60)
+    assert leer_perfil(panel.carpeta_perfiles, "A")["overlay"]["tamano_letra"] == 41
+    esperado, _ = rectangulo_logico(Rectangulo(300, 500, 1200, 300), buscar_monitor(1))
+    assert panel.overlay.geometry() == esperado
+    assert panel.pestana_pantalla.overlay_letra.value() == 60  # el menú se recargó
+
+
+def test_cambiar_a_sin_perfil_no_cambia_los_ajustes(panel, ruta):
+    panel.crear_perfil("A")
+    antes = cargar_configuracion(ruta)
+    panel.cambiar_perfil(None)
+    despues = cargar_configuracion(ruta)
+    assert despues.perfil.activo == ""
+    assert despues.overlay == antes.overlay
+
+
+def test_renombrar_el_perfil_activo(panel, ruta):
+    panel.crear_perfil("A")
+    panel.renombrar_perfil("A", "Hollow Knight")
+    assert cargar_configuracion(ruta).perfil.activo == "Hollow Knight"
+    assert listar_perfiles(panel.carpeta_perfiles) == ["Hollow Knight"]
+
+
+def test_renombrar_otro_perfil_no_cambia_el_activo(panel, ruta):
+    panel.crear_perfil("A")
+    perfil_b(panel)
+    panel.renombrar_perfil("B", "C")
+    assert cargar_configuracion(ruta).perfil.activo == "A"
+    assert listar_perfiles(panel.carpeta_perfiles) == ["A", "C"]
+
+
+def test_borrar_el_perfil_activo_deja_sin_perfil(panel, ruta):
+    panel.crear_perfil("A")
+    panel.borrar_perfil("A")
+    assert cargar_configuracion(ruta).perfil.activo == ""
+    assert listar_perfiles(panel.carpeta_perfiles) == []
+
+
+def test_un_perfil_invalido_no_toca_la_configuracion(panel, ruta):
+    panel.crear_perfil("A")
+    guardar_perfil(panel.carpeta_perfiles, "Malo", {"overlay": {"tamano_letra": 5000}})
+    antes = ruta.read_bytes()
+    panel.cambiar_perfil("Malo")
+    assert ruta.read_bytes() == antes
+    assert "tamano_letra" in panel.ventana_ajustes.texto_estado()
+
+
+def test_con_un_ajuste_pendiente_sin_escribir_no_se_cambia_de_perfil(panel, ruta, monkeypatch):
+    # Archivo en uso: el escritor conserva el cambio. Seguir lo escribiría después con
+    # otro perfil activo y terminaría guardado en el perfil equivocado.
+    from traductor.ui.menu import escritor as modulo_escritor
+
+    panel.crear_perfil("A")
+    perfil_b(panel)
+    monkeypatch.setattr(modulo_escritor, "guardar_valores", lanzar(ErrorArchivoEnUso("en uso")))
+    panel.escritor.cambiar("overlay", "tamano_letra", 41)
+    panel.cambiar_perfil("B")
+    assert cargar_configuracion(ruta).perfil.activo == "A"
+    assert "No se pudo cambiar de perfil" in panel.ventana_ajustes.texto_estado()
+
+
+def test_al_arrancar_se_vuelve_a_crear_el_perfil_activo(app, tmp_path):
+    ruta = escribir_config(tmp_path, CONFIG_VALIDA + CONTROL_DE_PRUEBA + '\n[perfil]\nactivo = "A"\n')
+    panel = AppPanel(app, ruta, cargar_configuracion(ruta), conectar=False)
+    try:
+        assert listar_perfiles(tmp_path / "perfiles") == ["A"]
+    finally:
+        panel.cerrar()
+
+
+def test_restaurar_al_abrir_tras_cambiar_de_perfil(panel, ruta):
+    panel.abrir_ajustes()
+    panel.crear_perfil("A")
+    perfil_b(panel)
+    panel.cambiar_perfil("B")
+    panel.ventana_ajustes.boton_restaurar.click()
+    assert cargar_configuracion(ruta).overlay.tamano_letra == 60
+
+
+def test_el_guardado_automatico_usa_el_perfil_del_archivo(panel, ruta, monkeypatch):
+    # Sin el monitor el panel no aplica nada (self.config queda viejo); el perfil igual se guarda.
+    panel.crear_perfil("A")
+    monkeypatch.setattr(panel, "_buscar_monitor", lanzar(ErrorCaptura("No existe el monitor 1")))
+    guardar_valores(ruta, {"overlay": {"tamano_letra": 44}})
+    esperar_qt(lambda: leer_perfil(panel.carpeta_perfiles, "A")["overlay"]["tamano_letra"] == 44, 1500)

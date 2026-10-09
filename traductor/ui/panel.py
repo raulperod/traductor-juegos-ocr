@@ -8,6 +8,8 @@
 - Muestra la barrita ([control]): el modo Auto/Manual y el botón Traducir, que
   manda el pedido de traducción al servidor por el mismo WebSocket.
 - En modo manual registra el atajo global de [control], que hace lo mismo que Traducir.
+- Perfiles por juego (perfiles/<nombre>.toml): crea, cambia, renombra y borra, y
+  copia cada versión nueva de config.toml al perfil activo (guardado automático).
 """
 
 from __future__ import annotations
@@ -29,12 +31,16 @@ from traductor.captura import (
     capturar_monitor,
     listar_monitores,
 )
+from traductor import perfiles
 from traductor.configuracion import (
     ConfigCaptura,
     Configuracion,
     ErrorConfiguracion,
     cargar_configuracion,
+    cargar_configuracion_desde_texto,
+    guardar_valores,
     leer_atajo,
+    leer_texto_configuracion,
 )
 from traductor.ui.acomodar import ModoAcomodar
 from traductor.ui.atajo import AtajoGlobal
@@ -84,6 +90,8 @@ class AppPanel(QObject):
     estado_servidor = Signal(dict)
     """Mensajes "estado" del servidor, tal cual llegan por el WebSocket."""
     conexion_servidor = Signal(bool)
+    perfiles_actualizados = Signal(list, object)
+    """La lista de perfiles y el activo (None = sin perfil), tras cada operación."""
 
     def __init__(
         self, app: QApplication, ruta_config: Path, config: Configuracion, conectar: bool = True
@@ -91,6 +99,7 @@ class AppPanel(QObject):
         super().__init__()
         self._app = app
         self.ruta_config = Path(ruta_config)
+        self.carpeta_perfiles = perfiles.carpeta_de_perfiles(self.ruta_config)
         self.config = config
         self.ultimo_error_config: str | None = None
         self._estado = EstadoOverlay()
@@ -124,6 +133,9 @@ class AppPanel(QObject):
 
         self._crear_menu(config)
         self._crear_icono()
+        # Lo que se cambió a mano con el panel cerrado (o un perfil activo borrado) se
+        # guarda en el perfil ya al arrancar.
+        self._guardar_perfil_activo(self.vigilante.texto_actual, config.perfil.activo)
         self.barra = VentanaBarra()
         self.barra.pedido_traduccion.connect(self.pedir_traduccion)
         self.barra.modo_elegido.connect(self.elegir_modo)
@@ -137,6 +149,7 @@ class AppPanel(QObject):
         self._temporizador = QTimer(self)
         self._temporizador.timeout.connect(self._revisar_configuracion)
         self._temporizador.start(INTERVALO_VIGILANCIA_MS)
+        self._emitir_perfiles()
 
         self._cliente: ClienteWebSocket | None = None
         if conectar:
@@ -257,6 +270,111 @@ class AppPanel(QObject):
                 resultado = replace(resultado, captura=self.config.captura, overlay=self.config.overlay)
             self.aplicar_configuracion(resultado)
             self.configuracion_cambiada.emit(resultado)
+            # El perfil sale del texto leído, no de self.config: si no se pudo aplicar
+            # (p. ej., falta el monitor), self.config sigue siendo la anterior.
+            self._guardar_perfil_activo(self.vigilante.texto_actual, resultado.perfil.activo)
+
+    # ---- Perfiles ----
+
+    def crear_perfil(self, nombre: str) -> None:
+        """Guarda los ajustes actuales como un perfil nuevo y lo deja activo."""
+        try:
+            nombre = perfiles.validar_nombre(nombre)
+            existente = perfiles.existe_perfil(self.carpeta_perfiles, nombre)
+            if existente is not None:
+                raise ErrorConfiguracion(f"Ya hay un perfil «{existente}»")
+            texto, actual = self._leer_actual()
+            valores = perfiles.secciones_de_perfil(texto)
+            if actual.perfil.activo:
+                perfiles.guardar_perfil(self.carpeta_perfiles, actual.perfil.activo, valores)
+            perfiles.guardar_perfil(self.carpeta_perfiles, nombre, valores)
+            guardar_valores(self.ruta_config, {"perfil": {"activo": nombre}})
+        except ErrorConfiguracion as error:
+            self._informar_error(f"No se pudo crear el perfil: {error}")
+        else:
+            self._aplicar_desde_archivo()
+        self._emitir_perfiles()
+
+    def cambiar_perfil(self, nombre: str | None) -> None:
+        """Aplica el perfil elegido (None = sin perfil, sin cambiar los ajustes). Antes
+        guarda el perfil activo con lo último, también lo pendiente del menú."""
+        try:
+            texto, actual = self._leer_actual()
+            if actual.perfil.activo:
+                perfiles.guardar_perfil(
+                    self.carpeta_perfiles, actual.perfil.activo, perfiles.secciones_de_perfil(texto)
+                )
+            valores = perfiles.leer_perfil(self.carpeta_perfiles, nombre) if nombre else {}
+            # Una sola escritura, validada entera: un valor inválido no cambia nada.
+            guardar_valores(self.ruta_config, {**valores, "perfil": {"activo": nombre or ""}})
+            nueva = cargar_configuracion(self.ruta_config)
+        except ErrorConfiguracion as error:
+            self._informar_error(f"No se pudo cambiar de perfil: {error}")
+        else:
+            self._informar_error(None)
+            self.aplicar_configuracion(nueva)
+            self.ventana_ajustes.cambiar_de_perfil(nueva)
+        self._emitir_perfiles()
+
+    def renombrar_perfil(self, viejo: str, nuevo: str) -> None:
+        try:
+            _, actual = self._leer_actual()
+            nuevo = perfiles.renombrar_perfil(self.carpeta_perfiles, viejo, nuevo)
+            if actual.perfil.activo.casefold() == viejo.casefold():
+                guardar_valores(self.ruta_config, {"perfil": {"activo": nuevo}})
+        except ErrorConfiguracion as error:
+            self._informar_error(f"No se pudo renombrar el perfil: {error}")
+        else:
+            self._aplicar_desde_archivo()
+        self._emitir_perfiles()
+
+    def borrar_perfil(self, nombre: str) -> None:
+        """Borra el perfil; si era el activo, queda sin perfil con los ajustes como están."""
+        try:
+            _, actual = self._leer_actual()
+            perfiles.borrar_perfil(self.carpeta_perfiles, nombre)
+            if actual.perfil.activo.casefold() == nombre.casefold():
+                guardar_valores(self.ruta_config, {"perfil": {"activo": ""}})
+        except ErrorConfiguracion as error:
+            self._informar_error(f"No se pudo borrar el perfil: {error}")
+        else:
+            self._aplicar_desde_archivo()
+        self._emitir_perfiles()
+
+    def _leer_actual(self) -> tuple[str, Configuracion]:
+        """Escribe lo pendiente del menú y devuelve config.toml tal como está (texto y
+        configuración). Si un ajuste no se pudo escribir (archivo en uso), cancela: se
+        escribiría después, con otro perfil activo, y quedaría en el perfil equivocado."""
+        if not self.escritor.escribir_ya() and self.escritor.hay_pendientes:
+            raise ErrorConfiguracion(
+                "un ajuste del menú no se pudo guardar todavía (archivo en uso); vuelve a intentarlo"
+            )
+        texto = leer_texto_configuracion(self.ruta_config)
+        config = cargar_configuracion_desde_texto(texto, self.ruta_config.parent, origen=str(self.ruta_config))
+        return texto, config
+
+    def _aplicar_desde_archivo(self) -> None:
+        """Aplica config.toml ya, sin esperar a la vigilancia (p. ej., el perfil activo)."""
+        try:
+            self.aplicar_configuracion(cargar_configuracion(self.ruta_config))
+        except ErrorConfiguracion as error:
+            self._informar_error(str(error))
+
+    def _guardar_perfil_activo(self, texto: str | None, activo: str) -> None:
+        """Guardado automático: copia config.toml (el texto que se aplicó) al perfil activo."""
+        if not activo or texto is None:
+            return
+        try:
+            perfiles.guardar_perfil(self.carpeta_perfiles, activo, perfiles.secciones_de_perfil(texto))
+        except ErrorConfiguracion as error:
+            self._informar_error(f"No se pudo guardar el perfil «{activo}»: {error}")
+
+    def _emitir_perfiles(self) -> None:
+        try:
+            activo = cargar_configuracion(self.ruta_config).perfil.activo
+        except ErrorConfiguracion:
+            activo = self.config.perfil.activo
+        self.perfiles_actualizados.emit(perfiles.listar_perfiles(self.carpeta_perfiles), activo or None)
 
     # ---- Menú de ajustes ----
 
