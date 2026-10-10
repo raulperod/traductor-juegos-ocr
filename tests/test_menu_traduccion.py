@@ -97,9 +97,7 @@ def test_prueba_con_respaldo_agrega_el_motivo_una_vez(ruta):
 
     _, _, motor = TrabajadorPrueba(lambda config: ConRespaldo()).traducir(cargar_configuracion(ruta), "Hi")
 
-    assert motor == (
-        "argos (respaldo: ollama/gemma2:9b no disponible) · Ollama está cargando gemma2:9b en memoria"
-    )
+    assert motor == "Argos (respaldo) · Ollama está cargando gemma2:9b en memoria"
 
 
 # ---- Estado de Ollama ----
@@ -109,7 +107,7 @@ def test_estado_modelo_cargado(pestana, falso):
     falso.modelos = ["qwen2.5:7b", "gemma2:9b"]
     falso.cargados = ["qwen2.5:7b"]
     pestana.actualizar_estado()
-    esperar_qt(lambda: pestana.estado_ollama.text() == "disponible · modelo cargado")
+    esperar_qt(lambda: pestana.estado_ollama.text() == "Listo, con el modelo cargado")
     assert modelos_del_combo(pestana) == ["gemma2:9b", "qwen2.5:7b"]
     assert pestana.modelo.currentData() == "qwen2.5:7b"
 
@@ -117,26 +115,26 @@ def test_estado_modelo_cargado(pestana, falso):
 def test_estado_modelo_sin_cargar(pestana, falso):
     falso.cargados = []
     pestana.actualizar_estado()
-    esperar_qt(lambda: pestana.estado_ollama.text() == "disponible · modelo sin cargar")
+    esperar_qt(lambda: pestana.estado_ollama.text() == "Listo. El modelo se carga con la primera línea")
 
 
 def test_estado_modelo_no_descargado(pestana, falso):
     falso.modelos = ["gemma2:9b"]
     pestana.actualizar_estado()
     esperar_qt(lambda: "ollama pull qwen2.5:7b" in pestana.estado_ollama.text())
-    assert pestana.estado_ollama.text().startswith("disponible")
+    assert pestana.estado_ollama.text().startswith("Falta el modelo. Instálalo con:")
 
 
 def test_lista_de_modelos_incluye_el_actual_aunque_ollama_no_responda(pestana, falso):
     falso.cerrar()
     pestana.actualizar_estado()
-    esperar_qt(lambda: pestana.estado_ollama.text().startswith("no disponible"), milisegundos=5000)
+    esperar_qt(lambda: pestana.estado_ollama.text().startswith("Ollama no responde"), milisegundos=5000)
     assert modelos_del_combo(pestana) == ["qwen2.5:7b"]
 
 
 def test_estado_se_consulta_al_mostrar_la_pestana(pestana):
     pestana.show()
-    esperar_qt(lambda: pestana.estado_ollama.text() == "disponible · modelo cargado")
+    esperar_qt(lambda: pestana.estado_ollama.text() == "Listo, con el modelo cargado")
 
 
 def test_llenar_la_lista_no_escribe(pestana, falso, ruta):
@@ -285,7 +283,7 @@ def test_consultas_pedidas_durante_otra_se_juntan_en_una(app, ruta):
         for _ in range(4):
             pestana.actualizar_estado()  # p. ej., "Actualizar" varias veces
         esperar_qt(lambda: len(pedidos) == 2)
-        esperar_qt(lambda: pestana.estado_ollama.text() == "disponible · modelo cargado")
+        esperar_qt(lambda: pestana.estado_ollama.text() == "Listo, con el modelo cargado")
         procesar_eventos(500)
         # Una en curso y una más al terminar; nunca una cola de consultas.
         assert len(pedidos) == 2

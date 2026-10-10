@@ -33,6 +33,7 @@ from PySide6.QtWidgets import (
 from traductor.configuracion import LIMITES_OLLAMA, Configuracion, ConfigOllama, Valor
 from traductor.traduccion import ErrorTraduccion, Traductor, crear_traductor, crear_traductor_ollama
 from traductor.traduccion.ollama import TraductorOllama, comando_para_instalar
+from traductor.traduccion.respaldo import nombre_legible
 from traductor.ui.menu.controles import (
     DesplazableVertical,
     cambiar_tono,
@@ -47,7 +48,7 @@ MOTORES = [
     ("argos", "Argos · rápido, sin GPU"),
     ("ollama", "Ollama · mejor calidad, con respaldo a Argos"),
 ]
-TEXTO_CONSULTANDO = "consultando…"
+TEXTO_CONSULTANDO = "Consultando…"
 TEXTO_TRADUCIENDO = "Traduciendo…"
 
 
@@ -64,14 +65,14 @@ def consultar_ollama(traductor: TraductorOllama) -> EstadoOllama:
     try:
         modelos = tuple(traductor.listar_modelos())
         if not traductor.modelo_instalado(modelos):
-            texto = f"disponible · falta el modelo: {comando_para_instalar(traductor.modelo)}"
+            texto = f"Falta el modelo. Instálalo con: {comando_para_instalar(traductor.modelo)}"
             return EstadoOllama(modelos, texto, "aviso")
         cargado = traductor.modelo_cargado()
     except ErrorTraduccion as error:
-        return EstadoOllama((), f"no disponible: {error}", "error")
+        return EstadoOllama((), str(error), "error")  # ya dice "Ollama no responde en …"
     if cargado:
-        return EstadoOllama(modelos, "disponible · modelo cargado", "ok")
-    return EstadoOllama(modelos, "disponible · modelo sin cargar", "")
+        return EstadoOllama(modelos, "Listo, con el modelo cargado", "ok")
+    return EstadoOllama(modelos, "Listo. El modelo se carga con la primera línea", "")
 
 
 class ConsultaOllama(QObject):
@@ -88,7 +89,7 @@ class ConsultaOllama(QObject):
             estado = consultar_ollama(self._crear_ollama(config))
         except Exception as error:  # noqa: BLE001
             # Sin aviso la pestaña quedaría "consultando…" para siempre.
-            estado = EstadoOllama((), f"no disponible: {error}", "error")
+            estado = EstadoOllama((), f"No se pudo consultar a Ollama: {error}", "error")
         self.listo.emit(estado)
 
 
@@ -108,7 +109,7 @@ class TrabajadorPrueba(QObject):
         inicio = time.perf_counter()
         traduccion = asyncio.run(traductor.traducir(texto))
         ms = (time.perf_counter() - inicio) * 1000
-        motor = traductor.nombre  # con respaldo ya dice "argos (respaldo: … no disponible)"
+        motor = nombre_legible(traductor.nombre)  # con respaldo, "Argos (respaldo)"
         motivo = getattr(traductor, "motivo", None)  # TraductorConRespaldo: por qué falló Ollama
         if motivo:
             motor = f"{motor} · {motivo}"
@@ -160,21 +161,21 @@ class PestanaTraduccion(QWidget):
     # ---- Construcción ----
 
     def _crear_grupo_motor(self) -> QGroupBox:
-        grupo = QGroupBox("Motor · quién traduce")
+        grupo = QGroupBox("Quién traduce")
         cuadricula = QGridLayout(grupo)
         cuadricula.setColumnStretch(1, 1)
         motor = QComboBox()
         for valor, texto in MOTORES:
             motor.addItem(texto, valor)
         cache = QCheckBox("Guardar las traducciones en caché")
-        cache.setToolTip("Evita traducir dos veces la misma línea; persiste entre sesiones")
+        cache.setToolTip("Así la misma línea no se traduce dos veces, aunque cierres el traductor")
         self._agregar(cuadricula, 0, "Motor", "traduccion", "motor", motor)
         self._agregar(cuadricula, 1, None, "traduccion", "cache", cache)
         motor.currentIndexChanged.connect(self._al_cambiar_motor)
         return grupo
 
     def _crear_grupo_ollama(self) -> QGroupBox:
-        self.grupo_ollama = QGroupBox("Ollama · modelo de lenguaje local")
+        self.grupo_ollama = QGroupBox("Ollama (modelo local)")
         cuadricula = QGridLayout(self.grupo_ollama)
         cuadricula.setColumnStretch(1, 1)
         cuadricula.setColumnStretch(3, 1)
@@ -191,13 +192,13 @@ class PestanaTraduccion(QWidget):
         variante = QLineEdit()
         variante.setToolTip("Variante del español que se pide al modelo")
         contexto = crear_spinbox(*LIMITES_OLLAMA["contexto"], sufijo=" líneas")
-        contexto.setToolTip("Diálogos anteriores (original y traducción) enviados como contexto")
+        contexto.setToolTip("Cuántos diálogos anteriores (original y traducción) recibe el modelo como contexto")
         temperatura = crear_spinbox_decimal(*LIMITES_OLLAMA["temperatura"], paso=0.1)
         temperatura.setToolTip("0 = traducciones más fieles y estables; valores altos = más variadas")
         espera = crear_spinbox_decimal(*LIMITES_OLLAMA["tiempo_espera_s"], paso=1, decimales=0, sufijo=" s")
         espera.setToolTip("Si Ollama tarda más que esto, esa línea la traduce Argos")
         reintento = crear_spinbox_decimal(*LIMITES_OLLAMA["reintento_s"], paso=5, decimales=0, sufijo=" s")
-        reintento.setToolTip("Tras un fallo, traduce solo Argos durante este tiempo; después se vuelve a probar Ollama")
+        reintento.setToolTip("Después de una falla, traduce solo Argos durante este tiempo y luego vuelve a probar Ollama")
 
         cuadricula.addWidget(QLabel("Modelo"), 0, 0)
         cuadricula.addWidget(modelo, 0, 1, 1, 2)
@@ -222,12 +223,13 @@ class PestanaTraduccion(QWidget):
         return self.grupo_ollama
 
     def _crear_grupo_prueba(self) -> QGroupBox:
-        grupo = QGroupBox("Prueba rápida · sin caché, con los valores de arriba")
+        grupo = QGroupBox("Prueba rápida")
         diseno = QVBoxLayout(grupo)
         self.texto_prueba = QLineEdit()
         self.texto_prueba.setPlaceholderText("Escribe una frase en inglés")
         self.texto_prueba.returnPressed.connect(self.traducir_prueba)
         self.boton_probar = QPushButton("Probar")
+        self.boton_probar.setToolTip("Traduce sin caché y con los valores de arriba, aunque no estén guardados")
         self.boton_probar.clicked.connect(self.traducir_prueba)
         fila = QHBoxLayout()
         fila.addWidget(self.texto_prueba, 1)

@@ -90,7 +90,7 @@ def linea_detalle(resultado: ResultadoCiclo) -> str:
     ocr = f"OCR {resultado.ocr_ms:4.0f} ms" if resultado.ocr_ms is not None else "sin OCR    "
     texto = resultado.texto
     if len(texto) > LARGO_MAXIMO_DETALLE:
-        texto = texto[: LARGO_MAXIMO_DETALLE - 3] + "..."
+        texto = texto[: LARGO_MAXIMO_DETALLE - 1] + "…"
     return f"    dif {resultado.diferencia:6.1f}  {ocr} | {texto}"
 
 

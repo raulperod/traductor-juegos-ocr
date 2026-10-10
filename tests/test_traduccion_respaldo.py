@@ -3,7 +3,7 @@ import asyncio
 import pytest
 
 from traductor.traduccion.base import ErrorTraduccion, LineaContexto
-from traductor.traduccion.respaldo import TraductorConRespaldo
+from traductor.traduccion.respaldo import TraductorConRespaldo, nombre_legible
 
 
 class TraductorFalso:
@@ -92,3 +92,24 @@ def test_si_tambien_falla_el_respaldo_se_propaga_el_error(motores):
     respaldo.funciona = False
     with pytest.raises(ErrorTraduccion, match="argos no responde"):
         traducir(combinado, "Hello")
+
+
+@pytest.mark.parametrize(
+    ("nombre", "legible"),
+    [
+        ("ollama/hy-mt2:1.8b", "Ollama (hy-mt2:1.8b)"),
+        ("ollama", "Ollama"),
+        ("argos", "Argos"),
+        ("argos (respaldo: ollama/hy-mt2:1.8b no disponible)", "Argos (respaldo)"),
+        ("otro", "otro"),
+    ],
+)
+def test_nombre_legible_del_motor(nombre, legible):
+    assert nombre_legible(nombre) == legible
+
+
+def test_el_nombre_del_respaldo_se_reconoce(motores):
+    principal, _, _, combinado = motores
+    principal.funciona = False
+    traducir(combinado, "Hello")
+    assert nombre_legible(combinado.nombre) == "Argos (respaldo)"

@@ -117,7 +117,7 @@ def main() -> int:
             print(f"Descargando {enlace}")
             descargar(enlace, descarga)
             paquete = descarga
-        print(f"Instalando en {destino}...")
+        print(f"Instalando en {destino}…")
         instalar_modelo(paquete, destino)
     except urllib.error.URLError as error:
         print(

@@ -28,9 +28,9 @@ from traductor.ui.menu.perfiles import BarraPerfiles
 from traductor.ui.overlay import crear_icono, excluir_de_captura
 
 TEXTO_GUARDANDO = "Guardando…"
-TEXTO_ESPERANDO = "Guardado; esperando al servidor…"
-TEXTO_APLICADO = "✓ El servidor lo aplicó"
-TEXTO_SIN_CONEXION = "Servidor sin conexión: guardado en config.toml"
+TEXTO_ESPERANDO = "Guardado. Esperando al servidor…"
+TEXTO_APLICADO = "✓ Aplicado"
+TEXTO_SIN_CONEXION = "Se guardó en config.toml (el servidor no está conectado)"
 TITULO = "Traductor · Ajustes"
 MODOS_LEGIBLES = {"automatico": "Automático", "manual": "Manual"}
 # A qué pestaña lleva un error: la sección que nombra ("Reduce [preprocesado].escala")

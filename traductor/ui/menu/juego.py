@@ -29,9 +29,12 @@ from traductor.ui.menu.escritor import EscritorConfig
 MODOS = [("automatico", "Automático"), ("manual", "Manual")]
 AYUDA_MODO = {
     "automatico": "Traduce cada diálogo nuevo apenas aparece.",
-    "manual": "No captura nada hasta que pulsas «Traducir» en la barrita o el atajo. Aligera el juego.",
+    "manual": (
+        "No captura nada hasta que presionas «Traducir» en la barrita o el atajo, "
+        "así el juego corre más ligero."
+    ),
 }
-AYUDA_ATAJO = "Haz clic en el campo y pulsa la tecla. Mientras está en manual, el juego no la recibe."
+AYUDA_ATAJO = "Haz clic en el campo y presiona la tecla. En modo manual, esa tecla ya no le llega al juego."
 
 _MODIFICADORES_QT = (
     ("Ctrl", Qt.KeyboardModifier.ControlModifier),
@@ -111,7 +114,7 @@ class PestanaJuego(QWidget):
     # ---- Construcción ----
 
     def _crear_grupo_modo(self) -> QGroupBox:
-        grupo = QGroupBox("Modo · cuándo se traduce")
+        grupo = QGroupBox("Cuándo se traduce")
         formulario = QFormLayout(grupo)
         modo = QComboBox()
         for valor, texto in MODOS:
@@ -129,7 +132,7 @@ class PestanaJuego(QWidget):
         return grupo
 
     def _crear_grupo_pantalla(self) -> QGroupBox:
-        grupo = QGroupBox("Sobre el juego · qué se muestra")
+        grupo = QGroupBox("Qué se ve sobre el juego")
         formulario = QFormLayout(grupo)
         barra = QCheckBox("Mostrar la barrita (modo y botón Traducir)")
         overlay = QCheckBox("Mostrar el overlay (la traducción encima del juego)")

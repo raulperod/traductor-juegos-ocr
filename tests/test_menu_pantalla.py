@@ -117,7 +117,7 @@ def test_barra_de_estado(menu):
 
     ventana.mostrar_estado_servidor({"config_aplicada": hash_escrito, "config_error": None, "config_aviso": None})
     assert TEXTO_APLICADO in ventana.texto_estado()
-    assert TEXTO_APLICADO == "✓ El servidor lo aplicó"
+    assert TEXTO_APLICADO == "✓ Aplicado"
 
     ventana.mostrar_estado_servidor({"config_aplicada": "viejo", "config_error": "región fuera del monitor", "config_aviso": None})
     assert "región fuera del monitor" in ventana.texto_estado()
@@ -134,7 +134,7 @@ def test_barra_de_estado(menu):
 
     ventana.cambiar_conexion(False)
     assert ventana.texto_estado() == TEXTO_SIN_CONEXION
-    assert TEXTO_SIN_CONEXION == "Servidor sin conexión: guardado en config.toml"
+    assert TEXTO_SIN_CONEXION == "Se guardó en config.toml (el servidor no está conectado)"
 
 
 def test_fallo_al_escribir_se_muestra(menu):

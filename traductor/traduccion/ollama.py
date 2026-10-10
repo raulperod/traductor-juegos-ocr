@@ -149,8 +149,8 @@ class TraductorOllama:
             instalados = self.listar_modelos()
         except ErrorTraduccion as error:
             return (
-                f"{error}. Abre Ollama (o ejecuta 'ollama serve'); si no está instalado: "
-                "winget install Ollama.Ollama"
+                f"{error}. Abre Ollama (o ejecuta 'ollama serve'). Si no está instalado, "
+                "instálalo con winget install Ollama.Ollama"
             )
         if not self.modelo_instalado(instalados):
             return f"Ollama no tiene el modelo {self.modelo}. Instálalo con: {comando_para_instalar(self.modelo)}"

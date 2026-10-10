@@ -188,8 +188,8 @@ function textoDeEspera() {
   const { modo, atajo } = estado.servidor;
   if (modo !== "manual") return "Esperando el primer diálogo…";
   return atajo
-    ? `Pulsa ${atajo} para traducir el diálogo en pantalla.`
-    : "Pulsa «Traducir» en la barrita para traducir el diálogo en pantalla.";
+    ? `Presiona ${atajo} para traducir el diálogo en pantalla.`
+    : "Presiona «Traducir» en la barrita para traducir el diálogo en pantalla.";
 }
 
 // Escribir el mismo texto en una región viva puede volver a anunciarlo.
@@ -232,14 +232,14 @@ function pintarEstado() {
     if (respaldo) {
       const [, suplente, principal] = respaldo.map((parte) => motorLegible(parte));
       mensaje = `Traduce ${suplente} (respaldo)`;
-      detalle = `${principal} no responde: traduce ${suplente} hasta que vuelva.`;
+      detalle = `${principal} no responde, así que traduce ${suplente} hasta que vuelva.`;
     } else {
       mensaje = motor ? `Capturando · ${motorLegible(motor)}` : "Capturando";
     }
   } else if (modo === "manual") {
     // En manual no se captura hasta que el panel lo pide (botón Traducir o el atajo).
     clase = leyendo ? "conectado" : "pausa";
-    mensaje = leyendo ? "Leyendo…" : atajo ? `Manual · pulsa ${atajo}` : "Manual · en espera";
+    mensaje = leyendo ? "Leyendo…" : atajo ? `Manual · presiona ${atajo}` : "Manual · en espera";
   } else {
     clase = "pausa";
     mensaje = "Captura detenida";
@@ -265,20 +265,20 @@ function pintarAlerta() {
     if (estado.intentos > 0) {
       tono = "aviso";
       titulo = "Sin conexión con el traductor";
-      ayuda = "Si lo cerraste, vuelve a abrirlo: esta página se reconecta sola.";
+      ayuda = "Si lo cerraste, vuelve a abrirlo y esta página se reconecta sola.";
     }
   } else if (error) {
     tono = "error";
     [titulo, detalle] = partirError(error);
     ayuda =
       modo === "manual"
-        ? "Se vuelve a intentar con el próximo pedido (Traducir o el atajo)."
-        : "Corrígelo en Ajustes (el ▼ de la bandeja): al guardar, la captura vuelve a arrancar.";
+        ? "Se intenta otra vez la próxima vez que presiones Traducir o el atajo."
+        : "Corrígelo en Ajustes (el ▼ de la bandeja) y la captura vuelve a arrancar en cuanto guardes.";
   } else if (config_error) {
     tono = "aviso";
-    titulo = "No se aplicó el último cambio de configuración";
+    titulo = "Tu último cambio no se aplicó";
     detalle = config_error;
-    ayuda = "Sigue la configuración anterior hasta que se corrija en Ajustes (el ▼ de la bandeja).";
+    ayuda = "Mientras tanto sigue la configuración anterior. Corrígelo en Ajustes (el ▼ de la bandeja).";
   }
 
   const alerta = $("alerta");
@@ -290,7 +290,7 @@ function pintarAlerta() {
   fijarTexto($("alerta-ayuda"), ayuda);
 }
 
-// Filete del color de la falla y el sello "desactualizado · desde 21:31".
+// Filete del color de la falla y el sello "sin actualizar desde las 21:31".
 function pintarFalla() {
   const tipo = tipoDeFalla();
   if (tipo === null) estado.fallaDesde = null;
@@ -305,7 +305,9 @@ function pintarFalla() {
   }
   caja.dataset.falla = tipo;
   const desde = estado.fallaDesde.toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
-  fijarTexto(sello, `Desactualizado · desde ${desde}`);
+  // "desde la 01:05" (la una), "desde las 21:31".
+  const articulo = estado.fallaDesde.getHours() === 1 ? "la" : "las";
+  fijarTexto(sello, `Sin actualizar desde ${articulo} ${desde}`);
   sello.hidden = false;
 }
 
@@ -494,7 +496,7 @@ document.addEventListener("keydown", (evento) => {
   evento.preventDefault();
 });
 
-$("ayuda-direccion").textContent = `http://IP-de-esta-PC${location.port ? `:${location.port}` : ""}/`;
+$("ayuda-direccion").textContent = `http://IP-de-esta-computadora${location.port ? `:${location.port}` : ""}/`;
 
 aplicarPreferencias();
 pintarTodo({ animar: false });

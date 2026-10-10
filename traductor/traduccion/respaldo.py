@@ -3,12 +3,30 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 from collections.abc import Callable, Sequence
 
 from traductor.traduccion.base import ErrorTraduccion, LineaContexto, Traductor
 
 registro = logging.getLogger(__name__)
+
+# El nombre mientras traduce el respaldo (ver TraductorConRespaldo.traducir); la página
+# lo reconoce con la misma forma (RESPALDO en traductor/web/app.js).
+_NOMBRE_RESPALDO = re.compile(r"^(.+) \(respaldo: (.+) no disponible\)$")
+
+
+def nombre_legible(nombre: str) -> str:
+    """El nombre de un motor para mostrarlo: "ollama/hy-mt2:1.8b" → "Ollama (hy-mt2:1.8b)",
+    "argos" → "Argos" y, mientras traduce el respaldo, "Argos (respaldo)"."""
+    respaldo = _NOMBRE_RESPALDO.match(nombre)
+    if respaldo is not None:
+        return f"{nombre_legible(respaldo.group(1))} (respaldo)"
+    if nombre in ("argos", "ollama"):
+        return nombre.capitalize()
+    if nombre.startswith("ollama/"):
+        return f"Ollama ({nombre.removeprefix('ollama/')})"
+    return nombre
 
 
 class TraductorConRespaldo:

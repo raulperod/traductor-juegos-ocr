@@ -32,7 +32,7 @@ from traductor.perfiles import (  # noqa: E402
     secciones_de_perfil,
 )
 from traductor.ui import panel as panel_modulo  # noqa: E402
-from traductor.ui.menu.ventana import TEXTO_APLICADO, VentanaAjustes  # noqa: E402
+from traductor.ui.menu.ventana import TEXTO_APLICADO, TEXTO_SIN_CONEXION, VentanaAjustes  # noqa: E402
 from traductor.ui.panel import AppPanel, bloquear_instancia_unica, ejecutar_panel  # noqa: E402
 
 
@@ -156,7 +156,7 @@ def test_un_cambio_externo_actualiza_la_pestana(panel, ruta):
 
 def test_el_estado_del_servidor_llega_a_la_barra(panel):
     panel.cambiar_conexion(False)
-    assert "sin conexión" in panel.ventana_ajustes.texto_estado()
+    assert panel.ventana_ajustes.texto_estado() == TEXTO_SIN_CONEXION
 
 
 def test_acomodar_oculta_el_overlay_y_cancelar_lo_restaura(panel):
@@ -234,7 +234,7 @@ def test_acomodar_que_no_puede_abrir_dice_por_que(panel, monkeypatch):
     panel.abrir_ajustes()
     panel.acomodar()
     assert panel.modo_acomodar is None
-    assert "No se pudo excluir" in panel.ventana_ajustes.texto_estado()
+    assert "No se pudieron excluir" in panel.ventana_ajustes.texto_estado()
 
 
 # ---- El overlay no reaparece mientras se acomoda o se elige la región ----

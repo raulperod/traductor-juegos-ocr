@@ -110,7 +110,7 @@ def preparar_ollama(config: ConfigOllama) -> None:
     if aviso is not None:
         print(f"Aviso: {aviso}\n       Mientras tanto se traduce con Argos.")
         return
-    print(f"Cargando {config.modelo} en Ollama en segundo plano...")
+    print(f"Cargando {config.modelo} en Ollama en segundo plano…")
     ollama.cargar_en_segundo_plano()
 
 
@@ -145,7 +145,7 @@ async def _detener_al_cerrar(panel: subprocess.Popen, servidor: uvicorn.Server) 
     sin consola no habría otra forma de cerrarlo."""
     while panel.poll() is None:
         await asyncio.sleep(INTERVALO_PANEL_S)
-    print("El panel se cerró; deteniendo el traductor...")
+    print("Se cerró el panel. Deteniendo el traductor…")
     servidor.should_exit = True
 
 
@@ -165,8 +165,8 @@ def main() -> int:
     nombres_host = nombres_host_permitidos(config.servidor.host)
     if nombres_host is None:
         print(
-            f"Advertencia: el servidor escucha en {config.servidor.host}; otros equipos de la "
-            "red podrán ver los diálogos."
+            f"Advertencia: el servidor escucha en {config.servidor.host}, así que otros equipos "
+            "de la red pueden ver los diálogos."
         )
     if config.traduccion.motor == "ollama":
         preparar_ollama(config.ollama)

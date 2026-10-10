@@ -78,7 +78,7 @@ def conectar_control(control: QWidget, avisar: Callable[[Valor], None]) -> None:
     elif isinstance(control, QLineEdit):
         control.editingFinished.connect(lambda: avisar(control.text().strip()))
     else:
-        raise TypeError(f"Control no soportado: {type(control).__name__}")
+        raise TypeError(f"Control no compatible: {type(control).__name__}")
 
 
 def mostrar_valor(control: QWidget, valor: Valor) -> None:
@@ -94,7 +94,7 @@ def mostrar_valor(control: QWidget, valor: Valor) -> None:
     elif isinstance(control, QLineEdit):
         control.setText(str(valor))
     else:
-        raise TypeError(f"Control no soportado: {type(control).__name__}")
+        raise TypeError(f"Control no compatible: {type(control).__name__}")
 
 
 def cambiar_tono(etiqueta: QWidget, tono: str) -> None:

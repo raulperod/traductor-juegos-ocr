@@ -158,7 +158,7 @@ class PestanaLectura(QWidget):
     # ---- Construcción ----
 
     def _crear_grupo_vista_previa(self) -> QGroupBox:
-        grupo = QGroupBox("Vista previa · lo que lee el OCR")
+        grupo = QGroupBox("Lo que lee el OCR")
         diseno = QVBoxLayout(grupo)
         self.imagen_original = self._crear_imagen("Región capturada")
         self.imagen_procesada = self._crear_imagen("Imagen que recibe el OCR")
@@ -186,7 +186,7 @@ class PestanaLectura(QWidget):
         return imagen
 
     def _crear_grupo_preprocesado(self) -> QGroupBox:
-        grupo = QGroupBox("Preprocesado · cómo se prepara la imagen")
+        grupo = QGroupBox("Cómo se prepara la imagen")
         cuadricula = self._crear_cuadricula(grupo)
 
         escala = crear_spinbox_decimal(*LIMITES_PREPROCESADO["escala"], paso=0.25, sufijo=" ×")
@@ -197,11 +197,11 @@ class PestanaLectura(QWidget):
         for valor, texto in BINARIZACIONES:
             binarizacion.addItem(texto, valor)
         binarizacion.setToolTip(
-            "Deja la imagen en blanco y negro puros. «Automático» elige el corte solo (Otsu);\n"
+            "Deja la imagen en blanco y negro puros. «Automático» elige el corte solo (Otsu).\n"
             "«Con umbral fijo» corta en el valor de Umbral."
         )
         umbral = crear_spinbox(*LIMITES_PREPROCESADO["umbral"])
-        umbral.setToolTip("Solo con «Con umbral fijo»: más alto, menos píxeles quedan blancos")
+        umbral.setToolTip("Solo cuenta con «Con umbral fijo». Cuanto más alto, menos píxeles quedan en blanco")
         grises = QCheckBox("Escala de grises")
         invertir = QCheckBox("Invertir colores")
         invertir.setToolTip("Texto claro sobre fondo oscuro → texto oscuro sobre fondo claro")
@@ -222,7 +222,7 @@ class PestanaLectura(QWidget):
         diseno.setContentsMargins(0, 0, 0, 0)
         self.boton_avanzado = QToolButton()
         self.boton_avanzado.setObjectName("plegable")
-        self.boton_avanzado.setText("Avanzado · cuándo se da por completo un diálogo")
+        self.boton_avanzado.setText("Avanzado: cuándo termina un diálogo")
         self.boton_avanzado.setCheckable(True)
         self.boton_avanzado.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.boton_avanzado.setArrowType(Qt.ArrowType.RightArrow)

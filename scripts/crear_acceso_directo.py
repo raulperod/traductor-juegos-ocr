@@ -163,7 +163,7 @@ def main() -> int:
     except (ErrorAcceso, OSError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
-    print('Doble clic para abrir el traductor; "Salir" en el ícono ▼ lo cierra.')
+    print("Dale doble clic para abrir el traductor. Para cerrarlo, usa «Salir» en el ícono ▼.")
     return 0
 
 

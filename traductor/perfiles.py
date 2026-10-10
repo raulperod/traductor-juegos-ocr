@@ -40,7 +40,7 @@ __all__ = [
 
 SECCIONES_FUERA_DE_PERFIL = frozenset({"servidor", "perfil"})
 CARPETA = "perfiles"
-ENCABEZADO = '# Perfil "{nombre}" del traductor. Lo escribe el panel: para cambiarlo, actívalo y cambia los ajustes.\n'
+ENCABEZADO = '# Perfil "{nombre}" del traductor. Lo escribe el panel. Para cambiarlo, actívalo y cambia los ajustes.\n'
 
 Valores = dict[str, dict[str, Valor]]
 

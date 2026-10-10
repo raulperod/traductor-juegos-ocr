@@ -53,7 +53,7 @@ class PestanaPantalla(QWidget):
     # ---- Construcción ----
 
     def _crear_grupo_region(self) -> QGroupBox:
-        grupo = QGroupBox("Región de captura · lo que lee el OCR")
+        grupo = QGroupBox("Qué parte de la pantalla se lee")
         formulario = QFormLayout(grupo)
 
         self.monitor = QComboBox()
@@ -79,7 +79,7 @@ class PestanaPantalla(QWidget):
         formulario.addRow("Tamaño", tamano)
 
         self.boton_acomodar = QPushButton("Acomodar en pantalla")
-        self.boton_acomodar.setToolTip("Arrastra la región y el overlay directamente sobre el juego")
+        self.boton_acomodar.setToolTip("Arrastra la región y el overlay sobre el juego")
         self.boton_acomodar.clicked.connect(self.acomodar_pedido)
         self.boton_elegir = QPushButton("Elegir sobre captura")
         self.boton_elegir.setToolTip("Congela la pantalla y marca la caja de diálogo con el mouse")
@@ -91,7 +91,7 @@ class PestanaPantalla(QWidget):
         return grupo
 
     def _crear_grupo_overlay(self) -> QGroupBox:
-        grupo = QGroupBox("Overlay · traducción encima del juego")
+        grupo = QGroupBox("La traducción sobre el juego")
         formulario = QFormLayout(grupo)
 
         self.overlay_posicion = QComboBox()
@@ -101,7 +101,7 @@ class PestanaPantalla(QWidget):
         formulario.addRow("Ubicación", self.overlay_posicion)
 
         self.overlay_alto = crear_spinbox(*LIMITES_OVERLAY["alto"], " px")
-        self.overlay_alto.setToolTip("Para encima, debajo y personalizada")
+        self.overlay_alto.setToolTip("Solo cuenta si la ubicación es Encima, Debajo o Personalizada")
         self.overlay_alto.valueChanged.connect(lambda valor: self._cambiar("overlay", "alto", valor))
         formulario.addRow("Alto", self.overlay_alto)
 

@@ -67,7 +67,7 @@ def main() -> int:
     _app = QApplication(sys.argv)
     numero = argumentos.monitor or config.captura.monitor
     for restante in range(argumentos.retraso, 0, -1):
-        print(f"Cambia al juego; la pantalla se congela en {restante}...")
+        print(f"Cambia al juego. La pantalla se congela en {restante}…")
         time.sleep(1)
     try:
         monitor, captura = capturar_monitor(numero)

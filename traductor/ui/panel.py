@@ -393,7 +393,8 @@ class AppPanel(QObject):
             )
         if not self.escritor.escribir_ya() and self.escritor.hay_pendientes:
             raise ErrorConfiguracion(
-                "un ajuste del menú no se pudo guardar todavía (archivo en uso); vuelve a intentarlo"
+                "un ajuste del menú todavía no se pudo guardar porque el archivo está en uso. "
+                "Vuelve a intentarlo"
             )
         texto = leer_texto_configuracion(self.ruta_config)
         config = cargar_configuracion_desde_texto(texto, self.ruta_config.parent, origen=str(self.ruta_config))
@@ -516,8 +517,8 @@ class AppPanel(QObject):
         self.ventana_ajustes.hide()  # no tapar los marcos
         if not modo.abrir():
             self._informar_error(
-                "No se pudo excluir los marcos de la captura (requiere Windows 10 2004 o "
-                "posterior); usa los valores numéricos del menú."
+                "No se pudieron excluir los marcos de la captura (hace falta Windows 10 2004 o "
+                "posterior). Usa los valores numéricos del menú."
             )
             self._al_terminar_acomodar(False)
             return
@@ -706,7 +707,7 @@ def ejecutar_panel(app: QApplication, ruta_config: Path, conectar: bool = True) 
     despertador.start(200)
 
     print(
-        "Panel activo: ícono ▼ en la bandeja (clic para los ajustes; clic derecho para "
+        "Panel activo: ícono ▼ en la bandeja (clic para abrir los ajustes, clic derecho para "
         "ocultar el overlay o salir). Ctrl+C también lo cierra."
     )
     try:

@@ -46,7 +46,7 @@ def main() -> int:
     argumentos = leer_argumentos()
     try:
         url = cargar_configuracion(argumentos.config).ollama.url
-        print(f"Descargando {ORIGEN_HY_MT2} (1.9 GB) y creando {MODELO_HY_MT2}; puede tardar unos minutos...")
+        print(f"Descargando {ORIGEN_HY_MT2} (1.9 GB) y creando {MODELO_HY_MT2}. Puede tardar unos minutos…")
         if not instalar_hy_mt2(url, forzar=argumentos.forzar):
             print(f"{MODELO_HY_MT2} ya está instalado (usa --forzar para volver a crearlo).")
             return 0

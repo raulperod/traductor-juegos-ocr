@@ -58,7 +58,7 @@ def test_rechaza_imagen_demasiado_grande(motor):
 
 
 def test_rechaza_formato_no_soportado(motor):
-    with pytest.raises(ErrorOCR, match="Formato de imagen no soportado"):
+    with pytest.raises(ErrorOCR, match="Formato de imagen no compatible"):
         reconocer(motor, np.zeros((10, 10), np.float32))
 
 

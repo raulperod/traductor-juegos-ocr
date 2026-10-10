@@ -89,7 +89,7 @@ def leer_argumentos() -> argparse.Namespace:
 
 def esperar(segundos: int) -> None:
     for restante in range(segundos, 0, -1):
-        print(f"Capturando en {restante}...")
+        print(f"Capturando en {restante}…")
         time.sleep(1)
 
 

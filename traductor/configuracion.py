@@ -627,7 +627,7 @@ def formatear_valor(valor: Valor) -> str:
         return repr(valor)
     if isinstance(valor, str):
         return '"' + "".join(_ESCAPES_TOML.get(c, c) for c in valor) + '"'
-    raise TypeError(f"Tipo de valor no soportado en config.toml: {type(valor).__name__}")
+    raise TypeError(f"Tipo de valor no compatible con config.toml: {type(valor).__name__}")
 
 
 def escribir_atomico(ruta: Path, datos: bytes) -> None:

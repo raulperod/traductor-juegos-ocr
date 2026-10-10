@@ -75,7 +75,7 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
 | `traductor/avisos.py` | `avisar()` y `ejecutar_con_avisos()`: mensajes al usuario en la consola o, sin consola (`pythonw.exe`), en una ventana de aviso. |
 | `traductor/perfiles.py` | Perfiles por juego (lógica sin Qt): `perfiles/<nombre>.toml` con las secciones de `config.toml` salvo `[servidor]` y `[perfil]`; listar, guardar (solo si cambió), leer, renombrar, borrar, `existe_perfil` (sin distinguir mayúsculas) y `secciones_de_perfil`. |
 | `traductor/vigilancia.py` | `VigilanteConfiguracion.revisar()`: configuración nueva, error o `None` si el contenido (hash) no cambió. |
-| `traductor/web/` | Página sin frameworks: `index.html`, `estilos.css`, `app.js` (WebSocket con reconexión, aviso de fallas en el escenario, Reintentar, "Línea nueva", atajos con Alt). |
+| `traductor/web/` | Página sin frameworks: `index.html`, `estilos.css`, `app.js` (WebSocket con reconexión, aviso de fallas en el escenario, Reintentar, "Ir a la línea nueva", atajos con Alt). |
 | `traductor/ui/modelo_overlay.py` | Lógica sin Qt: `EstadoOverlay` (qué mostrar según los mensajes), geometría del overlay, correspondencia monitor↔pantalla, coordenadas del selector. |
 | `traductor/ui/overlay.py` | `VentanaOverlay` (transparente, sin clics, excluida de la captura; `aplicar()` en vivo), `dibujar_overlay()`, `ClienteWebSocket` (QThread; `enviar()` manda el pedido de traducción), `crear_icono()`. |
 | `traductor/ui/panel.py` | `AppPanel`: el proceso de escritorio (ícono ▼ en la bandeja, menú de ajustes, overlay, barrita, atajo, cliente WebSocket); vigila `config.toml` cada 0.5 s y aplica `[captura]`/`[overlay]` al overlay y `[control]` a la barrita y al atajo. `ejecutar_panel()` abre los ajustes al arrancar. `bloquear_instancia_unica()` evita dos paneles. |
@@ -190,7 +190,7 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
   panel no aplica nada (tampoco el modo ni el atajo), como el servidor. El campo
   del atajo (`CampoAtajo`) graba la tecla física (código virtual de Windows): Qt
   llama "Ctrl+Shift+%" a Ctrl+Shift+5 en un teclado español. El estado lleva el
-  `atajo` de `[control]` para que la página diga qué pulsar ("Pulsa F9…").
+  `atajo` de `[control]` para que la página diga qué presionar ("Presiona F9…").
 - **Perfiles por juego**: `config.toml` sigue siendo la configuración en uso; un
   perfil es una copia de sus valores (tal como están escritos, con rutas
   relativas, solo claves conocidas: `CLAVES_POR_SECCION`) en
@@ -305,7 +305,7 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
   peticiones externas; preferencias en `localStorage` con try/catch. Una falla
   (sin conexión, `error`, `config_error`) se ve **en el escenario** (`#alerta`:
   el título es lo que va antes de ": " en el mensaje del servidor, más qué
-  hacer), cambia el filete de la caja y pone el sello "desactualizado · desde
+  hacer), cambia el filete de la caja y pone el sello "sin actualizar desde las
   HH:MM"; la píldora solo resume. Una línea que no se tradujo tiene Reintentar
   (`{"tipo": "reintentar", "id"}`: el canal la deja pendiente y el servidor la
   vuelve a encolar), solo si el estado trae `atajo` (un servidor anterior no lo
@@ -318,7 +318,7 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
   reconexión. Sin grano ni texto con degradado; `--apagado` da ≥ 4,5:1 en todos
   los fondos y la caja cerrada se atenúa por color, no por opacidad. Mientras
   traduce, la caja no se encoge (cambia de alto una vez). Si llega una línea
-  mientras se lee más abajo, aparece "Línea nueva". El servidor del usuario sirve
+  mientras se lee más abajo, aparece "Ir a la línea nueva". El servidor del usuario sirve
   `traductor/web` desde el disco: la página nueva tiene que funcionar también
   con un servidor anterior.
 - **Runtime de C++ (msvcp140.dll)**: `traductor/__init__.py` precarga la DLL del

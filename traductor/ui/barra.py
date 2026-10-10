@@ -35,7 +35,7 @@ AYUDA_BARRA = (
     "Auto: traduce cada diálogo nuevo. Manual: solo cuando lo pides (aligera el juego).\n"
     "Arrástrala para moverla."
 )
-AVISO_SIN_EXCLUIR = "Visible para el OCR: déjala fuera de la región del diálogo"
+AVISO_SIN_EXCLUIR = "El OCR puede leerla, así que déjala fuera de la caja del diálogo"
 
 GWL_EXSTYLE = -20
 WS_EX_NOACTIVATE = 0x08000000

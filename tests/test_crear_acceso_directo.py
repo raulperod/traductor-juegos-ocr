@@ -82,7 +82,7 @@ def test_termina_bien_con_la_salida_redirigida(tmp_path):
     )
     assert resultado.returncode == 0, resultado.stderr.decode("cp1252", errors="replace")
     assert (tmp_path / "Traductor de diálogos.lnk").exists()
-    assert b"Doble clic" in resultado.stdout
+    assert b"Dale doble clic" in resultado.stdout
 
 
 def test_escribe_un_icono_con_varios_tamanos(app, tmp_path):

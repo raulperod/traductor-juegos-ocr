@@ -92,7 +92,7 @@ def _a_mapa_de_bits(imagen: np.ndarray) -> SoftwareBitmap:
     """Convierte un arreglo numpy al SoftwareBitmap que recibe el OCR de Windows."""
     if imagen.dtype != np.uint8 or imagen.ndim not in (2, 3):
         raise ErrorOCR(
-            f"Formato de imagen no soportado: {imagen.dtype}, forma {imagen.shape}. "
+            f"Formato de imagen no compatible: {imagen.dtype}, forma {imagen.shape}. "
             "Se espera uint8 BGR o gris."
         )
     alto, ancho = imagen.shape[:2]

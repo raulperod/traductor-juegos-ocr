@@ -63,17 +63,21 @@
 
     <details class="ayuda">
       <summary>¿Verla en el celular?</summary>
-      <p>Por seguridad, el traductor solo atiende a esta PC. Para abrir esta página desde otro equipo de tu red:
-        en <code>config.toml</code>, sección <code>[servidor]</code>, cambia <code>host</code> a <code>"0.0.0.0"</code>,
-        reinicia el traductor y entra desde el celular a <code id="ayuda-direccion">http://IP-de-esta-PC:8765/</code>
-        (la IP la muestra <code>ipconfig</code> como «Dirección IPv4»).</p>
+      <p>Por seguridad, el traductor solo acepta conexiones de esta computadora. Para abrir esta página
+        desde otro equipo de tu red:</p>
+      <ol>
+        <li>En <code>config.toml</code>, sección <code>[servidor]</code>, cambia <code>host</code> a <code>"0.0.0.0"</code>.</li>
+        <li>Reinicia el traductor.</li>
+        <li>En el celular, abre <code id="ayuda-direccion">http://IP-de-esta-computadora:8765/</code>
+          (la IP aparece en <code>ipconfig</code> como «Dirección IPv4»).</li>
+      </ol>
       <p>Cualquiera conectado a esa red podrá ver los diálogos.</p>
     </details>
 
     <!-- Aparece si llega una línea mientras se lee más abajo. -->
     <button type="button" class="ir-al-actual" id="ir-al-actual" hidden>
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      Línea nueva
+      Ir a la línea nueva
     </button>
   </main>
 
