@@ -167,6 +167,14 @@ def test_traduce_y_envia_la_peticion_esperada(falso):
     assert "EN: Hi.\nES: Hola." in cuerpo["messages"][1]["content"]
 
 
+def test_pide_traducir_sin_razonar(falso):
+    # Qwen 3.5 razona si no se le apaga: gastaba los MAXIMO_TOKENS_RESPUESTA en el
+    # razonamiento y la traducción llegaba vacía (todas las líneas iban al respaldo).
+    traducir(crear(falso.url), "Hello, traveler!")
+    _, cuerpo = falso.peticiones[-1]
+    assert cuerpo["think"] is False
+
+
 def test_nombre_incluye_el_modelo(falso):
     assert crear(falso.url).nombre == "ollama/qwen2.5:7b"
 

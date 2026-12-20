@@ -150,6 +150,10 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
     es un dato para el modelo, no código ni interfaz; medido con qwen2.5:7b, en
     español cometía errores de concordancia y de sentido que en inglés no.
   - urllib sin proxies (`ProxyHandler({})`): Ollama es local.
+  - Cada traducción pide `"think": false`: los modelos que razonan (qwen3.5:9b)
+    gastaban los `MAXIMO_TOKENS_RESPUESTA` en el razonamiento y devolvían la
+    traducción vacía (~5 s por línea y todo al respaldo). Los que no razonan lo
+    ignoran (verificado con hy-mt2 y gemma2 en Ollama 0.40).
   - El modelo queda en la memoria de video `MANTENER_CARGADO` (30 min) tras la
     última traducción. Al aplicar una configuración que lo deja sin uso (motor a
     Argos, otro modelo u otra URL; `modelo_ollama_a_liberar`), el servidor lo

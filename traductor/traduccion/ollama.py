@@ -129,6 +129,9 @@ class TraductorOllama:
             "model": self.modelo,
             "messages": self._armar_mensajes(texto, contexto, self._variante),
             "stream": False,
+            # Los modelos que razonan (qwen3.5) gastaban MAXIMO_TOKENS_RESPUESTA en el
+            # razonamiento y devolvían la traducción vacía. Los demás lo ignoran.
+            "think": False,
             "keep_alive": MANTENER_CARGADO,
             "options": {
                 "temperature": self._temperatura,
