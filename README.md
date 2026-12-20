@@ -176,6 +176,10 @@ cualquier persona), y `docs/superpowers/` guarda los diseños y planes de cada e
 `scripts/` tiene herramientas de diagnóstico (captura, OCR y traducción por separado).
 El código, los comentarios y la interfaz están en español.
 
+## Versiones
+
+Los cambios de cada versión están en [CHANGELOG.md](CHANGELOG.md).
+
 ## Licencia
 
 [MIT](LICENSE). Los modelos (Hy-MT2, Gemma, Qwen, Argos) no vienen incluidos: cada uno se

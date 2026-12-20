@@ -3,6 +3,9 @@
 import os
 import sys
 
+# La versión publicada; al cambiarla, agrega su entrada en CHANGELOG.md.
+__version__ = "1.0.0"
+
 
 def _precargar_runtime_cpp() -> None:
     """Carga el runtime de C++ del sistema antes que el que trae el paquete winrt.

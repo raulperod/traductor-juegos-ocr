@@ -70,9 +70,11 @@ def configurar_registro(
     raiz.setLevel(logging.INFO)
     _instalar_ganchos()
     _archivo = ruta
+    from traductor import __version__
+
     _registro.info(
-        "Inicio del %s: Python %s, Windows %s (%s)",
-        proceso, platform.python_version(), platform.release(), platform.version(),
+        "Inicio del %s: traductor %s, Python %s, Windows %s (%s)",
+        proceso, __version__, platform.python_version(), platform.release(), platform.version(),
     )
     return ruta
 

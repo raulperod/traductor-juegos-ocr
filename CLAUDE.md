@@ -124,6 +124,9 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
   escapar (fallaba de vez en cuando una prueba con `TestClient`). Los registros
   de uvicorn se silencian (`warning`); los scripts muestran sus propios mensajes
   en español.
+- **Versión**: `traductor.__version__` es la única fuente (sale en la primera línea
+  del registro); al subirla se agrega su entrada en `CHANGELOG.md` (lo verifica una
+  prueba) y una etiqueta `vX.Y.Z` en master.
 - **Plantilla**: los valores de fábrica y los comentarios nuevos van en
   `config.ejemplo.toml`; su región cabe en un monitor de 1920x1080 (lo verifica una
   prueba). `cargar_configuracion` crea `config.toml` solo para la ruta

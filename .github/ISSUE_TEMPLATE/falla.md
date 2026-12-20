@@ -14,6 +14,7 @@ labels: falla
 3.
 
 **Tu equipo**
+- Versión del traductor (primera línea de registro\servidor.log o CHANGELOG.md):
 - Juego (y si está en ventana sin bordes):
 - Resolución y escalado de Windows (p. ej. 1920x1080 al 125 %):
 - Motor y modelo (pestaña Traducción, p. ej. Ollama hy-mt2:1.8b):

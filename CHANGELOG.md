@@ -1,0 +1,25 @@
+# Cambios
+
+Cada versión, con lo más reciente arriba.
+
+## 1.0.0 (diciembre de 2026)
+
+Primera versión publicada. Traduce al español, en tiempo real, los diálogos en inglés de
+juegos de PC: lee una parte de la pantalla con el OCR de Windows, traduce con un modelo
+local y muestra el resultado sobre el juego y en una página web.
+
+- **Lectura:** captura de una región fija, preprocesado ajustable (escala, contraste,
+  binarización, inversión) y espera a que el texto que se escribe letra por letra se
+  quede quieto. No repite líneas ya traducidas.
+- **Traducción:** Ollama con contexto de los diálogos anteriores (por defecto hy-mt2:1.8b;
+  también hy-mt3:7b, qwen3.5:9b, gemma2:9b y translategemma:12b) y Argos como respaldo
+  automático. Caché de traducciones.
+- **Dónde se ve:** overlay transparente sobre el juego (el OCR no lo lee) y página web local
+  con el original y el historial, que también funciona en el celular.
+- **Modo manual:** traduce solo al presionar un atajo (F9 por defecto), para aligerar el
+  juego. Barrita flotante para cambiar de modo.
+- **Ajustes en vivo:** menú desde el ícono ▼ de la bandeja, con vista previa del OCR,
+  prueba rápida de traducción y modo "Acomodar en pantalla". Todo se aplica sin reiniciar.
+- **Perfiles por juego**, guardados solos.
+- **Instalación en un paso:** `py -3.12 scripts\instalar.py`.
+- **Registro de errores** en `registro\` y plantilla para reportar fallas.

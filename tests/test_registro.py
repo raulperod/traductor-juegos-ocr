@@ -6,6 +6,7 @@ import threading
 
 import pytest
 
+import traductor
 from traductor import avisos, registro
 
 
@@ -33,6 +34,7 @@ def test_la_primera_linea_dice_las_versiones(tmp_path):
     ruta = registro.configurar_registro("panel", tmp_path, consola=False)
     primera = leer(ruta).splitlines()[0]
     assert "Python" in primera and "Windows" in primera
+    assert f"traductor {traductor.__version__}" in primera
 
 
 def test_guarda_info_del_traductor_pero_solo_advertencias_de_bibliotecas(tmp_path):
