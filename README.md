@@ -48,21 +48,37 @@ captura de pantalla → preprocesado → OCR de Windows → espera a que el text
 
 ## Instalación
 
-En PowerShell, desde la carpeta del proyecto:
+Si vas a traducir con Ollama (recomendado si tienes tarjeta de video), instálalo y ábrelo
+primero:
+
+```powershell
+winget install Ollama.Ollama
+```
+
+Después, en PowerShell y desde la carpeta del proyecto:
+
+```powershell
+py -3.12 scripts\instalar.py
+```
+
+El instalador crea el entorno de Python, instala las dependencias, baja el modelo de Argos
+(87.5 MB), revisa que Windows tenga el OCR en inglés y, si Ollama está abierto, ofrece
+instalar el modelo de traducción (hy-mt2:1.8b, 1.9 GB) y un acceso directo. Lo puedes volver
+a correr cuando quieras: lo que ya está hecho se salta. Con `--si` contesta que sí a todo.
+
+<details>
+<summary>Instalación paso a paso, sin el instalador</summary>
 
 ```powershell
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 python scripts\instalar_modelo_argos.py      # modelo inglés→español de Argos (87.5 MB)
+python scripts\instalar_hy_mt.py            # modelo de Ollama por defecto, hy-mt2:1.8b (1.9 GB)
+python scripts\crear_acceso_directo.py       # acceso directo sin consola en el escritorio
 ```
 
-Para traducir con Ollama (recomendado si tienes tarjeta de video):
-
-```powershell
-winget install Ollama.Ollama
-python scripts\instalar_hy_mt.py            # modelo por defecto, hy-mt2:1.8b (1.9 GB)
-```
+</details>
 
 Los modelos Hy-MT se instalan con este script y no con `ollama pull`, porque la plantilla
 que trae su archivo no sirve y el script les pone la correcta. Para el de más calidad:
@@ -70,9 +86,10 @@ que trae su archivo no sirve y el script les pone la correcta. Para el de más c
 
 ## Uso
 
+Abre el traductor con el acceso directo «Traductor de diálogos» o con:
+
 ```powershell
-python scripts\iniciar_servidor.py           # abre el panel y la página web
-python scripts\crear_acceso_directo.py       # acceso directo sin consola en el escritorio
+.venv\Scripts\python.exe scripts\iniciar_servidor.py
 ```
 
 Al arrancar se abren los ajustes. Los pasos para empezar:

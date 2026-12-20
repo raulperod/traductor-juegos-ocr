@@ -23,6 +23,7 @@ Python 3.12 (3.14 es demasiado reciente para algunas dependencias de fases
 futuras). Comandos en PowerShell desde la raíz del proyecto:
 
 ```powershell
+py -3.12 scripts\instalar.py                 # todo de una vez (con el Python del sistema)
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements-dev.txt
@@ -86,7 +87,7 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
 | `traductor/ui/acomodar.py` | Modo "Acomodar en pantalla": `MarcoEditable`/`MarcoRegion`/`MarcoOverlay` arrastrables sobre el juego y `ModoAcomodar` (Guardar/Cancelar). |
 | `traductor/ui/geometria.py` | Lógica sin Qt para arrastrar, redimensionar y mover con flechas (píxeles físicos). |
 | `traductor/ui/selector_region.py` | `SelectorRegion`: arrastrar un rectángulo sobre una captura congelada del monitor (corre su propio `QEventLoop`). |
-| `scripts/` | Scripts de prueba y diagnóstico, ejecutables directamente. |
+| `scripts/` | Scripts de prueba y diagnóstico, ejecutables directamente. `instalar.py` (`Instalador`) instala todo en un paso: corre con el Python del sistema y solo biblioteca estándar hasta que existe `.venv`; después llama a los otros scripts con el Python del entorno. Cada paso se salta si ya está hecho; un fallo de pip detiene todo, los demás quedan como pendientes. |
 | `tests/` | Pruebas con pytest. |
 | `capturas/`, `modelos/`, `cache/`, `perfiles/` | Salida de scripts, modelos descargados, caché de traducciones y perfiles por juego (ignorados por git). |
 
