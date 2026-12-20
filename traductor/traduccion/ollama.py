@@ -7,8 +7,8 @@ usan urllib en otro hilo para no agregar dependencias.
 Si el modelo no está en memoria, la carga se hace aparte (ver traducir) y la
 línea falla enseguida para que la traduzca el motor de respaldo.
 
-Los modelos Hy-MT2 (Tencent) usan su propio formato (armar_mensajes_hy_mt) y se
-instalan con instalar_hy_mt2(), que corrige su plantilla.
+Los modelos Hy-MT (Tencent) usan su propio formato (armar_mensajes_hy_mt) y se
+instalan con instalar_hy_mt(), que les pone la plantilla correcta (MODELOS_HY_MT).
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ import threading
 import urllib.error
 import urllib.request
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from traductor.traduccion.base import ErrorTraduccion, LineaContexto
@@ -60,10 +61,9 @@ ENCABEZADO_LINEA = "Translate this line:"
 # Hy-MT2 (Tencent): modelo de traducción liviano. Medido en esta PC frente a gemma2:9b:
 # un tercio de la memoria de video (~2.3 GB), la mitad del tiempo por línea y algo menos
 # de calidad. La plantilla que Ollama saca de su GGUF está rota (no inserta el texto:
-# respondía "onse"), así que instalar_hy_mt2() crea MODELO_HY_MT2 con la oficial y borra
-# el original. El pedido es el oficial de Tencent, en inglés como el de arriba.
+# respondía "onse"), así que instalar_hy_mt() crea el modelo con la oficial y borra el
+# original. El pedido es el oficial de Tencent, en inglés como el de arriba.
 MODELO_HY_MT2 = "hy-mt2:1.8b"
-ORIGEN_HY_MT2 = "hf.co/tencent/Hy-MT2-1.8B-GGUF:Q8_0"
 PEDIDO_HY_MT = (
     "Translate the following text into {variante} (Spanish). Note that you should only "
     "output the translated result without any additional explanation:\n\n{texto}"
@@ -86,8 +86,42 @@ PARAMETROS_HY_MT = {
     "top_k": 20,
     "repeat_penalty": 1.05,
 }
-INSTALADOR_HY_MT2 = "python scripts\\instalar_hy_mt2.py"
-ESPERA_INSTALACION_S = 3600  # descarga de 1.9 GB
+# chat_template.jinja de tencent/Hy-MT3-7B (otra familia de tokens que el 1.8B). La que
+# Ollama saca de su GGUF solo arma un turno y perdería el contexto.
+PLANTILLA_HY_MT_7B = (
+    "{{- range .Messages }}"
+    '{{- if eq .Role "user" }}<|startoftext|>{{ .Content }}<|extra_0|>'
+    '{{- else if eq .Role "assistant" }}{{ .Content }}<|eos|>'
+    "{{- end }}{{- end }}"
+)
+PARAMETROS_HY_MT_7B = {
+    "stop": ["<|eos|>", "<|startoftext|>", "<|extra_0|>"],
+    "temperature": 0.7,
+    "top_p": 0.6,
+    "top_k": 20,
+    "repeat_penalty": 1.05,
+}
+
+
+@dataclass(frozen=True)
+class ModeloHyMT:
+    """Un modelo Hy-MT que instalar_hy_mt sabe crear en Ollama."""
+
+    origen: str  # GGUF oficial en Hugging Face
+    plantilla: str
+    parametros: dict[str, Any]
+
+
+# Medidos en una RTX 4070 con 20 líneas (memoria de video, ms por línea con contexto):
+# hy-mt2:1.8b ~2.3 GB y ~300 ms; hy-mt3:1.8b igual y misma calidad; hy-mt3:7b ~5.7 GB,
+# ~290 ms y menos errores (el mejor de los medianos).
+MODELOS_HY_MT = {
+    MODELO_HY_MT2: ModeloHyMT("hf.co/tencent/Hy-MT2-1.8B-GGUF:Q8_0", PLANTILLA_HY_MT, PARAMETROS_HY_MT),
+    "hy-mt3:1.8b": ModeloHyMT("hf.co/tencent/Hy-MT3-1.8B-GGUF:Q8_0", PLANTILLA_HY_MT, PARAMETROS_HY_MT),
+    "hy-mt3:7b": ModeloHyMT("hf.co/tencent/Hy-MT3-7B-GGUF:Q4_K_M", PLANTILLA_HY_MT_7B, PARAMETROS_HY_MT_7B),
+}
+INSTALADOR_HY_MT = "python scripts\\instalar_hy_mt.py"
+ESPERA_INSTALACION_S = 3600  # descargas de 1.9 a 4.9 GB
 
 _BLOQUE_RAZONAMIENTO = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
 _ETIQUETA_INICIAL = re.compile(r"^(traducci[oó]n|translation|español|spanish|es)\s*:\s*", re.IGNORECASE)
@@ -245,7 +279,7 @@ def armar_mensajes(
 
 
 def usa_formato_hy_mt(modelo: str) -> bool:
-    """Los modelos Hy-MT2 (por su nombre) llevan su propio formato de mensajes."""
+    """Los modelos Hy-MT (por su nombre) llevan su propio formato de mensajes."""
     return "hy-mt" in modelo.lower()
 
 
@@ -266,32 +300,43 @@ def armar_mensajes_hy_mt(
 
 
 def comando_para_instalar(modelo: str) -> str:
-    """Qué ejecutar para tener el modelo ("ollama pull" bajaría Hy-MT2 con la plantilla rota)."""
-    return INSTALADOR_HY_MT2 if usa_formato_hy_mt(modelo) else f"ollama pull {modelo}"
+    """Qué ejecutar para tener el modelo ("ollama pull" bajaría Hy-MT con la plantilla rota)."""
+    if usa_formato_hy_mt(modelo):
+        return f"{INSTALADOR_HY_MT} --modelo {modelo}"
+    return f"ollama pull {modelo}"
 
 
-def instalar_hy_mt2(url: str, forzar: bool = False) -> bool:
-    """Descarga Hy-MT2-1.8B y lo crea en Ollama como MODELO_HY_MT2 con la plantilla oficial.
+def modelo_hy_mt_a_instalar(modelo_config: str) -> str:
+    """El de la configuración si está en MODELOS_HY_MT; si no, el modelo por defecto."""
+    return modelo_config if modelo_config in MODELOS_HY_MT else MODELO_HY_MT2
 
-    Borra el original (con la plantilla rota) para que el menú no lo ofrezca. Devuelve
-    False si ya estaba instalado. Los errores salen como ErrorTraduccion.
+
+def instalar_hy_mt(url: str, modelo: str, forzar: bool = False) -> bool:
+    """Descarga un modelo de MODELOS_HY_MT y lo crea en Ollama con su plantilla oficial.
+
+    Borra el original (con la plantilla que no sirve) para que el menú no lo ofrezca.
+    Devuelve False si ya estaba instalado. Los errores salen como ErrorTraduccion.
     """
-    ollama = TraductorOllama(url, MODELO_HY_MT2, "", 0.0, ESPERA_INSTALACION_S)
+    datos = MODELOS_HY_MT.get(modelo)
+    if datos is None:
+        conocidos = ", ".join(MODELOS_HY_MT)
+        raise ErrorTraduccion(f"No sé instalar {modelo}. Los modelos Hy-MT que conozco: {conocidos}")
+    ollama = TraductorOllama(url, modelo, "", 0.0, ESPERA_INSTALACION_S)
     if not forzar and ollama.modelo_instalado(ollama.listar_modelos()):
         return False
-    ollama._pedir("/api/pull", {"model": ORIGEN_HY_MT2, "stream": False}, ESPERA_INSTALACION_S)
+    ollama._pedir("/api/pull", {"model": datos.origen, "stream": False}, ESPERA_INSTALACION_S)
     ollama._pedir(
         "/api/create",
         {
-            "model": MODELO_HY_MT2,
-            "from": ORIGEN_HY_MT2,
-            "template": PLANTILLA_HY_MT,
-            "parameters": PARAMETROS_HY_MT,
+            "model": modelo,
+            "from": datos.origen,
+            "template": datos.plantilla,
+            "parameters": datos.parametros,
             "stream": False,
         },
         ESPERA_PRECARGA_S,
     )
-    ollama._pedir("/api/delete", {"model": ORIGEN_HY_MT2}, ESPERA_VERIFICACION_S, metodo="DELETE")
+    ollama._pedir("/api/delete", {"model": datos.origen}, ESPERA_VERIFICACION_S, metodo="DELETE")
     return True
 
 

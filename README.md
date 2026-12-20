@@ -61,11 +61,12 @@ Para traducir con Ollama (recomendado si tienes tarjeta de video):
 
 ```powershell
 winget install Ollama.Ollama
-python scripts\instalar_hy_mt2.py           # modelo por defecto, hy-mt2:1.8b (1.9 GB)
+python scripts\instalar_hy_mt.py            # modelo por defecto, hy-mt2:1.8b (1.9 GB)
 ```
 
-`hy-mt2:1.8b` se instala con este script y no con `ollama pull`, porque la plantilla que
-trae su archivo está rota y el script la corrige.
+Los modelos Hy-MT se instalan con este script y no con `ollama pull`, porque la plantilla
+que trae su archivo no sirve y el script les pone la correcta. Para el de más calidad:
+`python scripts\instalar_hy_mt.py --modelo hy-mt3:7b` (4.9 GB).
 
 ## Uso
 
@@ -109,6 +110,7 @@ OCR, nombres, interfaz):
 | Modelo | Memoria de video | Por línea | Para qué |
 |---|---|---|---|
 | `hy-mt2:1.8b` (por defecto) | ~2.3 GB | 150–300 ms | Juegos pesados: deja casi toda la tarjeta al juego. |
+| `hy-mt3:7b` | ~5.7 GB | ~290 ms | La mejor opción si el juego deja unos 6 GB libres. |
 | `gemma2:9b` | ~6.8 GB | ~430 ms | Juegos livianos: menos errores con modismos. |
 | `qwen3.5:9b` | ~6.7 GB | ~300 ms | Alternativa a gemma2, algo más precisa que hy-mt2. |
 | `translategemma:12b` | ~8.2 GB | ~450 ms | La de menos errores, si el juego deja la memoria libre. |

@@ -16,14 +16,17 @@ from traductor.traduccion import crear_traductor_ollama
 from traductor.traduccion.base import ErrorTraduccion, LineaContexto
 from traductor.traduccion.ollama import (
     MODELO_HY_MT2,
-    ORIGEN_HY_MT2,
+    MODELOS_HY_MT,
     PEDIDO_HY_MT,
     PLANTILLA_HY_MT,
+    PLANTILLA_HY_MT_7B,
     TraductorOllama,
     armar_mensajes,
     armar_mensajes_hy_mt,
-    instalar_hy_mt2,
+    comando_para_instalar,
+    instalar_hy_mt,
     limpiar_respuesta,
+    modelo_hy_mt_a_instalar,
     usa_formato_hy_mt,
 )
 
@@ -362,25 +365,53 @@ def test_los_demas_modelos_siguen_con_las_instrucciones_de_siempre(falso):
     assert cuerpo["messages"] == armar_mensajes("Run!", [], "español latinoamericano neutro")
 
 
-def test_instalar_hy_mt2_descarga_crea_con_la_plantilla_y_borra_el_original(falso):
-    # La plantilla que Ollama saca del GGUF no inserta el texto (el modelo respondía "onse").
-    assert instalar_hy_mt2(falso.url) is True
+def test_el_catalogo_tiene_los_modelos_medidos():
+    assert {modelo: datos.origen for modelo, datos in MODELOS_HY_MT.items()} == {
+        "hy-mt2:1.8b": "hf.co/tencent/Hy-MT2-1.8B-GGUF:Q8_0",
+        "hy-mt3:1.8b": "hf.co/tencent/Hy-MT3-1.8B-GGUF:Q8_0",
+        "hy-mt3:7b": "hf.co/tencent/Hy-MT3-7B-GGUF:Q4_K_M",
+    }
+    assert MODELO_HY_MT2 in MODELOS_HY_MT
+
+
+@pytest.mark.parametrize("modelo", list(MODELOS_HY_MT))
+def test_instalar_hy_mt_descarga_crea_con_su_plantilla_y_borra_el_original(falso, modelo):
+    # La plantilla que Ollama saca del GGUF no sirve (Hy-MT2 respondía "onse"; la del
+    # 7B solo arma un turno y perdería el contexto).
+    datos = MODELOS_HY_MT[modelo]
+    assert instalar_hy_mt(falso.url, modelo) is True
     assert [ruta for ruta, _ in falso.peticiones] == ["/api/tags", "/api/pull", "/api/create", "/api/delete"]
     _, descarga = falso.peticiones[1]
     _, creacion = falso.peticiones[2]
     _, borrado = falso.peticiones[3]
-    assert descarga["model"] == ORIGEN_HY_MT2
-    assert creacion["model"] == MODELO_HY_MT2 == "hy-mt2:1.8b"
-    assert creacion["from"] == ORIGEN_HY_MT2
-    assert creacion["template"] == PLANTILLA_HY_MT
-    assert creacion["parameters"]["stop"] == ["<｜hy_place▁holder▁no▁2｜>", "<｜hy_place▁holder▁no▁8｜>"]
-    assert borrado["model"] == ORIGEN_HY_MT2
+    assert descarga["model"] == datos.origen
+    assert creacion["model"] == modelo
+    assert creacion["from"] == datos.origen
+    assert creacion["template"] == datos.plantilla
+    assert creacion["parameters"] == datos.parametros
+    assert borrado["model"] == datos.origen
 
 
-def test_instalar_hy_mt2_ya_instalado_no_descarga(falso):
-    falso.modelos = [MODELO_HY_MT2]
-    assert instalar_hy_mt2(falso.url) is False
+def test_cada_modelo_lleva_la_plantilla_de_su_familia():
+    assert MODELOS_HY_MT["hy-mt2:1.8b"].plantilla == PLANTILLA_HY_MT
+    assert MODELOS_HY_MT["hy-mt3:1.8b"].plantilla == PLANTILLA_HY_MT
+    assert MODELOS_HY_MT["hy-mt3:7b"].plantilla == PLANTILLA_HY_MT_7B
+    assert MODELOS_HY_MT["hy-mt2:1.8b"].parametros["stop"] == [
+        "<｜hy_place▁holder▁no▁2｜>", "<｜hy_place▁holder▁no▁8｜>"
+    ]
+    assert "<|eos|>" in MODELOS_HY_MT["hy-mt3:7b"].parametros["stop"]
+
+
+def test_instalar_hy_mt_ya_instalado_no_descarga(falso):
+    falso.modelos = ["hy-mt3:7b"]
+    assert instalar_hy_mt(falso.url, "hy-mt3:7b") is False
     assert [ruta for ruta, _ in falso.peticiones] == ["/api/tags"]
+
+
+def test_instalar_un_modelo_fuera_del_catalogo_es_un_error(falso):
+    with pytest.raises(ErrorTraduccion, match="hy-mt3:30b"):
+        instalar_hy_mt(falso.url, "hy-mt3:30b")
+    assert falso.peticiones == []
 
 
 def test_la_plantilla_es_la_oficial():
@@ -390,6 +421,34 @@ def test_la_plantilla_es_la_oficial():
     assert "<｜hy_User｜>{{ .Content }}" in PLANTILLA_HY_MT
     assert "<｜hy_Assistant｜>{{ .Content }}<｜hy_place▁holder▁no▁2｜>" in PLANTILLA_HY_MT
     assert PLANTILLA_HY_MT.endswith("<｜hy_Assistant｜>")  # turno para la respuesta
+
+
+def test_la_plantilla_del_7b_es_la_oficial():
+    # chat_template.jinja de tencent/Hy-MT3-7B: cada pedido entre <|startoftext|> y
+    # <|extra_0|> (que abre la respuesta) y cada respuesta cerrada con <|eos|>.
+    assert '{{- if eq .Role "user" }}<|startoftext|>{{ .Content }}<|extra_0|>' in PLANTILLA_HY_MT_7B
+    assert '{{- else if eq .Role "assistant" }}{{ .Content }}<|eos|>' in PLANTILLA_HY_MT_7B
+    assert "{{- range .Messages }}" in PLANTILLA_HY_MT_7B  # varios turnos: el contexto
+
+
+@pytest.mark.parametrize(
+    ("modelo", "comando"),
+    [
+        ("hy-mt2:1.8b", "python scripts\\instalar_hy_mt.py --modelo hy-mt2:1.8b"),
+        ("hy-mt3:7b", "python scripts\\instalar_hy_mt.py --modelo hy-mt3:7b"),
+        ("gemma2:9b", "ollama pull gemma2:9b"),
+    ],
+)
+def test_comando_para_instalar(modelo, comando):
+    assert comando_para_instalar(modelo) == comando
+
+
+@pytest.mark.parametrize(
+    ("modelo_config", "esperado"),
+    [("hy-mt3:7b", "hy-mt3:7b"), ("hy-mt2:1.8b", "hy-mt2:1.8b"), ("gemma2:9b", "hy-mt2:1.8b")],
+)
+def test_sin_argumento_se_instala_el_de_la_configuracion_si_es_hy_mt(modelo_config, esperado):
+    assert modelo_hy_mt_a_instalar(modelo_config) == esperado
 
 
 @pytest.fixture(scope="module")
@@ -421,7 +480,7 @@ def test_sin_hy_mt2_el_aviso_indica_el_instalador(falso):
     # "ollama pull" bajaría el modelo con la plantilla rota.
     traductor = TraductorOllama(falso.url, MODELO_HY_MT2, "español", 0.0, 5.0)
     aviso = traductor.verificar()
-    assert "instalar_hy_mt2.py" in aviso
+    assert "instalar_hy_mt.py --modelo hy-mt2:1.8b" in aviso
     assert "ollama pull" not in aviso
 
 

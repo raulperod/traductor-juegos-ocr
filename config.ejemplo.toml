@@ -76,7 +76,9 @@ hilos = 0
 [ollama]
 url = "http://127.0.0.1:11434"
 # "hy-mt2:1.8b": liviano (~2.3 GB de VRAM), para juegos pesados. Se instala con:
-#   python scripts\instalar_hy_mt2.py
+#   python scripts\instalar_hy_mt.py
+# "hy-mt3:7b": menos errores, ~5.7 GB de VRAM. Se instala con:
+#   python scripts\instalar_hy_mt.py --modelo hy-mt3:7b
 # "gemma2:9b": traduce algo mejor pero usa ~6.8 GB de VRAM. Se instala con:
 #   ollama pull gemma2:9b
 # Se puede cambiar en vivo desde el menú (pestaña Traducción). Si el juego

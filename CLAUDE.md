@@ -28,7 +28,8 @@ py -3.12 -m venv .venv
 pip install -r requirements-dev.txt
 python scripts\instalar_modelo_argos.py      # modelo en→es (87.5 MB) en modelos/
 winget install Ollama.Ollama                 # opcional, motor "ollama"
-python scripts\instalar_hy_mt2.py           # modelo de [ollama].modelo: hy-mt2:1.8b (1.9 GB)
+python scripts\instalar_hy_mt.py            # modelo de [ollama].modelo: hy-mt2:1.8b (1.9 GB)
+python scripts\instalar_hy_mt.py --modelo hy-mt3:7b  # más calidad, ~5.7 GB de VRAM
 ollama pull gemma2:9b                        # opcional, más calidad y más VRAM (~5.4 GB)
 
 python scripts\seleccionar_region.py         # marcar la caja de diálogo con el mouse
@@ -64,7 +65,7 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
 | `traductor/bucle.py` | `BucleCaptura`: une captura → cambio → preprocesado → OCR → estabilizador; `ejecutar()` es un generador async con un `ResultadoCiclo` por vuelta. |
 | `traductor/imagen.py` | Utilidades de imagen compartidas (`leer_imagen`, `guardar_png`). |
 | `traductor/traduccion/base.py` | Interfaz `Traductor` (`async traducir(texto, contexto)`), `LineaContexto(original, traduccion)` y `ErrorTraduccion`. |
-| `traductor/traduccion/ollama.py` | `TraductorOllama`: API `/api/chat` de Ollama con urllib; prompt con contexto, limpieza de la respuesta, verificación, lista de modelos (`listar_modelos`), precarga y carga en segundo plano, `liberar()` (suelta el modelo de la memoria de video). Formato propio de Hy-MT2 (`armar_mensajes_hy_mt`) e instalación con la plantilla corregida (`instalar_hy_mt2`). |
+| `traductor/traduccion/ollama.py` | `TraductorOllama`: API `/api/chat` de Ollama con urllib; prompt con contexto, limpieza de la respuesta, verificación, lista de modelos (`listar_modelos`), precarga y carga en segundo plano, `liberar()` (suelta el modelo de la memoria de video). Formato propio de Hy-MT (`armar_mensajes_hy_mt`) e instalación de los modelos de `MODELOS_HY_MT` con su plantilla oficial (`instalar_hy_mt`). |
 | `traductor/traduccion/respaldo.py` | `TraductorConRespaldo`: principal (Ollama) y, si falla, respaldo (Argos); pausa el principal `reintento_s` tras un fallo. Su `nombre` indica el motor activo. |
 | `traductor/traduccion/argos.py` | `TraductorArgos`: modelo de Argos con CTranslate2 + SentencePiece (sin el paquete `argostranslate`, que arrastra torch). Divide en oraciones y traduce en lote. Instalación y verificación del modelo. |
 | `traductor/traduccion/cache.py` | `TraductorConCache`: envuelve cualquier `Traductor`; caché SQLite con clave (motor, texto). |
@@ -166,9 +167,12 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
     con Ollama 0.40). Solo se libera si el traductor nuevo se armó bien.
   - **Hy-MT2** (`hy-mt2:1.8b`, el modelo por defecto): la plantilla que Ollama
     saca de su GGUF está rota (no inserta el texto; respondía "onse"), así que
-    `instalar_hy_mt2()` lo descarga, lo crea con la oficial (`PLANTILLA_HY_MT`)
+    `instalar_hy_mt()` lo descarga, lo crea con la oficial (`PLANTILLA_HY_MT`)
     y borra el original; por eso los avisos dicen `comando_para_instalar()` y no
-    `ollama pull`. El formato se elige por el nombre (`usa_formato_hy_mt`): el
+    `ollama pull`. `MODELOS_HY_MT` es el catálogo que sabe instalar: `hy-mt2:1.8b`,
+    `hy-mt3:1.8b` (misma plantilla y misma calidad) y `hy-mt3:7b` (Q4_K_M, ~5.7 GB,
+    el mejor de los medianos), que usa otra familia de tokens (`PLANTILLA_HY_MT_7B`):
+    la plantilla de su GGUF solo arma un turno y perdería el contexto. El formato se elige por el nombre (`usa_formato_hy_mt`): el
     pedido oficial de Tencent por línea y el contexto como **turnos anteriores**
     (usuario pide, asistente responde). Con el contexto como información de fondo
     (el formato oficial), el modelo de 1.8B traducía la consigna entera.
