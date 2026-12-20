@@ -46,6 +46,14 @@ captura de pantalla → preprocesado → OCR de Windows → espera a que el text
 - **Opcional: [Ollama](https://ollama.com)** y una tarjeta de video para la mejor calidad.
   Sin Ollama, traduce Argos.
 
+**Sobre la tarjeta de video:**
+
+- **NVIDIA:** es lo que se probó. Revisa en la [tabla de modelos](#modelos) cuánta memoria
+  de video ocupa cada uno, porque el juego necesita la suya.
+- **AMD:** Ollama también funciona con las Radeon recientes, pero no está medido.
+- **Sin tarjeta de video:** usa el motor `"argos"` (pestaña Traducción). Ollama en el
+  procesador es demasiado lento para traducir mientras juegas.
+
 ## Instalación
 
 Si vas a traducir con Ollama (recomendado si tienes tarjeta de video), instálalo y ábrelo
@@ -136,6 +144,16 @@ OCR, nombres, interfaz):
 Para probar otro modelo de Ollama basta con descargarlo (`ollama pull <modelo>`) y elegirlo
 en la pestaña **Traducción** del menú.
 
+## Limitaciones
+
+- **Solo Windows.** Usa el OCR y la captura de pantalla de Windows.
+- **Pantalla completa exclusiva:** la captura puede salir en negro. Pon el juego en ventana
+  sin bordes.
+- **Fuentes muy decoradas o texto sobre fondos con mucho movimiento** se leen peor. Se
+  mejora en la pestaña Lectura (escala, contraste, invertir colores), con la vista previa
+  del OCR a la mano.
+- **Solo de inglés a español.**
+
 ## Si algo falla
 
 El traductor guarda lo que pasa en `registro\servidor.log` y `registro\panel.log`, dentro
@@ -152,7 +170,9 @@ pip install -r requirements-dev.txt
 pytest
 ```
 
-`CLAUDE.md` describe la arquitectura, las convenciones y las decisiones del proyecto, y
+`CLAUDE.md` describe la arquitectura, las convenciones y las decisiones del proyecto (lo lee
+[Claude Code](https://claude.com/claude-code), con el que se desarrolló, pero sirve igual a
+cualquier persona), y `docs/superpowers/` guarda los diseños y planes de cada etapa.
 `scripts/` tiene herramientas de diagnóstico (captura, OCR y traducción por separado).
 El código, los comentarios y la interfaz están en español.
 

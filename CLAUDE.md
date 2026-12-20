@@ -296,7 +296,7 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
   sobre el juego (menú, barrita, marcos y barra de Acomodar). `tests/test_ui_qt.py` verifica que mss no lo ve.
 - **Qt y DPI**: crear `QApplication` **antes** de usar mss (Qt fija la
   conciencia de DPI del proceso). La región está en píxeles físicos; Qt usa
-  lógicos (físicos / `devicePixelRatio`; esta PC: 4K al 300 %). El selector
+  lógicos (físicos / `devicePixelRatio`; p. ej., 4K al 300 %). El selector
   calcula sobre la captura misma, así que no depende del escalado.
   `tamano_letra` del overlay está en píxeles lógicos (como cualquier texto).
 - **Editar config.toml**: `guardar_valores(ruta, {seccion: {clave: valor}})`

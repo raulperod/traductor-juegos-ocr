@@ -58,7 +58,7 @@ INSTRUCCIONES = (
 ENCABEZADO_CONTEXTO = "Previous lines (context only):"
 ENCABEZADO_LINEA = "Translate this line:"
 
-# Hy-MT2 (Tencent): modelo de traducción liviano. Medido en esta PC frente a gemma2:9b:
+# Hy-MT2 (Tencent): modelo de traducción liviano. Medido en una RTX 4070 (12 GB) frente a gemma2:9b:
 # un tercio de la memoria de video (~2.3 GB), la mitad del tiempo por línea y algo menos
 # de calidad. La plantilla que Ollama saca de su GGUF está rota (no inserta el texto:
 # respondía "onse"), así que instalar_hy_mt() crea el modelo con la oficial y borra el
