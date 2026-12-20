@@ -1,4 +1,6 @@
 # Configuración del traductor de diálogos.
+# config.ejemplo.toml es la plantilla: la primera vez se copia a config.toml, el
+# que usa el traductor (git lo ignora, así tus cambios no chocan al actualizar).
 # Las rutas relativas se toman desde la carpeta de este archivo.
 
 [captura]
@@ -8,11 +10,13 @@ monitor = 1
 
 # Región donde aparece el diálogo, en píxeles físicos relativos al monitor.
 # Con escalado de Windows (125 %, 150 %...) usa la resolución real del monitor,
-# no la escalada. Valores iniciales: franja inferior de un monitor 3840x2160.
-izquierda = 976
-arriba = 1739
-ancho = 1863
-alto = 420
+# no la escalada. Valores iniciales: franja inferior de un monitor 1920x1080,
+# que cabe en cualquier monitor de esa resolución o mayor. Márcala con el
+# mouse en el menú: Pantalla > Elegir sobre captura.
+izquierda = 320
+arriba = 800
+ancho = 1280
+alto = 240
 
 [preprocesado]
 # Pasos aplicados antes del OCR, en este orden. Para probar combinaciones sin

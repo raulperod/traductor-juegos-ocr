@@ -41,7 +41,7 @@ def test_datos_del_acceso_abren_iniciar_servidor_con_pythonw():
     assert datos.objetivo.name == "pythonw.exe"  # sin consola
     assert datos.objetivo.exists()
     assert datos.argumentos == f'"{datos.carpeta / "scripts" / "iniciar_servidor.py"}"'
-    assert (datos.carpeta / "config.toml").exists()
+    assert (datos.carpeta / "config.ejemplo.toml").exists()
 
 
 def test_los_destinos_son_escritorio_inicio_y_la_carpeta_del_proyecto():

@@ -79,7 +79,8 @@ Al arrancar se abren los ajustes. Los pasos para empezar:
 1. Pon el juego en **ventana sin bordes**. En pantalla completa exclusiva la captura
    puede salir en negro.
 2. En la pestaña **Pantalla**, elige "Elegir sobre captura" y marca con el mouse la caja
-   donde aparecen los diálogos.
+   donde aparecen los diálogos. La región que trae de fábrica es solo un punto de partida:
+   la franja de abajo de una pantalla de 1920x1080.
 3. En la pestaña **Lectura** revisa la vista previa del OCR. Si lee mal, prueba con más
    escala, contraste o invirtiendo los colores.
 4. Juega. La traducción aparece sobre el juego y en `http://127.0.0.1:8765/`.
@@ -91,6 +92,10 @@ Para cerrar el traductor usa **Salir** en el ícono ▼ de la bandeja.
 Todo se guarda en `config.toml`, con un comentario en cada valor. Puedes editarlo a mano
 o desde el menú, y el traductor lo vuelve a leer mientras corre. Los perfiles por juego se
 guardan en `perfiles/`.
+
+`config.toml` se crea solo la primera vez, copiando `config.ejemplo.toml`. Git lo ignora,
+así que puedes actualizar el proyecto con `git pull` sin perder tus ajustes. Para volver
+a los valores de fábrica, borra `config.toml` y abre el traductor.
 
 El servidor solo acepta conexiones de esta computadora (`127.0.0.1`). Para ver la página
 en el celular, cambia `[servidor].host` a `"0.0.0.0"`. Así cualquier equipo de tu red

@@ -46,6 +46,7 @@ from traductor.configuracion import (  # noqa: E402
     ConfigServidor,
     ErrorConfiguracion,
     cargar_configuracion,
+    crear_configuracion_si_falta,
 )
 from traductor.en_vivo import (  # noqa: E402
     CapturaEnVivo,
@@ -152,6 +153,11 @@ async def _detener_al_cerrar(panel: subprocess.Popen, servidor: uvicorn.Server) 
 def main() -> int:
     argumentos = leer_argumentos()
     try:
+        if argumentos.config == RUTA_PREDETERMINADA and crear_configuracion_si_falta(argumentos.config):
+            print(
+                "Se creó config.toml a partir de config.ejemplo.toml. Primero marca dónde "
+                "aparecen los diálogos: Ajustes > Pantalla > Elegir sobre captura."
+            )
         config = cargar_configuracion(argumentos.config)
         OCRWindows(config.ocr.idioma)  # valida ahora que el idioma de OCR esté instalado
         traductor = crear_traductor(config)

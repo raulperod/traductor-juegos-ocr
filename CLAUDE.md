@@ -54,7 +54,7 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
 
 | Ruta | Responsabilidad |
 |---|---|
-| `config.toml` | Configuración del usuario. Una sección por componente. |
+| `config.toml` | Configuración del usuario. Una sección por componente. Git lo ignora: se crea copiando `config.ejemplo.toml` (la plantilla, la que va en git) la primera vez que se carga la ruta predeterminada (`crear_configuracion_si_falta`). |
 | `traductor/configuracion.py` | Lee `config.toml` y lo convierte en dataclasses inmutables validadas. |
 | `traductor/captura.py` | `CapturadorRegion`: captura la región con mss y devuelve un arreglo BGR. |
 | `traductor/preprocesado.py` | `preprocesar()`: escala → grises → contraste → binarización → inversión, según `[preprocesado]`. |
@@ -120,6 +120,10 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
   escapar (fallaba de vez en cuando una prueba con `TestClient`). Los registros
   de uvicorn se silencian (`warning`); los scripts muestran sus propios mensajes
   en español.
+- **Plantilla**: los valores de fábrica y los comentarios nuevos van en
+  `config.ejemplo.toml`; su región cabe en un monitor de 1920x1080 (lo verifica una
+  prueba). `cargar_configuracion` crea `config.toml` solo para la ruta
+  predeterminada (un `--config` que no existe sigue siendo un error) y nunca lo pisa.
 - **Configuración en vivo**: `config.toml` es la única fuente de verdad. El
   servidor lo revisa cada 0.5 s (`VigilanteConfiguracion`, por hash) y aplica
   **por secciones** (`secciones_cambiadas`): `[captura]`/`[preprocesado]`/

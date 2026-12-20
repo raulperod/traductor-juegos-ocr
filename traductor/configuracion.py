@@ -16,6 +16,9 @@ from pathlib import Path
 from typing import Any, get_type_hints
 
 RUTA_PREDETERMINADA = Path(__file__).resolve().parent.parent / "config.toml"
+# La plantilla que va en git; config.toml es de cada usuario (git lo ignora) y se crea
+# copiándola la primera vez.
+RUTA_EJEMPLO = RUTA_PREDETERMINADA.with_name("config.ejemplo.toml")
 
 BINARIZACIONES = ("ninguna", "otsu", "umbral")
 MOTORES_TRADUCCION = ("argos", "ollama")
@@ -29,7 +32,7 @@ LIMITES_BUCLE = {
     "min_caracteres": (1, 100),
     "similitud_repetida": (0.5, 1.0),
 }
-# Los valores de fábrica del bucle (los de config.toml): "Valores por defecto" del menú.
+# Los valores de fábrica del bucle (los de config.ejemplo.toml): "Valores por defecto" del menú.
 BUCLE_POR_DEFECTO = {
     "intervalo_ms": 200,
     "umbral_cambio": 12.0,
@@ -259,9 +262,31 @@ CLAVES_POR_SECCION: dict[str, tuple[str, ...]] = {
 }
 
 
+def crear_configuracion_si_falta(ruta: Path, plantilla: Path = RUTA_EJEMPLO) -> bool:
+    """Copia la plantilla a ruta si ruta no existe; nunca pisa un archivo existente.
+
+    Devuelve True si lo creó.
+    """
+    if ruta.exists():
+        return False
+    try:
+        datos = plantilla.read_bytes()
+    except FileNotFoundError:
+        raise ErrorConfiguracion(
+            f"No se encontró {ruta.name} ni la plantilla {plantilla.name} para crearlo: {plantilla}"
+        ) from None
+    escribir_atomico(ruta, datos)
+    return True
+
+
 def cargar_configuracion(ruta: Path | str = RUTA_PREDETERMINADA) -> Configuracion:
-    """Lee el archivo TOML y devuelve la configuración validada."""
+    """Lee el archivo TOML y devuelve la configuración validada.
+
+    El config.toml del proyecto se crea desde la plantilla si todavía no existe.
+    """
     ruta = Path(ruta)
+    if ruta == RUTA_PREDETERMINADA:
+        crear_configuracion_si_falta(ruta)
     try:
         # utf-8-sig acepta archivos guardados con BOM (PowerShell 5.1, algunos editores).
         texto = ruta.read_text(encoding="utf-8-sig")

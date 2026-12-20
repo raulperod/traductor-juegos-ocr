@@ -5,6 +5,7 @@ import pytest
 
 from traductor.configuracion import (
     CLAVES_POR_SECCION,
+    RUTA_EJEMPLO,
     RUTA_PREDETERMINADA,
     Atajo,
     ConfigArgos,
@@ -22,6 +23,7 @@ from traductor.configuracion import (
     ErrorConfiguracion,
     cargar_configuracion,
     cargar_configuracion_desde_texto,
+    crear_configuracion_si_falta,
     guardar_region,
     guardar_valores,
     hash_configuracion,
@@ -337,8 +339,40 @@ def test_acepta_archivo_con_bom(tmp_path):
     assert cargar_configuracion(ruta).captura.monitor == 1
 
 
-def test_config_del_proyecto_es_valida():
-    cargar_configuracion(RUTA_PREDETERMINADA)
+def test_la_plantilla_del_proyecto_es_valida():
+    cargar_configuracion(RUTA_EJEMPLO)
+
+
+def test_la_region_de_la_plantilla_cabe_en_un_monitor_de_1080p():
+    captura = cargar_configuracion(RUTA_EJEMPLO).captura
+    assert captura.izquierda + captura.ancho <= 1920
+    assert captura.arriba + captura.alto <= 1080
+
+
+def test_config_toml_es_la_ruta_predeterminada_y_la_plantilla_esta_al_lado():
+    assert RUTA_PREDETERMINADA.name == "config.toml"
+    assert RUTA_EJEMPLO == RUTA_PREDETERMINADA.with_name("config.ejemplo.toml")
+
+
+def test_crea_config_desde_la_plantilla_si_falta(tmp_path):
+    plantilla = tmp_path / "config.ejemplo.toml"
+    plantilla.write_bytes(CONFIG_VALIDA.encode("utf-8"))
+    ruta = tmp_path / "config.toml"
+    assert crear_configuracion_si_falta(ruta, plantilla) is True
+    assert ruta.read_bytes() == plantilla.read_bytes()
+
+
+def test_no_pisa_un_config_que_ya_existe(tmp_path):
+    plantilla = tmp_path / "config.ejemplo.toml"
+    plantilla.write_text(CONFIG_VALIDA, encoding="utf-8")
+    ruta = escribir_config(tmp_path, "# mío\n" + CONFIG_VALIDA)
+    assert crear_configuracion_si_falta(ruta, plantilla) is False
+    assert ruta.read_text(encoding="utf-8").startswith("# mío")
+
+
+def test_sin_plantilla_ni_config_el_error_lo_dice(tmp_path):
+    with pytest.raises(ErrorConfiguracion, match="config.ejemplo.toml"):
+        crear_configuracion_si_falta(tmp_path / "config.toml", tmp_path / "config.ejemplo.toml")
 
 
 def test_archivo_inexistente(tmp_path):
@@ -610,3 +644,11 @@ def test_claves_por_seccion():
     assert CLAVES_POR_SECCION["control"] == ("modo", "atajo", "barra", "barra_izquierda", "barra_arriba")
     assert CLAVES_POR_SECCION["perfil"] == ("activo",)
     assert "servidor" in CLAVES_POR_SECCION
+
+
+def test_los_valores_por_defecto_del_bucle_son_los_de_la_plantilla():
+    from dataclasses import asdict
+
+    from traductor.configuracion import BUCLE_POR_DEFECTO
+
+    assert asdict(cargar_configuracion(RUTA_EJEMPLO).bucle) == BUCLE_POR_DEFECTO
