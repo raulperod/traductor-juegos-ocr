@@ -24,6 +24,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from traductor.avisos import avisar, ejecutar_con_avisos  # noqa: E402
 from traductor.configuracion import RUTA_PREDETERMINADA  # noqa: E402
+from traductor.registro import configurar_registro  # noqa: E402
 from traductor.ui.panel import bloquear_instancia_unica, ejecutar_panel  # noqa: E402
 
 
@@ -39,6 +40,7 @@ def leer_argumentos() -> argparse.Namespace:
 
 def main() -> int:
     argumentos = leer_argumentos()
+    configurar_registro("panel")
     # QApplication va antes que mss: Qt fija la conciencia de DPI del proceso.
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)  # vive en la bandeja del sistema

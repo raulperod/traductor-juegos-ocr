@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import logging
 import socket
 import subprocess
 import sys
@@ -54,6 +55,7 @@ from traductor.en_vivo import (  # noqa: E402
     lineas_de_contexto,
 )
 from traductor.ocr import ErrorOCR, OCRWindows  # noqa: E402
+from traductor.registro import configurar_registro  # noqa: E402
 from traductor.servidor import (  # noqa: E402
     Recarga,
     crear_app,
@@ -65,6 +67,8 @@ from traductor.traduccion import (  # noqa: E402
     crear_traductor,
     crear_traductor_ollama,
 )
+
+registro = logging.getLogger("traductor.inicio")
 
 # Segundos que se espera a que las conexiones abiertas se cierren al detener.
 ESPERA_CIERRE_S = 3
@@ -152,6 +156,7 @@ async def _detener_al_cerrar(panel: subprocess.Popen, servidor: uvicorn.Server) 
 
 def main() -> int:
     argumentos = leer_argumentos()
+    configurar_registro("servidor")
     try:
         if argumentos.config == RUTA_PREDETERMINADA and crear_configuracion_si_falta(argumentos.config):
             print(
@@ -165,8 +170,14 @@ def main() -> int:
         CapturadorRegion(config.captura).cerrar()
         verificar_puerto_libre(config.servidor)
     except (ErrorConfiguracion, ErrorOCR, ErrorTraduccion, ErrorCaptura, ErrorServidor) as error:
+        registro.error("No arrancó: %s", error)
         avisar(f"Error: {error}")
         return 1
+    registro.info(
+        "Motor %s (Ollama: %s), modo %s, monitor %s, región %sx%s",
+        config.traduccion.motor, config.ollama.modelo, config.control.modo,
+        config.captura.monitor, config.captura.ancho, config.captura.alto,
+    )
 
     nombres_host = nombres_host_permitidos(config.servidor.host)
     if nombres_host is None:

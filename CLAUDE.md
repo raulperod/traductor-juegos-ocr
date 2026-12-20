@@ -74,6 +74,7 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
 | `traductor/canal.py` | `CanalDialogos` (lógica pura): historial con ids, ampliaciones, traducciones pendientes y una cola de mensajes por cliente. Documenta el protocolo JSON (también los pedidos de los clientes: `traducir_ahora` del panel y `reintentar` de la página). |
 | `traductor/servidor.py` | `crear_app()`: FastAPI con `/` (página) y `/ws`; al arrancar lanza las tareas de captura (continua en automático; en manual, `ControlCaptura` y una ráfaga por pedido), traducción (en orden, de a una) y, con una `Recarga`, vigilancia de `config.toml`. |
 | `traductor/en_vivo.py` | `CapturaEnVivo` (captura → OCR → estabilizador, `aplicar(config)` sin cortar; `leer_una_vez()`, la ráfaga del modo manual), `ReferenciaTraductor` (traductor intercambiable), `secciones_cambiadas`, `lineas_de_contexto`. |
+| `traductor/registro.py` | `configurar_registro(proceso)`: registro en `registro/<proceso>.log` (servidor y panel, uno cada uno: en Windows dos procesos no pueden reciclar el mismo archivo), reciclado a 1 MB × 3; INFO del traductor y WARNING de bibliotecas; ganchos `sys.excepthook`/`threading.excepthook` con traceback. Nunca el texto de los diálogos. |
 | `traductor/avisos.py` | `avisar()` y `ejecutar_con_avisos()`: mensajes al usuario en la consola o, sin consola (`pythonw.exe`), en una ventana de aviso. |
 | `traductor/perfiles.py` | Perfiles por juego (lógica sin Qt): `perfiles/<nombre>.toml` con las secciones de `config.toml` salvo `[servidor]` y `[perfil]`; listar, guardar (solo si cambió), leer, renombrar, borrar, `existe_perfil` (sin distinguir mayúsculas) y `secciones_de_perfil`. |
 | `traductor/vigilancia.py` | `VigilanteConfiguracion.revisar()`: configuración nueva, error o `None` si el contenido (hash) no cambió. |
@@ -89,7 +90,8 @@ Flujo de datos: captura → preprocesado → OCR → estabilizador → traducci�
 | `traductor/ui/selector_region.py` | `SelectorRegion`: arrastrar un rectángulo sobre una captura congelada del monitor (corre su propio `QEventLoop`). |
 | `scripts/` | Scripts de prueba y diagnóstico, ejecutables directamente. `instalar.py` (`Instalador`) instala todo en un paso: corre con el Python del sistema y solo biblioteca estándar hasta que existe `.venv`; después llama a los otros scripts con el Python del entorno. Cada paso se salta si ya está hecho; un fallo de pip detiene todo, los demás quedan como pendientes. |
 | `tests/` | Pruebas con pytest. |
-| `capturas/`, `modelos/`, `cache/`, `perfiles/` | Salida de scripts, modelos descargados, caché de traducciones y perfiles por juego (ignorados por git). |
+| `capturas/`, `modelos/`, `cache/`, `perfiles/`, `registro/` | Salida de scripts, modelos descargados, caché de traducciones, perfiles por juego y registros (ignorados por git). |
+| `.github/ISSUE_TEMPLATE/falla.md` | Plantilla para reportar fallas (pide los dos `.log`). |
 
 ## Convenciones
 

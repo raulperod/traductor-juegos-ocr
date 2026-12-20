@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ctypes
 import io
+import logging
 import os
 import sys
 from collections.abc import Callable
@@ -77,7 +78,12 @@ def ejecutar_con_avisos(principal: Callable[[], int]) -> int:
     try:
         return principal()
     except Exception as error:
+        from traductor.registro import archivo_actual
+
+        logging.getLogger("traductor").exception("Error inesperado")
         if hay_consola():
             raise
-        mostrar_ventana(f"Error inesperado: {error}")
+        ruta = archivo_actual()
+        detalles = f"\n\nDetalles en {ruta}" if ruta is not None else ""
+        mostrar_ventana(f"Error inesperado: {error}{detalles}")
         return 1

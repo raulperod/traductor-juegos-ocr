@@ -136,6 +136,15 @@ OCR, nombres, interfaz):
 Para probar otro modelo de Ollama basta con descargarlo (`ollama pull <modelo>`) y elegirlo
 en la pestaña **Traducción** del menú.
 
+## Si algo falla
+
+El traductor guarda lo que pasa en `registro\servidor.log` y `registro\panel.log`, dentro
+de la carpeta del proyecto: cuándo arrancó, con qué motor y modelo, y cada error con su
+detalle. No guarda el texto de los diálogos, así que puedes compartirlos sin problema.
+
+Para reportar una falla, abre un *issue* en GitHub con la plantilla «Reportar una falla» y
+adjunta esos dos archivos.
+
 ## Desarrollo
 
 ```powershell
