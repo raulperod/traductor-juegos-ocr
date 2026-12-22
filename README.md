@@ -170,8 +170,8 @@ pip install -r requirements-dev.txt
 pytest
 ```
 
-`CLAUDE.md` describe la arquitectura, las convenciones y las decisiones del proyecto (lo lee
-[Claude Code](https://claude.com/claude-code), con el que se desarrolló, pero sirve igual a
+`CLAUDE.md` y `.claude/rules/` guardan las convenciones y decisiones del proyecto (los lee
+[Claude Code](https://claude.com/claude-code), con el que se desarrolló, pero sirven igual a
 cualquier persona), y `docs/superpowers/` guarda los diseños y planes de cada etapa.
 `scripts/` tiene herramientas de diagnóstico (captura, OCR y traducción por separado).
 El código, los comentarios y la interfaz están en español.

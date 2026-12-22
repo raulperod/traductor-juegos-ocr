@@ -1,0 +1,28 @@
+---
+paths:
+  - "traductor/web/**"
+---
+
+# Página web
+
+- **Página**: todo texto se inserta con `textContent` (el OCR puede leer `<`);
+  solo fuentes incluidas en Windows (Sitka, Bahnschrift, Cascadia), sin
+  peticiones externas; preferencias en `localStorage` con try/catch. Una falla
+  (sin conexión, `error`, `config_error`) se ve **en el escenario** (`#alerta`:
+  el título es lo que va antes de ": " en el mensaje del servidor, más qué
+  hacer), cambia el filete de la caja y pone el sello "sin actualizar desde las
+  HH:MM"; la píldora solo resume. Una línea que no se tradujo tiene Reintentar
+  (`{"tipo": "reintentar", "id"}`: el canal la deja pendiente y el servidor la
+  vuelve a encolar), solo si el estado trae `atajo` (un servidor anterior no lo
+  entiende y el botón no haría nada). El respaldo se reconoce por el nombre que
+  arma `respaldo.py` (`RESPALDO`) y se ve en ámbar. Atajos con Alt (una tecla
+  sola choca con el lector de pantalla, WCAG 2.1.4); el lector oye cada
+  traducción terminada (`#anuncio`) y las fallas (`#alerta`), no la píldora, y
+  las regiones vivas se escriben solo si cambian (`fijarTexto`). Movimiento: un momento por línea (el ▼ rebota al
+  terminar la traducción); nada se anima sin fin salvo "traduciendo…" y la
+  reconexión. Sin grano ni texto con degradado; `--apagado` da ≥ 4,5:1 en todos
+  los fondos y la caja cerrada se atenúa por color, no por opacidad. Mientras
+  traduce, la caja no se encoge (cambia de alto una vez). Si llega una línea
+  mientras se lee más abajo, aparece "Ir a la línea nueva". El servidor del usuario sirve
+  `traductor/web` desde el disco: la página nueva tiene que funcionar también
+  con un servidor anterior.
