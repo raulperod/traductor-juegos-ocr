@@ -10,3 +10,5 @@ perfiles/
 .impeccable/
 config.toml
 registro/
+.claude/settings.local.json
+.claude/worktrees/
