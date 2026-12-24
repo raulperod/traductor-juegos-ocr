@@ -42,5 +42,11 @@ jobs:
           $ocr = Get-WindowsCapability -Online -Name "Language.OCR~~~en-US*"
           $ocr | Format-List Name, State
           if ($ocr.State -ne "Installed") { $ocr | Add-WindowsCapability -Online }
+      - name: Pantalla de 1920x1080
+        # Viene en 1024x768, y las pruebas del panel usan regiones de un monitor de juego.
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          Start-Sleep -Seconds 2
+          python -c "import mss; print(mss.MSS().monitors)"
       - name: Pruebas
         run: python -m pytest -rs --durations=10
