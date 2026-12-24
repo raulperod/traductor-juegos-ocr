@@ -81,6 +81,11 @@ QComboBox QAbstractItemView { background: #1a1712; border: 1px solid #3a342a;
 QPushButton { background: #1a1712; border: 1px solid #3a342a; border-radius: 4px;
               padding: 6px 12px; }
 QPushButton:hover { border-color: #f0a43a; color: #f0a43a; }
+QTableWidget { background: #1a1712; border: 1px solid #2a261f; border-radius: 4px;
+               gridline-color: #2a261f; selection-background-color: #3a2a12;
+               selection-color: #f1e8d4; }
+QTableWidget QLineEdit { border: 1px solid #f0a43a; border-radius: 0; padding: 0 2px; }
+QHeaderView::section { background: #14120e; color: #b3a88f; border: none; padding: 4px 6px; }
 QSlider::groove:horizontal { height: 4px; background: #3a342a; border-radius: 2px; }
 QSlider::sub-page:horizontal { background: #f0a43a; border-radius: 2px; }
 QSlider::handle:horizontal { background: #f1e8d4; width: 14px; margin: -6px 0; border-radius: 7px; }

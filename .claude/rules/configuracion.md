@@ -92,6 +92,10 @@ paths:
   (p. ej., OneDrive) no deja perfiles a medias. Los nombres no pueden ser
   "(sin perfil)" ni de dispositivo de Windows (CON, NUL, COM1…), y un nombre con
   ruta nunca sale de `perfiles/`.
+- **Glosario de un perfil** (`perfiles/<nombre>.glosario.json`, o `glosario.json` sin perfil):
+  un perfil nuevo copia el que está en uso; renombrar y borrar lo llevan consigo. Se guarda
+  aparte del escritor, así que "Deshacer cambios" no lo toca. Uno ilegible no se puede editar
+  en el menú, para no pisarlo.
 - **Servidor**: la captura y la traducción son tareas separadas unidas por una
   cola de ids; la captura nunca espera a la traducción. Un fallo en cualquiera
   de las dos se informa en el canal (estado o entrada con `error`) y el

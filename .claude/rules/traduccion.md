@@ -13,9 +13,15 @@ paths:
   va en `asyncio.to_thread` para no bloquear el bucle ni el servidor. La caché
   SQLite se usa desde un hilo a la vez (`check_same_thread=False`: al recargar
   se crea en otro hilo).
-- **Clave de la caché**: `clave_cache` del motor o, si no tiene, su `nombre`. La de Ollama
-  agrega la variante si no es `VARIANTE_DE_FABRICA`: lo guardado antes de distinguirla vale
+- **Clave de la caché**: `clave_cache(texto)` del motor o, si no tiene, su `nombre`. La de
+  Ollama agrega los términos del glosario que lleva la línea (cambiar uno retraduce solo
+  esas líneas) y la variante si no es `VARIANTE_DE_FABRICA`: lo guardado antes de distinguirla vale
   como de esa. Si cambia la variante de la plantilla, no cambiar la constante sin migrar.
+- **Glosario** (`glosario.py`): un JSON por perfil (`ConfigPerfil.ruta_glosario`, que no está
+  en config.toml), que `Glosario` relee cuando cambia. Solo van al modelo los términos que
+  aparecen en la línea; uno con mayúscula es un nombre ("Ash" no es "ash"). A Hy-MT
+  van dos veces, como turnos anteriores y con el formato oficial de Tencent: medido con varios
+  términos por línea, hy-mt2 usó 72 de 74 (67 solo con turnos). Argos no lo usa.
 - **Correcciones del usuario** (`correcciones.py`): tabla aparte en el archivo de la caché.
   Las consulta el servidor antes del traductor, así ganan con cualquier motor y sin caché.
 - **Traducir otra vez**: `traducir_de_nuevo()` es opcional en un motor (`base.py`). Medido:

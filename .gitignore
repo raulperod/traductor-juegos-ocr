@@ -7,6 +7,7 @@ cache/
 traductor.ico
 /Traductor de diálogos.lnk
 perfiles/
+/glosario.json
 .impeccable/
 config.toml
 registro/

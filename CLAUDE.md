@@ -29,7 +29,7 @@ Si cambias uno de esos archivos sin abrirlo antes (por ejemplo, con `sed`), lee 
   lea los diálogos.
 - **El registro nunca guarda el texto de los diálogos**: la gente lo comparte al
   reportar fallas.
-- `config.toml` y `perfiles/` son del usuario y no están en git, así que no se pueden
+- `config.toml`, `glosario.json` y `perfiles/` son del usuario y no están en git, así que no se pueden
   recuperar. No editarlos ni borrarlos: los valores de fábrica van en `config.ejemplo.toml`.
 
 ## Forma de trabajar

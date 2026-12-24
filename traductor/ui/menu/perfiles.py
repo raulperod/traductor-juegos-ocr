@@ -47,7 +47,7 @@ def confirmar_con_dialogo(padre: QWidget, nombre: str) -> bool:
     dialogo = QMessageBox(
         QMessageBox.Icon.Question,
         "Borrar perfil",
-        f"¿Borrar el perfil «{nombre}»? Los ajustes actuales no cambian.",
+        f"¿Borrar el perfil «{nombre}»? También se borra su glosario. Los ajustes actuales no cambian.",
         QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         padre,
     )

@@ -8,6 +8,9 @@ versión nueva de config.toml al perfil activo (ver traductor/ui/panel.py).
 Los valores se toman del texto de config.toml (con tomllib), no de Configuracion:
 así las rutas quedan relativas, como en el archivo. Solo se guardan y se leen las
 claves que conoce el traductor (CLAVES_POR_SECCION).
+
+Cada perfil puede tener un glosario al lado (<nombre>.glosario.json): se renombra y se
+borra con él.
 """
 
 from __future__ import annotations
@@ -17,11 +20,13 @@ from pathlib import Path
 
 from traductor.configuracion import (
     BOM,
+    CARPETA_PERFILES,
     CLAVES_POR_SECCION,
     ErrorConfiguracion,
     Valor,
     escribir_atomico,
     formatear_valor,
+    ruta_glosario_de_perfil,
     validar_nombre,
 )
 
@@ -39,7 +44,6 @@ __all__ = [
 ]
 
 SECCIONES_FUERA_DE_PERFIL = frozenset({"servidor", "perfil"})
-CARPETA = "perfiles"
 ENCABEZADO = '# Perfil "{nombre}" del traductor. Lo escribe el panel. Para cambiarlo, actívalo y cambia los ajustes.\n'
 
 Valores = dict[str, dict[str, Valor]]
@@ -47,7 +51,7 @@ Valores = dict[str, dict[str, Valor]]
 
 def carpeta_de_perfiles(ruta_config: Path) -> Path:
     """La carpeta de los perfiles: perfiles/, junto a config.toml."""
-    return Path(ruta_config).parent / CARPETA
+    return Path(ruta_config).parent / CARPETA_PERFILES
 
 
 def listar_perfiles(carpeta: Path) -> list[str]:
@@ -117,6 +121,13 @@ def renombrar_perfil(carpeta: Path, viejo: str, nuevo: str) -> str:
     valores = leer_perfil(carpeta, viejo)
     try:
         _archivo(carpeta, viejo).rename(_archivo(carpeta, nuevo))
+        try:
+            glosario = ruta_glosario_de_perfil(carpeta, viejo)
+            if glosario.exists():
+                glosario.replace(ruta_glosario_de_perfil(carpeta, nuevo))
+        except OSError:
+            _archivo(carpeta, nuevo).rename(_archivo(carpeta, viejo))
+            raise
     except OSError as error:
         raise ErrorConfiguracion(f"No se pudo renombrar el perfil «{viejo}»: {error}") from None
     try:
@@ -130,6 +141,7 @@ def borrar_perfil(carpeta: Path, nombre: str) -> None:
     """Borra el perfil; si ya no estaba, no hace nada."""
     try:
         _archivo(carpeta, nombre).unlink(missing_ok=True)
+        ruta_glosario_de_perfil(carpeta, nombre).unlink(missing_ok=True)
     except OSError as error:
         raise ErrorConfiguracion(f"No se pudo borrar el perfil «{nombre}»: {error}") from None
 

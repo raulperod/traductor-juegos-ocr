@@ -25,6 +25,7 @@ from traductor.configuracion import (  # noqa: E402
 from traductor.ui.atajo import AtajoGlobal  # noqa: E402
 from traductor.ui.modelo_overlay import Rectangulo  # noqa: E402
 from traductor.ui.overlay import rectangulo_logico  # noqa: E402
+from traductor.traduccion.glosario import guardar_glosario, leer_glosario  # noqa: E402
 from traductor.perfiles import (  # noqa: E402
     guardar_perfil,
     leer_perfil,
@@ -877,3 +878,22 @@ def test_al_pasar_a_manual_la_barra_crece_sin_salirse_del_monitor(panel):
     panel.aplicar_configuracion(con_control(panel.config, modo="manual", atajo=ATAJO_DE_PRUEBA))
     assert panel.barra.boton_traducir.isVisibleTo(panel.barra)
     assert panel.barra.geometry().right() <= pantalla.geometry().right()
+
+
+# ---- Glosario por perfil ----
+
+
+def test_un_perfil_nuevo_se_lleva_el_glosario_y_cambiar_muestra_el_suyo(panel, ruta):
+    glosario = panel.pestana_traduccion.glosario
+    guardar_glosario(ruta.parent / "glosario.json", {"Ash": "Ash"})
+    panel.crear_perfil("A")
+    assert leer_glosario(panel.carpeta_perfiles / "A.glosario.json") == {"Ash": "Ash"}
+    assert glosario.terminos() == {"Ash": "Ash"}
+    perfil_b(panel)
+    panel.cambiar_perfil("B")
+    assert glosario.terminos() == {}
+    panel.cambiar_perfil("A")
+    assert glosario.terminos() == {"Ash": "Ash"}
+    panel.renombrar_perfil("A", "C")
+    glosario.agregar("Milly", "Mili")
+    assert leer_glosario(panel.carpeta_perfiles / "C.glosario.json") == {"Ash": "Ash", "Milly": "Mili"}

@@ -54,7 +54,7 @@ INTENTOS_OTRA_VEZ = 3
 """Aun con más variación, un modelo puede repetir la traducción que ya había dado."""
 AVISO_SERVIDOR = "Los cambios de [servidor] se aplican al reiniciar"
 SECCIONES_CAPTURA = frozenset({"captura", "preprocesado", "bucle", "ocr"})
-SECCIONES_TRADUCCION = frozenset({"traduccion", "ollama", "argos"})
+SECCIONES_TRADUCCION = frozenset({"traduccion", "ollama", "argos", "perfil"})  # perfil: su glosario
 
 registro = logging.getLogger(__name__)
 

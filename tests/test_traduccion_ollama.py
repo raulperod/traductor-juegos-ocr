@@ -525,7 +525,7 @@ def test_traducir_de_nuevo_abre_el_top_p(falso):
 def test_la_clave_de_cache_distingue_la_variante():
     # Lo guardado antes de distinguirla queda como de la variante de fábrica.
     def clave(variante):
-        return TraductorOllama("http://x", "gemma2:9b", variante, 0.0, 5.0).clave_cache
+        return TraductorOllama("http://x", "gemma2:9b", variante, 0.0, 5.0).clave_cache("Hello")
 
     assert clave(VARIANTE_DE_FABRICA) == "ollama/gemma2:9b"
     assert clave("español de México") == "ollama/gemma2:9b|español de México"
@@ -535,3 +535,34 @@ def test_la_variante_de_fabrica_es_la_de_la_plantilla():
     from traductor.configuracion import RUTA_EJEMPLO, cargar_configuracion
 
     assert cargar_configuracion(RUTA_EJEMPLO).ollama.variante == VARIANTE_DE_FABRICA
+
+
+# ---- Glosario ----
+
+
+class GlosarioFalso:
+    def en(self, texto):
+        return {"Whiterun": "Carrera Blanca"} if "Whiterun" in texto else {}
+
+
+def mensajes_con_glosario(falso, modelo, texto):
+    falso.cargados = [modelo]
+    traductor = TraductorOllama(falso.url, modelo, "español", 0.0, 5.0, GlosarioFalso())
+    asyncio.run(traductor.traducir(texto, [LineaContexto("Hi.", "Hola.")]))
+    return ultimo_chat(falso)["messages"]
+
+
+def test_el_glosario_va_antes_de_la_linea(falso):
+    pedido = mensajes_con_glosario(falso, "qwen2.5:7b", "Whiterun burns")[-1]["content"]
+    assert pedido.index("ES: Hola.") < pedido.index("Whiterun = Carrera Blanca") < pedido.index("Whiterun burns")
+    assert "Glossary" not in mensajes_con_glosario(falso, "qwen2.5:7b", "Hello")[-1]["content"]
+
+
+def test_con_hy_mt_los_terminos_van_como_turnos_y_en_el_pedido(falso):
+    mensajes = mensajes_con_glosario(falso, "hy-mt2:1.8b", "Whiterun burns")
+    assert [m["role"] for m in mensajes] == ["user", "assistant"] * 2 + ["user"]
+    assert mensajes[2]["content"].endswith("\n\nWhiterun")
+    assert mensajes[3]["content"] == "Carrera Blanca"
+    assert mensajes[4]["content"].startswith("Refer to the translation below:\nWhiterun translates to Carrera Blanca\n\n")
+    assert mensajes[4]["content"].endswith("Whiterun burns")
+    assert "Refer to" not in mensajes_con_glosario(falso, "hy-mt2:1.8b", "Hello")[-1]["content"]

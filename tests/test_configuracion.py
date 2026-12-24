@@ -652,3 +652,12 @@ def test_los_valores_por_defecto_del_bucle_son_los_de_la_plantilla():
     from traductor.configuracion import BUCLE_POR_DEFECTO
 
     assert asdict(cargar_configuracion(RUTA_EJEMPLO).bucle) == BUCLE_POR_DEFECTO
+
+
+def test_cada_perfil_tiene_su_glosario(tmp_path):
+    def glosario(texto):
+        return cargar_configuracion_desde_texto(texto, tmp_path).perfil.ruta_glosario
+
+    assert glosario(CONFIG_VALIDA) == tmp_path / "glosario.json"
+    con_perfil = CONFIG_VALIDA + '\n[perfil]\nactivo = "Witcher 3"\n'
+    assert glosario(con_perfil) == tmp_path / "perfiles" / "Witcher 3.glosario.json"

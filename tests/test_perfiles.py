@@ -4,6 +4,7 @@ import pytest
 
 from tests.ayudantes import CONFIG_VALIDA
 from traductor.configuracion import CLAVES_POR_SECCION, ErrorConfiguracion
+from traductor.traduccion.glosario import guardar_glosario, leer_glosario
 from traductor.perfiles import (
     borrar_perfil,
     carpeta_de_perfiles,
@@ -171,3 +172,33 @@ def test_renombrar_no_falla_si_no_se_puede_reescribir_el_encabezado(carpeta, mon
     monkeypatch.setattr(perfiles, "escribir_atomico", en_uso)
     assert renombrar_perfil(carpeta, "A", "B") == "B"
     assert listar_perfiles(carpeta) == ["B"]
+
+
+# ---- El glosario acompaña al perfil ----
+
+
+def test_renombrar_y_borrar_llevan_el_glosario(carpeta):
+    guardar_perfil(carpeta, "A", {"bucle": {"intervalo_ms": 200}})
+    guardar_glosario(carpeta / "A.glosario.json", {"Ash": "Ash"})
+    assert listar_perfiles(carpeta) == ["A"]
+    renombrar_perfil(carpeta, "A", "B")
+    assert leer_glosario(carpeta / "B.glosario.json") == {"Ash": "Ash"}
+    assert not (carpeta / "A.glosario.json").exists()
+    borrar_perfil(carpeta, "B")
+    assert list(carpeta.iterdir()) == []
+
+
+def test_si_el_glosario_no_se_puede_mover_el_perfil_conserva_su_nombre(carpeta, monkeypatch):
+    guardar_perfil(carpeta, "A", {"bucle": {"intervalo_ms": 200}})
+    guardar_glosario(carpeta / "A.glosario.json", {"Ash": "Ash"})
+    original = type(carpeta).replace
+
+    def replace(self, destino):
+        if self.name == "A.glosario.json":
+            raise PermissionError("en uso")
+        return original(self, destino)
+
+    monkeypatch.setattr(type(carpeta), "replace", replace)
+    with pytest.raises(ErrorConfiguracion, match="renombrar"):
+        renombrar_perfil(carpeta, "A", "B")
+    assert listar_perfiles(carpeta) == ["A"]

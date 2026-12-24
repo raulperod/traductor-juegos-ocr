@@ -872,3 +872,17 @@ def test_cambiar_la_ruta_de_la_cache_cambia_las_correcciones(ruta):
     with TestClient(crear_app(canal, FuenteControlada(), referencia, None, recarga)):
         guardar_valores(ruta, {"traduccion": {"ruta_cache": "otra/c.sqlite"}})
         esperar(lambda: referencia.correcciones.ruta.name == "c.sqlite")
+
+
+def test_cambiar_de_perfil_arma_el_traductor_con_su_glosario(ruta):
+    rutas = []
+
+    def fabrica(config):
+        rutas.append(config.perfil.ruta_glosario.name)
+        return TraductorFalso()
+
+    canal, cliente = iniciar_con_recarga(ruta, FuenteControlada(), fabrica)
+    with cliente:
+        esperar(lambda: canal.estado["config_aplicada"] is not None)
+        guardar_valores(ruta, {"perfil": {"activo": "Skyrim"}})
+        esperar(lambda: rutas == ["Skyrim.glosario.json"])

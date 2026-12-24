@@ -20,11 +20,13 @@ import re
 import threading
 import urllib.error
 import urllib.request
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Any
 
 from traductor.traduccion.base import ErrorTraduccion, LineaContexto
+from traductor.traduccion.glosario import Glosario
 
 registro = logging.getLogger(__name__)
 
@@ -62,6 +64,7 @@ INSTRUCCIONES = (
     "intended meaning."
 )
 ENCABEZADO_CONTEXTO = "Previous lines (context only):"
+ENCABEZADO_GLOSARIO = "Glossary (always use these translations, adapting gender and number):"
 ENCABEZADO_LINEA = "Translate this line:"
 
 # Hy-MT2 (Tencent): modelo de traducción liviano. Medido en una RTX 4070 (12 GB) frente a gemma2:9b:
@@ -74,6 +77,8 @@ PEDIDO_HY_MT = (
     "Translate the following text into {variante} (Spanish). Note that you should only "
     "output the translated result without any additional explanation:\n\n{texto}"
 )
+# El formato oficial de Tencent para los términos.
+TERMINOS_HY_MT = "Refer to the translation below:\n{terminos}\n\n"
 # chat_template.jinja de tencent/Hy-MT2-1.8B, en el formato de plantillas de Ollama.
 PLANTILLA_HY_MT = (
     "<｜hy_begin▁of▁sentence｜>"
@@ -142,20 +147,35 @@ class TraductorOllama:
         variante: str,
         temperatura: float,
         tiempo_espera_s: float,
+        glosario: Glosario | None = None,
     ) -> None:
         self.nombre = f"ollama/{modelo}"
-        # Lo guardado antes de distinguir la variante queda como de la de fábrica.
-        self.clave_cache = self.nombre if variante == VARIANTE_DE_FABRICA else f"{self.nombre}|{variante}"
         self.modelo = modelo
         self._url = url.rstrip("/")
         self._variante = variante
         self._temperatura = temperatura
         self._tiempo_espera_s = tiempo_espera_s
+        self._glosario = glosario
         # Sin proxies: Ollama es local y un proxy del sistema no debe interceptarlo.
         self._abridor = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         self._armar_mensajes = armar_mensajes_hy_mt if usa_formato_hy_mt(modelo) else armar_mensajes
         self._cerrojo = threading.Lock()
         self._carga: threading.Thread | None = None
+
+    def clave_cache(self, texto: str) -> str:
+        """Lo que decide la traducción de esta línea además del texto: modelo, variante y
+        los términos del glosario que lleva. Lo guardado antes de distinguir la variante
+        queda como de la de fábrica."""
+        clave = self.nombre
+        if self._variante != VARIANTE_DE_FABRICA:
+            clave += f"|{self._variante}"
+        terminos = self._terminos(texto)
+        if terminos:
+            clave += f"|glosario:{json.dumps(terminos, ensure_ascii=False)}"
+        return clave
+
+    def _terminos(self, texto: str) -> dict[str, str]:
+        return self._glosario.en(texto) if self._glosario is not None else {}
 
     async def traducir(self, texto: str, contexto: Sequence[LineaContexto] = ()) -> str:
         return await self._traducir(texto, contexto, {"temperature": self._temperatura})
@@ -182,7 +202,7 @@ class TraductorOllama:
             raise ErrorTraduccion(f"Ollama está cargando {self.modelo} en memoria")
         cuerpo = {
             "model": self.modelo,
-            "messages": self._armar_mensajes(texto, contexto, self._variante),
+            "messages": self._armar_mensajes(texto, contexto, self._variante, self._terminos(texto)),
             "stream": False,
             # Los modelos que razonan (qwen3.5) gastaban MAXIMO_TOKENS_RESPUESTA en el
             # razonamiento y devolvían la traducción vacía. Los demás lo ignoran.
@@ -281,12 +301,19 @@ class TraductorOllama:
 
 
 def armar_mensajes(
-    texto: str, contexto: Sequence[LineaContexto], variante: str
+    texto: str,
+    contexto: Sequence[LineaContexto],
+    variante: str,
+    terminos: Mapping[str, str] = MappingProxyType({}),
 ) -> list[dict[str, str]]:
     partes = []
     if contexto:
         partes.append(ENCABEZADO_CONTEXTO)
         partes.extend(f"EN: {linea.original}\nES: {linea.traduccion}" for linea in contexto)
+        partes.append("")
+    if terminos:
+        partes.append(ENCABEZADO_GLOSARIO)
+        partes.extend(f"{termino} = {valor}" for termino, valor in terminos.items())
         partes.append("")
     partes.append(ENCABEZADO_LINEA)
     partes.append(texto)
@@ -302,18 +329,28 @@ def usa_formato_hy_mt(modelo: str) -> bool:
 
 
 def armar_mensajes_hy_mt(
-    texto: str, contexto: Sequence[LineaContexto], variante: str
+    texto: str,
+    contexto: Sequence[LineaContexto],
+    variante: str,
+    terminos: Mapping[str, str] = MappingProxyType({}),
 ) -> list[dict[str, str]]:
     """Cada línea con el pedido oficial de Tencent y el contexto como turnos anteriores.
 
     El contexto como "información de fondo" (el formato oficial) no sirve con el modelo de
-    1.8B: traducía la consigna entera, con el contexto, en lugar de la línea.
+    1.8B: traducía la consigna entera, con el contexto, en lugar de la línea. Los
+    términos del glosario van dos veces, como turnos justo antes de la línea y en el pedido:
+    así usa 72 de 74; solo como turnos, 67, y solo en el pedido ignoraba más de la mitad.
     """
     mensajes = []
-    for linea in contexto:
+    turnos = [*contexto, *(LineaContexto(termino, valor) for termino, valor in terminos.items())]
+    for linea in turnos:
         mensajes.append({"role": "user", "content": PEDIDO_HY_MT.format(variante=variante, texto=linea.original)})
         mensajes.append({"role": "assistant", "content": linea.traduccion})
-    mensajes.append({"role": "user", "content": PEDIDO_HY_MT.format(variante=variante, texto=texto)})
+    pedido = PEDIDO_HY_MT.format(variante=variante, texto=texto)
+    if terminos:
+        lista = "\n".join(f"{termino} translates to {valor}" for termino, valor in terminos.items())
+        pedido = TERMINOS_HY_MT.format(terminos=lista) + pedido
+    mensajes.append({"role": "user", "content": pedido})
     return mensajes
 
 

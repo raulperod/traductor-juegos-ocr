@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from traductor.configuracion import LIMITES_OLLAMA, Configuracion, ConfigOllama, Valor
+from traductor.configuracion import LIMITES_OLLAMA, Configuracion, ConfigOllama, ConfigPerfil, Valor
 from traductor.traduccion import ErrorTraduccion, Traductor, crear_traductor, crear_traductor_ollama
 from traductor.traduccion.ollama import TraductorOllama, comando_para_instalar
 from traductor.traduccion.respaldo import nombre_legible
@@ -43,6 +43,7 @@ from traductor.ui.menu.controles import (
     mostrar_valor,
 )
 from traductor.ui.menu.escritor import EscritorConfig
+from traductor.ui.menu.glosario import PanelGlosario
 
 MOTORES = [
     ("argos", "Argos · rápido, sin GPU"),
@@ -152,6 +153,8 @@ class PestanaTraduccion(QWidget):
         diseno = QVBoxLayout(contenido)
         diseno.addWidget(self._crear_grupo_motor())
         diseno.addWidget(self._crear_grupo_ollama())
+        self.glosario = PanelGlosario()
+        diseno.addWidget(self.glosario)
         diseno.addWidget(self._crear_grupo_prueba())
         diseno.addStretch()
         exterior = QVBoxLayout(self)
@@ -274,8 +277,15 @@ class PestanaTraduccion(QWidget):
             for (seccion, clave), control in self._controles.items():
                 mostrar_valor(control, getattr(getattr(config, seccion), clave))
             self._mostrar_ollama()
+            self.glosario.mostrar(config.perfil.ruta_glosario)
         finally:
             self._cargando = False
+
+    def usar_perfil(self, perfil: ConfigPerfil) -> None:
+        """El perfil activo cambió sin recargar la pestaña (se creó, renombró o borró)."""
+        if self._config is not None and perfil != self._config.perfil:
+            self._config = replace(self._config, perfil=perfil)
+            self.glosario.mostrar(perfil.ruta_glosario)
 
     def _cambiar(self, seccion: str, clave: str, valor: Valor) -> None:
         if self._cargando or self._config is None:
@@ -299,7 +309,9 @@ class PestanaTraduccion(QWidget):
 
     def _mostrar_ollama(self) -> None:
         # Con Argos no se muestra: en gris no se leía y no sirve para nada.
-        self.grupo_ollama.setVisible(self.motor.currentData() == "ollama")
+        con_ollama = self.motor.currentData() == "ollama"
+        self.grupo_ollama.setVisible(con_ollama)
+        self.glosario.setVisible(con_ollama)  # Argos no puede usarlo
 
     # ---- Estado de Ollama ----
 

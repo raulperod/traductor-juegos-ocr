@@ -112,7 +112,7 @@ def test_un_motor_sin_variaciones_traduce_de_nuevo_como_siempre(ruta):
 def test_la_clave_de_cache_del_motor_separa_lo_guardado(ruta):
     traducir(TraductorConCache(TraductorFalso(), ruta), "Hello")
     otro = TraductorFalso()
-    otro.clave_cache = "falso|español de México"
+    otro.clave_cache = lambda texto: "falso|español de México"
     cache = TraductorConCache(otro, ruta)
     assert cache.buscar("Hello") is None
     traducir(cache, "Hello")

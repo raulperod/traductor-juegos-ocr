@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from traductor.traduccion.base import (
@@ -37,7 +37,9 @@ class TraductorConCache:
     def __init__(self, traductor: Traductor, ruta: Path) -> None:
         self._traductor = traductor
         self.nombre = traductor.nombre
-        self._clave = getattr(traductor, "clave_cache", traductor.nombre)
+        self._clave: Callable[[str], str] = getattr(
+            traductor, "clave_cache", lambda _texto: traductor.nombre
+        )
         try:
             ruta.parent.mkdir(parents=True, exist_ok=True)
             # check_same_thread=False: se crea en un hilo y se usa en otro, nunca a la vez.
@@ -69,7 +71,7 @@ class TraductorConCache:
         """Devuelve la traducción guardada, o None si no está en la caché."""
         fila = self._conexion.execute(
             "SELECT traduccion FROM traducciones WHERE motor = ? AND original = ?",
-            (self._clave, texto),
+            (self._clave(texto), texto),
         ).fetchone()
         return fila[0] if fila else None
 
@@ -80,5 +82,5 @@ class TraductorConCache:
         with self._conexion:
             self._conexion.execute(
                 "INSERT OR REPLACE INTO traducciones (motor, original, traduccion) VALUES (?, ?, ?)",
-                (self._clave, texto, traduccion),
+                (self._clave(texto), texto, traduccion),
             )

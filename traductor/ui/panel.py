@@ -41,12 +41,14 @@ from traductor.configuracion import (
     guardar_valores,
     leer_atajo,
     leer_texto_configuracion,
+    ruta_glosario_de_perfil,
 )
 from traductor.ui.acomodar import ModoAcomodar
 from traductor.ui.atajo import AtajoGlobal
 from traductor.ui.barra import VentanaBarra
 from traductor.ui.menu.escritor import EscritorConfig
 from traductor.ui.menu.juego import PestanaJuego
+from traductor.traduccion.glosario import guardar_glosario, leer_glosario
 from traductor.ui.menu.lectura import PestanaLectura, TrabajadorVistaPrevia
 from traductor.ui.menu.traduccion import PestanaTraduccion, TrabajadorPrueba
 from traductor.ui.menu.pantalla import PestanaPantalla
@@ -169,6 +171,7 @@ class AppPanel(QObject):
         """Aplica [captura] y [overlay] al overlay en vivo (y la región a la vista previa),
         y [control] a la barrita y al atajo."""
         self.pestana_lectura.usar_captura(config.captura)
+        self.pestana_traduccion.usar_perfil(config.perfil)
         try:
             monitor = self._buscar_monitor(config.captura.monitor)
         except ErrorCaptura as error:
@@ -313,6 +316,9 @@ class AppPanel(QObject):
             self._escribir_config({"perfil": {"activo": nombre}})
             self._activo_conocido = nombre
             perfiles.guardar_perfil(self.carpeta_perfiles, nombre, valores)
+            glosario = leer_glosario(actual.perfil.ruta_glosario)
+            if glosario:
+                guardar_glosario(ruta_glosario_de_perfil(self.carpeta_perfiles, nombre), glosario)
         except ErrorConfiguracion as error:
             self._avisar_perfil(f"No se pudo crear el perfil: {error}")
         else:

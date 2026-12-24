@@ -11,7 +11,7 @@ import hashlib
 import re
 import time
 import tomllib
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any, get_type_hints
 
@@ -71,6 +71,7 @@ CONTROL_POR_DEFECTO = {
 # [perfil] llegó con los perfiles por juego: vacío = sin perfil.
 PERFIL_POR_DEFECTO = {"activo": ""}
 LARGO_MAXIMO_PERFIL = 40
+CARPETA_PERFILES = "perfiles"
 NOMBRE_SIN_PERFIL = "(sin perfil)"
 """Cómo se muestra "sin perfil" en el menú: no puede ser el nombre de un perfil."""
 # Caracteres que Windows no acepta en un nombre de archivo (el perfil es un archivo),
@@ -227,6 +228,8 @@ class ConfigControl:
 class ConfigPerfil:
     activo: str
     """Perfil del juego en uso (perfiles/<activo>.toml); vacío = sin perfil."""
+    ruta_glosario: Path = field(default=Path("glosario.json"), compare=False, metadata={"derivado": True})
+    """El glosario de ese perfil. No está en config.toml: sale de activo."""
 
 
 @dataclass(frozen=True)
@@ -257,7 +260,7 @@ class Configuracion:
 
 # Las claves que conoce el traductor en cada sección (los campos de su dataclass).
 CLAVES_POR_SECCION: dict[str, tuple[str, ...]] = {
-    nombre: tuple(campo.name for campo in fields(tipo))
+    nombre: tuple(campo.name for campo in fields(tipo) if not campo.metadata.get("derivado"))
     for nombre, tipo in get_type_hints(Configuracion).items()
 }
 
@@ -315,8 +318,12 @@ def cargar_configuracion_desde_texto(
         servidor=_leer_servidor(_obtener_seccion(datos, "servidor")),
         overlay=_leer_overlay(_obtener_seccion(datos, "overlay")),
         control=_leer_control(_seccion_opcional(datos, "control")),
-        perfil=_leer_perfil(_seccion_opcional(datos, "perfil")),
+        perfil=_leer_perfil(_seccion_opcional(datos, "perfil"), carpeta_base),
     )
+
+
+def ruta_glosario_de_perfil(carpeta_perfiles: Path, nombre: str) -> Path:
+    return carpeta_perfiles / f"{nombre}.glosario.json"
 
 
 def hash_configuracion(datos: bytes) -> str:
@@ -582,7 +589,7 @@ def _leer_control(valores: dict[str, Any]) -> ConfigControl:
     )
 
 
-def _leer_perfil(valores: dict[str, Any]) -> ConfigPerfil:
+def _leer_perfil(valores: dict[str, Any], carpeta_base: Path) -> ConfigPerfil:
     # _LectorSeccion.texto exige un texto no vacío; acá vacío significa "sin perfil".
     activo = valores.get("activo", PERFIL_POR_DEFECTO["activo"])
     if not isinstance(activo, str):
@@ -590,9 +597,10 @@ def _leer_perfil(valores: dict[str, Any]) -> ConfigPerfil:
             f"[perfil].activo debe ser un texto (valor recibido: {activo!r})"
         )
     if not activo.strip():
-        return ConfigPerfil("")
+        return ConfigPerfil("", carpeta_base / "glosario.json")
     try:
-        return ConfigPerfil(validar_nombre(activo))
+        nombre = validar_nombre(activo)
+        return ConfigPerfil(nombre, ruta_glosario_de_perfil(carpeta_base / CARPETA_PERFILES, nombre))
     except ErrorConfiguracion as error:
         raise ErrorConfiguracion(f"[perfil].activo: {error}") from None
 

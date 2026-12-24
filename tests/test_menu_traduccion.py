@@ -16,6 +16,7 @@ from tests.test_traduccion_ollama import ServidorOllamaFalso  # noqa: E402
 from traductor.configuracion import LIMITES_OLLAMA, cargar_configuracion, guardar_valores  # noqa: E402
 from traductor.traduccion import ErrorTraduccion  # noqa: E402
 from traductor.ui.menu.escritor import EscritorConfig  # noqa: E402
+from traductor.traduccion.glosario import leer_glosario  # noqa: E402
 from traductor.ui.menu.traduccion import PestanaTraduccion, TrabajadorPrueba  # noqa: E402
 
 
@@ -302,3 +303,52 @@ def test_los_textos_hablan_como_el_jugador(pestana):
     textos = etiquetas(pestana)
     assert {"Creatividad", "Pasar a Argos tras", "Volver a Ollama tras"} <= textos
     assert not {"Temperatura", "Espera máx.", "Reintento"} & textos
+
+
+# ---- Glosario ----
+
+
+def test_el_glosario_se_guarda_al_completar_la_fila(pestana, ruta):
+    archivo = ruta.parent / "glosario.json"
+    glosario = pestana.glosario
+    glosario.boton_agregar.click()
+    glosario.tabla.item(0, 0).setText("  Whiterun ")
+    assert not archivo.exists()
+    assert "Falta" in glosario.aviso.text()
+    glosario.tabla.item(0, 1).setText("Carrera Blanca")
+    assert leer_glosario(archivo) == {"Whiterun": "Carrera Blanca"}
+    assert "Falta" not in glosario.aviso.text()
+
+    glosario.tabla.selectRow(0)
+    glosario.boton_quitar.click()
+    assert leer_glosario(archivo) == {}
+
+
+def test_un_termino_repetido_se_avisa_y_vale_el_ultimo(pestana, ruta):
+    pestana.glosario.agregar("Ash", "Ceniza")
+    pestana.glosario.agregar("Ash", "Ash")
+    assert "repetido" in pestana.glosario.aviso.text()
+    assert leer_glosario(ruta.parent / "glosario.json") == {"Ash": "Ash"}
+
+
+def test_un_glosario_danado_no_se_pisa(ruta, app):
+    archivo = ruta.parent / "glosario.json"
+    archivo.write_text("{", encoding="utf-8")
+    pestana = crear_pestana(ruta)
+    assert not pestana.glosario.tabla.isEnabled() and not pestana.glosario.boton_agregar.isEnabled()
+    assert "glosario" in pestana.glosario.aviso.text()
+    assert archivo.read_text(encoding="utf-8") == "{"
+    pestana.close()
+
+
+def test_el_glosario_solo_se_ve_con_ollama(pestana):
+    assert pestana.glosario.isHidden()  # CONFIG_VALIDA: argos
+    pestana.motor.setCurrentIndex(pestana.motor.findData("ollama"))
+    assert not pestana.glosario.isHidden()
+
+
+def test_recargar_no_borra_una_fila_a_medio_escribir(pestana, ruta):
+    pestana.glosario.boton_agregar.click()
+    pestana.glosario.tabla.item(0, 0).setText("Whiterun")
+    pestana.cargar(cargar_configuracion(ruta))
+    assert pestana.glosario.tabla.item(0, 0).text() == "Whiterun"
