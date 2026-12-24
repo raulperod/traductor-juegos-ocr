@@ -71,6 +71,9 @@ class CampoAtajo(QKeySequenceEdit):
         self._pulsado: str | None = None
 
     def keyPressEvent(self, evento) -> None:  # noqa: N802 (nombre de Qt)
+        if evento.key() == Qt.Key.Key_Escape:
+            self.clearFocus()  # sale del campo sin grabar "Esc"
+            return
         tecla = tecla_de_virtual(evento.nativeVirtualKey())
         if tecla is not None:
             modificadores = [nombre for nombre, bandera in _MODIFICADORES_QT if evento.modifiers() & bandera]
@@ -106,6 +109,8 @@ def _ayuda(texto: str = "") -> QLabel:
 class PestanaJuego(QWidget):
     aviso_atajo = Signal(object)
     """Por qué no se aceptó el atajo tecleado (str), o None si se aceptó."""
+    overlay_elegido = Signal(bool)
+    """El usuario tocó la casilla del overlay (no sale al cargar la configuración)."""
 
     def __init__(self, escritor: EscritorConfig) -> None:
         super().__init__()
@@ -164,6 +169,7 @@ class PestanaJuego(QWidget):
         overlay = QCheckBox("Mostrar el overlay (la traducción encima del juego)")
         self._registrar("control", "barra", barra)
         self._registrar("overlay", "activo", overlay, atributo="overlay_activo")
+        overlay.toggled.connect(lambda activo: self._cargando or self.overlay_elegido.emit(activo))
         formulario.addRow(barra)
         formulario.addRow(overlay)
         return grupo

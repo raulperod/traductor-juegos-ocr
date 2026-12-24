@@ -30,6 +30,13 @@ Cada versión, con lo más reciente arriba.
 - **Traducir otra vez:** pide otra versión de una línea sin usar la caché.
 - La caché distingue la variante del español: al cambiarla ya no salen las traducciones de la
   anterior.
+- **Arreglos en la página:** dice "Presiona F9" solo si esa tecla funciona de verdad; el aviso de
+  falla muestra la hora real y no repite el título; en modo manual también avisa si traduce el
+  respaldo; "Ir a la línea nueva" se oculta bien en el celular; y con lector de pantalla cada
+  botón dice de qué línea es y Reintentar no pierde el foco.
+- **Arreglos en Ajustes:** un monitor conectado después aparece en la lista; Esc ya no guarda un
+  número a medio escribir ni se graba como atajo; "Deshacer cambios" incluye el motor de lectura
+  y las zonas; y un cambio de perfil que falla ya no muestra ni oculta el overlay.
 
 ## 1.0.0 (diciembre de 2026)
 

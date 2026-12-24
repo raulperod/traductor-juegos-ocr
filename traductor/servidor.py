@@ -31,6 +31,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from traductor.canal import (
+    TIPO_ATAJO,
     TIPO_CORREGIR,
     TIPO_OTRA_VEZ,
     TIPO_REINTENTAR,
@@ -38,7 +39,7 @@ from traductor.canal import (
     CanalDialogos,
     Mensaje,
 )
-from traductor.configuracion import ConfigOllama, Configuracion, ErrorConfiguracion
+from traductor.configuracion import ConfigOllama, Configuracion, ErrorConfiguracion, leer_atajo
 from traductor.en_vivo import (
     ReferenciaTraductor,
     lineas_de_contexto,
@@ -94,6 +95,8 @@ class ControlCaptura:
     """Hay una ráfaga en curso."""
     cambio: asyncio.Event = field(default_factory=asyncio.Event)
     pedido: asyncio.Event = field(default_factory=asyncio.Event)
+    panel: WebSocket | None = None
+    """La conexión que informó el atajo; al cerrarse, la tecla ya no traduce."""
 
     def cambiar_modo(self, modo: str) -> None:
         if modo != self.modo:
@@ -136,7 +139,6 @@ def crear_app(
     """
 
     control = ControlCaptura(recarga.config.control.modo if recarga is not None else "automatico")
-    atajo = recarga.config.control.atajo if recarga is not None else None
     # Lo que falta traducir (ver Pendientes): lo ponen la captura y lo que pide la página.
     pendientes: Pendientes = asyncio.Queue()
 
@@ -145,7 +147,7 @@ def crear_app(
         # La vigilancia lo activa al aplicar [captura]/[preprocesado]/[bucle]/[ocr]:
         # si la captura se había detenido, vuelve a intentarlo con la configuración nueva.
         reinicio = asyncio.Event()
-        canal.actualizar_estado(motor=referencia.traductor.nombre, modo=control.modo, atajo=atajo)
+        canal.actualizar_estado(motor=referencia.traductor.nombre, modo=control.modo)
         tareas = [
             asyncio.create_task(_capturar(captura, canal, pendientes, reinicio, control, referencia.nombrar)),
             asyncio.create_task(_traducir(referencia, canal, pendientes)),
@@ -183,6 +185,9 @@ def crear_app(
             await asyncio.wait({envio, recepcion}, return_when=asyncio.FIRST_COMPLETED)
         finally:
             canal.desuscribir(cola)
+            if control.panel is websocket:
+                control.panel = None
+                canal.actualizar_estado(atajo=None)
             await _cerrar_tareas(envio, recepcion)
 
     if recarga is not None:
@@ -589,7 +594,6 @@ async def _aplicar_configuracion(
         control.cambiar_modo(nueva.control.modo)
     canal.actualizar_estado(
         motor=referencia.traductor.nombre,
-        atajo=nueva.control.atajo,
         config_aplicada=recarga.vigilante.hash_actual,
         config_error=None,
         ocr_aviso=captura.aviso_ocr,
@@ -623,6 +627,13 @@ async def _enviar_mensajes(websocket: WebSocket, cola: asyncio.Queue[Mensaje]) -
         await websocket.send_text(json.dumps(mensaje, ensure_ascii=False))
 
 
+def _atajo_valido(texto: object) -> str | None:
+    try:
+        return str(leer_atajo(texto)) if isinstance(texto, str) else None
+    except ErrorConfiguracion:
+        return None
+
+
 async def _recibir_mensajes(
     websocket: WebSocket,
     control: ControlCaptura,
@@ -643,6 +654,10 @@ async def _recibir_mensajes(
             continue
         if mensaje.get("tipo") == TIPO_TRADUCIR_AHORA:
             control.pedir()
+            continue
+        if mensaje.get("tipo") == TIPO_ATAJO:
+            control.panel = websocket
+            canal.actualizar_estado(atajo=_atajo_valido(mensaje.get("atajo")))
             continue
         id_entrada = mensaje.get("id")
         # bool es un int en Python: true no es un id.

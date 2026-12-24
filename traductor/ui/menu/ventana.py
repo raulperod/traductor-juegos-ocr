@@ -61,7 +61,8 @@ _RUTA = re.compile(r"[A-Za-z]:\\[^:\n]*")
 _SECCION = re.compile(r"\[(\w+)\]")
 # Secciones que edita el menú; "Deshacer cambios" solo toca estas.
 SECCIONES_EDITABLES = (
-    "captura", "overlay", "preprocesado", "bucle", "traduccion", "ollama", "control"
+    "captura", "zona_nombre", "zona_opciones", "overlay", "ocr", "preprocesado", "bucle",
+    "traduccion", "ollama", "control",
 )
 
 ESTILO = """
@@ -229,7 +230,12 @@ class VentanaAjustes(QWidget):
     def cambio_externo(self, config: Configuracion, hash_: str | None) -> None:
         """config.toml cambió (lo vio la vigilancia): recarga los controles salvo que el
         cambio sea propio o haya cambios del usuario sin escribir, para no pisarlos."""
-        if self._escritor.es_propio(hash_) or self._escritor.hay_pendientes:
+        propio = self._escritor.es_propio(hash_)
+        if not propio:
+            # El servidor ya no va a informar el hash que escribió el menú: no hay qué esperar.
+            self._ultimo_hash = None
+            self._pintar_estado()
+        if propio or self._escritor.hay_pendientes:
             self._config = config
             return
         self.cargar(config)
@@ -352,7 +358,9 @@ class VentanaAjustes(QWidget):
     def _resumen(self) -> list[str]:
         """En estado normal: conexión, perfil y modo ("Conectado · Witcher 3 · Manual")."""
         partes = []
-        if self._conectado:
+        if self._conectado is None:
+            partes.append("Conectando…")
+        elif self._conectado:
             partes.append("Conectado")
         if self._perfil_activo:
             partes.append(self._perfil_activo)

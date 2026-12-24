@@ -142,7 +142,8 @@ a los valores de fábrica, borra `config.toml` y abre el traductor.
 
 El servidor solo acepta conexiones de esta computadora (`127.0.0.1`). Para ver la página
 en el celular, cambia `[servidor].host` a `"0.0.0.0"`. Así cualquier equipo de tu red
-podrá ver los diálogos.
+podrá ver los diálogos y el historial guardado, y también borrarlo. Si el Firewall de Windows
+pregunta por Python, permítelo solo en redes privadas.
 
 ## Modelos
 

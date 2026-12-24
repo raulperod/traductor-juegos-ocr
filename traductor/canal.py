@@ -7,7 +7,7 @@ que el canal deja en la cola de ese cliente. Mensajes (diccionarios JSON):
     {"tipo": "estado", "capturando": bool, "motor": str|None, "error": str|None,
      "dialogo_visible": bool, "config_aplicada": str|None, "config_error": str|None,
      "config_aviso": str|None, "ocr_aviso": str|None, "modo": "automatico"|"manual", "leyendo": bool,
-     "atajo": str|None}
+     "atajo": str|None, "error_desde": str|None}
     {"tipo": "dialogo", "id", "original", "traduccion", "error", "hora", "corregida": bool,
      "hablante", "reemplaza": id|None}
     {"tipo": "traduccion", "id", "traduccion", "error", "corregida": bool}
@@ -23,13 +23,17 @@ config_aplicada es el hash de la versión de config.toml que el servidor aplicó
 config_error, por qué la última versión no se pudo aplicar; config_aviso, un
 cambio que requiere reiniciar. modo es el de [control]: en "manual" no se
 captura (capturando es false) salvo en una ráfaga a pedido, mientras la cual
-leyendo es true. atajo es el de [control] (la página lo menciona en modo manual).
+leyendo es true. atajo es la tecla que el panel tiene registrada para traducir (la página la
+menciona en modo manual); null si no hay panel o la tecla está ocupada. error_desde es la hora
+(HH:MM:SS) en que empezó el error.
 corregida: la traducción la escribió el usuario. hablante: quién lo dice, o vacío.
 
 Del cliente al servidor:
 
     {"tipo": "traducir_ahora"}    (el panel) pide una ráfaga; se ignora en modo
                                   automático o si ya hay una en curso
+    {"tipo": "atajo_registrado", "atajo": str|None}  (el panel) qué tecla traduce de
+                                  verdad; al cerrarse su conexión pasa a null
     {"tipo": "reintentar", "id"}  (la página) vuelve a traducir una línea que
                                   falló; llega un "traduccion" con todo en null
                                   (pendiente) y después el resultado
@@ -54,6 +58,7 @@ from traductor.traduccion.base import LineaContexto
 
 Mensaje = dict[str, Any]
 TIPO_TRADUCIR_AHORA = "traducir_ahora"
+TIPO_ATAJO = "atajo_registrado"
 TIPO_REINTENTAR = "reintentar"
 TIPO_OTRA_VEZ = "traducir_otra_vez"
 TIPO_CORREGIR = "corregir"
@@ -96,6 +101,7 @@ class CanalDialogos:
             "config_error": None,
             "config_aviso": None,
             "ocr_aviso": None,
+            "error_desde": None,
             "modo": "automatico",
             "leyendo": False,
             "atajo": None,
@@ -287,6 +293,10 @@ class CanalDialogos:
     def actualizar_estado(self, **cambios: Any) -> None:
         """Cambia capturando, motor o error y avisa a los clientes si algo cambió."""
         nuevo = self._estado | cambios
+        if not nuevo["error"]:
+            nuevo["error_desde"] = None
+        elif not self._estado["error"]:
+            nuevo["error_desde"] = self._obtener_hora()
         if nuevo == self._estado:
             return
         self._estado = nuevo

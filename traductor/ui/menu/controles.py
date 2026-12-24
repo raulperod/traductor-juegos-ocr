@@ -20,9 +20,29 @@ from PySide6.QtWidgets import (
 from traductor.configuracion import Valor
 
 
+class _EscDescarta:
+    """Esc deja el número como estaba si se escribió a medias; si no, sigue a la ventana (que
+    se cierra). Sin esto, cerrar la ventana confirmaba lo que hubiera en el campo."""
+
+    def keyPressEvent(self, evento) -> None:  # noqa: N802 (nombre de Qt)
+        guardado = self.prefix() + self.textFromValue(self.value()) + self.suffix()
+        if evento.key() == Qt.Key.Key_Escape and self.text() != guardado:
+            self.setValue(self.value())
+            return
+        super().keyPressEvent(evento)
+
+
+class _Spinbox(_EscDescarta, QSpinBox):
+    pass
+
+
+class _SpinboxDecimal(_EscDescarta, QDoubleSpinBox):
+    pass
+
+
 def crear_spinbox(minimo: int, maximo: int, sufijo: str = "") -> QSpinBox:
     """Spinbox que solo avisa el valor al confirmar (Enter o al salir), no a cada tecla."""
-    spinbox = QSpinBox()
+    spinbox = _Spinbox()
     spinbox.setRange(minimo, maximo)
     spinbox.setSuffix(sufijo)
     spinbox.setKeyboardTracking(False)  # escribir "3000" no debe guardar "3" por el camino
@@ -33,7 +53,7 @@ def crear_spinbox_decimal(
     minimo: float, maximo: float, paso: float, decimales: int = 2, sufijo: str = ""
 ) -> QDoubleSpinBox:
     """Como crear_spinbox, para valores con decimales."""
-    spinbox = QDoubleSpinBox()
+    spinbox = _SpinboxDecimal()
     spinbox.setDecimals(decimales)
     spinbox.setRange(minimo, maximo)
     spinbox.setSingleStep(paso)

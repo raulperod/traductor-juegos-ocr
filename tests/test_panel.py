@@ -364,7 +364,7 @@ def test_el_pedido_de_la_barra_se_envia_al_servidor(panel):
     panel.cambiar_conexion(True)
     panel.recibir_mensaje(ESTADO_MANUAL)
     panel.barra.boton_traducir.click()
-    assert enviados == [{"tipo": "traducir_ahora"}]
+    assert [m for m in enviados if m["tipo"] != "atajo_registrado"] == [{"tipo": "traducir_ahora"}]
 
 
 def test_elegir_modo_en_la_barra_lo_escribe_enseguida(panel, ruta):
@@ -439,7 +439,7 @@ def test_el_atajo_pulsado_pide_la_traduccion(panel):
     panel.aplicar_configuracion(con_control(panel.config, modo="manual"))
     panel.cambiar_conexion(True)
     panel.atajo.pulsado.emit()
-    assert enviados == [{"tipo": "traducir_ahora"}]
+    assert [m for m in enviados if m["tipo"] != "atajo_registrado"] == [{"tipo": "traducir_ahora"}]
 
 
 def test_atajo_ocupado_se_avisa_en_el_menu_y_en_la_barra(panel):
@@ -1079,3 +1079,37 @@ def test_las_opciones_se_ven_junto_al_dialogo_y_se_van(panel):
     assert not panel.overlay_opciones.isVisible()
     panel.recibir_mensaje({"tipo": "opciones", "opciones": []})
     assert panel.overlay_opciones.vista is None
+
+
+def test_el_panel_dice_al_servidor_que_atajo_funciona(panel):
+    enviados = cliente_falso(panel)
+    panel.cambiar_conexion(True)
+    assert enviados == [{"tipo": "atajo_registrado", "atajo": None}]  # en automático no se registra
+    panel.aplicar_configuracion(con_control(panel.config, modo="manual", atajo=ATAJO_DE_PRUEBA))
+    assert enviados[-1] == {"tipo": "atajo_registrado", "atajo": ATAJO_DE_PRUEBA}
+    ocupado = AtajoGlobal()
+    try:
+        assert ocupado.registrar(leer_atajo("Ctrl+Alt+Shift+F21")) is None
+        panel.aplicar_configuracion(con_control(panel.config, atajo="Ctrl+Alt+Shift+F21"))
+        assert enviados[-1] == {"tipo": "atajo_registrado", "atajo": None}
+    finally:
+        ocupado.quitar()
+
+
+def test_un_perfil_que_no_se_pudo_aplicar_no_cambia_el_overlay(panel, ruta):
+    panel.crear_perfil("Dos")
+    valores = secciones_de_perfil(ruta.read_text(encoding="utf-8"))
+    valores["captura"]["monitor"] = 9
+    valores["overlay"]["activo"] = False
+    guardar_perfil(panel.carpeta_perfiles, "Sin monitor", valores)
+    panel.cambiar_perfil("Sin monitor")
+    assert panel.config.overlay.activo and panel.overlay.isVisible()
+
+
+def test_al_conectar_un_monitor_se_actualiza_la_lista(panel, monkeypatch):
+    from traductor.captura import Monitor
+
+    nuevos = [*panel._monitores, Monitor(9, 9000, 0, 1280, 720)]
+    monkeypatch.setattr(panel_modulo, "listar_monitores", lambda: nuevos)
+    panel._releer_monitores()
+    assert panel.pestana_pantalla.monitor.findData(9) >= 0

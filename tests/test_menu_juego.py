@@ -209,3 +209,17 @@ def test_lee_la_ventana_de_otro_proceso_y_no_las_propias(app):
         ajeno.terminate()
         ajeno.wait()
         propia.close()
+
+
+def test_esc_en_el_campo_del_atajo_no_graba_nada(pestana, ruta):
+    from traductor.ui.menu.juego import CampoAtajo
+
+    assert isinstance(pestana.atajo, CampoAtajo)
+    avisos = []
+    pestana.aviso_atajo.connect(avisos.append)
+    pestana.show()
+    pestana.atajo.setFocus()
+    pulsar(pestana.atajo, Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier, 0x1B)
+    procesar_eventos(400)
+    assert texto_de_secuencia(pestana.atajo.keySequence()) == "F9"
+    assert avisos == [] and not pestana.atajo.hasFocus()

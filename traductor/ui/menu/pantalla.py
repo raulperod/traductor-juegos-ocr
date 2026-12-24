@@ -202,6 +202,19 @@ class PestanaPantalla(QWidget):
         finally:
             self._cargando = False
 
+    def usar_monitores(self, monitores: list[Monitor]) -> None:
+        """Se conectó o se quitó un monitor: rehace la lista sin cambiar el elegido."""
+        if not monitores:
+            return  # todas las pantallas apagadas por un momento
+        self._monitores = monitores
+        self._cargando = True
+        try:
+            self._llenar_monitores(self.monitor.currentData())
+            if self._config is not None:
+                self._mostrar_region(self._config.captura)
+        finally:
+            self._cargando = False
+
     def _llenar_monitores(self, elegido: int) -> None:
         """Los monitores conectados y, si config.toml pide uno que no está, también ese
         ("2 · no conectado"): el combo no debe mostrar otro como si fuera el elegido, y

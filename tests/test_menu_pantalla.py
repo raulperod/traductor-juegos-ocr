@@ -357,3 +357,58 @@ def test_el_monitor_no_conectado_no_se_puede_volver_a_elegir(app, ruta):
         assert cargar_configuracion(ruta).captura.monitor == 3  # no escribe el 1 en silencio
     finally:
         pestana.close()
+
+
+def test_esc_descarta_el_numero_a_medio_escribir(menu):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    ventana, pestana, _, _ = menu
+    ventana.show()
+    campo = pestana.region_ancho
+    antes, texto = campo.value(), campo.text()
+    campo.setFocus()
+    campo.selectAll()
+    QTest.keyClicks(campo, "77")
+    QTest.keyClick(campo, Qt.Key.Key_Escape)
+    assert (campo.value(), campo.text()) == (antes, texto)
+    assert ventana.isVisible()  # la primera vez solo deja el número como estaba
+    QTest.keyClick(campo, Qt.Key.Key_Escape)
+    assert not ventana.isVisible()
+    assert campo.value() == antes
+
+
+def test_la_barra_dice_que_se_esta_conectando(menu):
+    ventana, _, _, _ = menu
+    ventana.mostrar_perfiles(["Witcher 3"], "Witcher 3")
+    assert ventana.texto_estado() == "Conectando… · Witcher 3"
+
+
+def test_editar_a_mano_no_deja_la_barra_esperando(menu, ruta):
+    ventana, pestana, escritor, _ = menu
+    ventana.cambiar_conexion(True)
+    pestana.overlay_letra.setValue(41)
+    escritor.escribir_ya()
+    assert "Esperando" in ventana.texto_estado()
+    hash_a_mano = guardar_valores(ruta, {"overlay": {"tamano_letra": 50}})
+    ventana.cambio_externo(cargar_configuracion(ruta), hash_a_mano)
+    ventana.mostrar_estado_servidor({"config_aplicada": hash_a_mano})
+    assert "Esperando" not in ventana.texto_estado()
+
+
+def test_deshacer_cambios_incluye_el_motor_y_las_zonas(menu, ruta):
+    ventana, _, escritor, _ = menu
+    escritor.cambiar("ocr", "motor", "rapidocr")
+    escritor.cambiar("zona_nombre", "activa", True)
+    escritor.escribir_ya()
+    ventana.restaurar_al_abrir()
+    config = cargar_configuracion(ruta)
+    assert (config.ocr.motor, config.zona_nombre.activa) == ("windows", False)
+
+
+def test_un_monitor_conectado_despues_aparece_en_la_lista(menu):
+    _, pestana, _, _ = menu
+    elegido = pestana.monitor.currentData()
+    pestana.usar_monitores([*pestana._monitores, Monitor(9, 5000, 0, 1280, 720)])
+    assert pestana.monitor.findData(9) >= 0
+    assert pestana.monitor.currentData() == elegido

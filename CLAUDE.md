@@ -9,7 +9,7 @@ El módulo de cada paso explica lo suyo en su docstring. El protocolo del WebSoc
 está en `traductor/canal.py`.
 
 Lo que solo importa en una parte del proyecto está en `.claude/rules/` y se carga al
-abrir esos archivos: `interfaz.md`, `traduccion.md`, `configuracion.md` y `pagina.md`.
+abrir esos archivos: `interfaz.md`, `traduccion.md`, `configuracion.md`, `pagina.md` y `ocr.md`.
 Si cambias uno de esos archivos sin abrirlo antes (por ejemplo, con `sed`), lee primero su regla.
 
 ## Reglas del proyecto

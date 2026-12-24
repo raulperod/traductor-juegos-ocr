@@ -28,7 +28,7 @@ from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from traductor.avisos import avisar
-from traductor.canal import TIPO_TRADUCIR_AHORA
+from traductor.canal import TIPO_ATAJO, TIPO_TRADUCIR_AHORA
 from traductor.captura import (
     ErrorCaptura,
     Monitor,
@@ -85,6 +85,7 @@ from traductor.ui.ventanas import ventana_al_frente as leer_ventana_al_frente
 from traductor.vigilancia import VigilanteConfiguracion
 
 INTERVALO_VIGILANCIA_MS = 500
+ESPERA_MONITORES_MS = 1000  # Windows tarda un momento en acomodar un monitor recién conectado
 INSTRUCCIONES_ZONA = {
     "zona_nombre": "Arrastra para marcar dónde sale el nombre  ·  Enter guarda  ·  Esc cancela",
     "zona_opciones": "Arrastra para marcar todo el espacio de las opciones  ·  Enter guarda  ·  Esc cancela",
@@ -130,8 +131,16 @@ class AppPanel(QObject):
         """El servidor está haciendo una ráfaga (modo manual)."""
         self._modo_servidor: str | None = None
         """El modo que el servidor aplicó (llega en cada "estado"); None sin conexión."""
-        # Leerlos abre una sesión de mss: se leen una vez (y de nuevo si falta uno).
+        self._cliente: ClienteWebSocket | None = None
+        # Leerlos abre una sesión de mss: se leen una vez (y de nuevo si falta uno o si Qt
+        # avisa que se conectó o se quitó un monitor).
         self._monitores = listar_monitores()
+        self._espera_monitores = QTimer(self)
+        self._espera_monitores.setSingleShot(True)
+        self._espera_monitores.setInterval(ESPERA_MONITORES_MS)
+        self._espera_monitores.timeout.connect(self._releer_monitores)
+        app.screenAdded.connect(self._al_cambiar_pantallas)
+        app.screenRemoved.connect(self._al_cambiar_pantallas)
 
         self.vigilante = VigilanteConfiguracion(self.ruta_config)
         self.vigilante.revisar()  # la versión con la que se abre no cuenta como cambio
@@ -193,7 +202,6 @@ class AppPanel(QObject):
         self._temporizador.start(INTERVALO_VIGILANCIA_MS)
         self._emitir_perfiles()
 
-        self._cliente: ClienteWebSocket | None = None
         if conectar:
             self._cliente = ClienteWebSocket(url_websocket(config.servidor))
             self._cliente.mensaje.connect(self.recibir_mensaje)
@@ -300,6 +308,14 @@ class AppPanel(QObject):
         # El botón dice el atajo solo si de verdad funciona.
         registrado = config.control.modo == "manual" and motivo is None
         self.barra.mostrar_atajo(config.control.atajo if registrado else None)
+        self._informar_atajo()
+
+    def _informar_atajo(self) -> None:
+        """Le dice al servidor qué tecla traduce de verdad, para que la página no mencione una
+        que otro programa tiene ocupada."""
+        if self._cliente is not None:
+            registrado = self.atajo.registrado
+            self._cliente.enviar({"tipo": TIPO_ATAJO, "atajo": str(registrado) if registrado else None})
 
     def _aplicar_atajo_zona(self, config: Configuracion) -> None:
         """En los dos modos; vacío lo quita. También lo reintenta con el próximo cambio."""
@@ -345,6 +361,13 @@ class AppPanel(QObject):
         except ErrorCaptura:
             self._monitores = listar_monitores()  # quizá se conectó después de abrir el panel
             return buscar_monitor(numero, self._monitores)
+
+    def _al_cambiar_pantallas(self, _pantalla) -> None:
+        self._espera_monitores.start()
+
+    def _releer_monitores(self) -> None:
+        self._monitores = listar_monitores()
+        self.pestana_pantalla.usar_monitores(self._monitores)
 
     def _overlay_visible(self, config: Configuracion) -> bool:
         if self._overlay_suspendido:
@@ -637,7 +660,7 @@ class AppPanel(QObject):
         )
         self.estado_servidor.connect(self.ventana_ajustes.mostrar_estado_servidor)
         self.pestana_juego.aviso_atajo.connect(self.ventana_ajustes.mostrar_aviso_atajo)
-        self.pestana_juego.overlay_activo.toggled.connect(self._al_cambiar_overlay_activo)
+        self.pestana_juego.overlay_elegido.connect(self._al_cambiar_overlay_activo)
         self.perfiles_actualizados.connect(self.ventana_ajustes.mostrar_perfiles)
         self.perfiles_actualizados.connect(
             lambda _lista, activo: self.pestana_juego.ventana_juego.mostrar(self.carpeta_perfiles, activo)
@@ -807,6 +830,8 @@ class AppPanel(QObject):
         if not conectado:
             self._leyendo = False
             self._modo_servidor = None
+        else:
+            self._informar_atajo()
         self.overlay.mostrar(self._estado.vista)
         self._mostrar_opciones()
         self._actualizar_tooltip()
@@ -892,6 +917,7 @@ class AppPanel(QObject):
     def cerrar(self) -> None:
         """Detiene la conexión y la vigilancia y cierra las ventanas."""
         self._temporizador.stop()
+        self._espera_monitores.stop()
         self.atajo.quitar()
         self.atajo_zona.quitar()
         self.ventana_zona.close()

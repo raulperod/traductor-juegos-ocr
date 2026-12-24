@@ -17,7 +17,7 @@ pytestmark = [
 from PySide6.QtCore import QPoint, QRect  # noqa: E402
 from PySide6.QtGui import QColor  # noqa: E402
 
-from tests.conftest import capturar_centro, procesar_eventos, tiene_fondo_del_overlay  # noqa: E402
+from tests.conftest import capturar_centro, esperar_qt, procesar_eventos, tiene_fondo_del_overlay  # noqa: E402
 from traductor.configuracion import ConfigOverlay  # noqa: E402
 from traductor.ui.modelo_overlay import Vista  # noqa: E402
 from traductor.ui.overlay import VentanaOverlay, excluir_de_captura  # noqa: E402
@@ -96,7 +96,8 @@ def test_selector_convierte_la_seleccion_a_pixeles_de_la_captura(app):
 
 def test_seleccionar_region_corre_su_propio_bucle_y_devuelve_la_seleccion(app):
     # Desde el panel ya hay un bucle de Qt corriendo: el selector no puede usar app.exec().
-    from PySide6.QtCore import QTimer, Qt
+    from PySide6.QtCore import QObject, QTimer, Qt
+    from PySide6.QtGui import QMouseEvent
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication
 
@@ -111,12 +112,23 @@ def test_seleccionar_region_corre_su_propio_bucle_y_devuelve_la_seleccion(app):
     monitor = Monitor(numero=1, izquierda=0, arriba=0, ancho=3840, alto=2160)
     resultados = []
 
+    # El mouse real puede estar encima: un clic cambiaría la selección.
+    class SinMouse(QObject):
+        def eventFilter(self, _objeto, evento):  # noqa: N802 (nombre de Qt)
+            return isinstance(evento, QMouseEvent)
+
+    filtro = SinMouse()
+
     def elegir():  # se ejecuta con un bucle de eventos ya en marcha, como en el panel
         QTimer.singleShot(300, confirmar)
         resultados.append(seleccionar_region(captura, monitor, QRect(100, 200, 800, 300)))
 
-    QTimer.singleShot(0, elegir)
-    procesar_eventos(1500)
+    app.installEventFilter(filtro)
+    try:
+        QTimer.singleShot(0, elegir)
+        esperar_qt(lambda: resultados, milisegundos=5000)
+    finally:
+        app.removeEventFilter(filtro)
     assert resultados == [QRect(100, 200, 800, 300)]
 
 

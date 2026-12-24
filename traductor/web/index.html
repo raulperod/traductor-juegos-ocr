@@ -74,15 +74,22 @@
 
     <details class="ayuda">
       <summary>¿Verla en el celular?</summary>
-      <p>Por seguridad, el traductor solo acepta conexiones de esta computadora. Para abrir esta página
-        desde otro equipo de tu red:</p>
+      <div id="ayuda-pasos">
+      <p>De fábrica, el traductor solo acepta conexiones de la computadora donde corre. Para abrir
+        esta página desde otro equipo de tu red:</p>
       <ol>
         <li>En <code>config.toml</code>, sección <code>[servidor]</code>, cambia <code>host</code> a <code>"0.0.0.0"</code>.</li>
-        <li>Reinicia el traductor.</li>
+        <li>Reinicia el traductor. Si el Firewall de Windows pregunta por Python, permítelo solo en
+          redes privadas.</li>
         <li>En el celular, abre <code id="ayuda-direccion">http://IP-de-esta-computadora:8765/</code>
           (la IP aparece en <code>ipconfig</code> como «Dirección IPv4»).</li>
       </ol>
-      <p>Cualquiera conectado a esa red podrá ver los diálogos y el historial guardado, y también borrarlo.</p>
+      <p>Si el celular no la abre, revisa que esté en la misma red y que el firewall permita Python.</p>
+      </div>
+      <p id="ayuda-abierta" hidden>Ya la estás viendo desde otro equipo: el traductor acepta conexiones
+        de tu red. Para cerrarla, regresa <code>host</code> a <code>"127.0.0.1"</code> en
+        <code>config.toml</code> y reinicia el traductor.</p>
+      <p>Cualquiera conectado a la misma red puede ver los diálogos y el historial guardado, y también borrarlo.</p>
     </details>
 
     <!-- Aparece si llega una línea mientras se lee más abajo. -->

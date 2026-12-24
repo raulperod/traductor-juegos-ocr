@@ -32,7 +32,7 @@ from traductor.traduccion.base import ErrorTraduccion
 from traductor.traduccion.correcciones import Correcciones
 from traductor.vigilancia import VigilanteConfiguracion
 
-ESTADO_CONFIG_INICIAL = {"config_aplicada": None, "config_error": None, "config_aviso": None, "ocr_aviso": None}
+ESTADO_CONFIG_INICIAL = {"config_aplicada": None, "config_error": None, "config_aviso": None, "ocr_aviso": None, "error_desde": None}
 
 
 class TraductorFalso:
@@ -746,12 +746,18 @@ def test_un_reintentar_invalido_se_ignora():
         assert traduccion_de(canal, "Hello") == "ES:Hello"
 
 
-def test_el_estado_lleva_el_atajo(ruta):
+def test_el_estado_lleva_el_atajo_solo_mientras_el_panel_lo_tiene(ruta):
     canal, cliente = iniciar_con_recarga(ruta, FuenteControlada())
     with cliente:
-        esperar(lambda: canal.estado["atajo"] == "F9")  # el de por defecto
-        guardar_valores(ruta, {"control": {"atajo": "Ctrl+F8"}})
-        esperar(lambda: canal.estado["atajo"] == "Ctrl+F8")
+        with cliente.websocket_connect("/ws") as panel:
+            assert canal.estado["atajo"] is None  # el de config.toml no basta: puede estar ocupado
+            panel.send_json({"tipo": "atajo_registrado", "atajo": "Ctrl+F8"})
+            esperar(lambda: canal.estado["atajo"] == "Ctrl+F8")
+            panel.send_json({"tipo": "atajo_registrado", "atajo": "<b>"})
+            esperar(lambda: canal.estado["atajo"] is None)
+            panel.send_json({"tipo": "atajo_registrado", "atajo": "F9"})
+            esperar(lambda: canal.estado["atajo"] == "F9")
+        esperar(lambda: canal.estado["atajo"] is None)  # se cerró el panel
 
 
 # ---- Corregir y traducir otra vez ----

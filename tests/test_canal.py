@@ -146,6 +146,7 @@ def test_actualizar_estado_combina_y_difunde(canal):
         "config_error": None,
         "config_aviso": None,
         "ocr_aviso": None,
+        "error_desde": None,
         "modo": "automatico",
         "leyendo": False,
         "atajo": None,
@@ -172,6 +173,7 @@ def test_visibilidad_del_dialogo(canal):
             "config_error": None,
             "config_aviso": None,
             "ocr_aviso": None,
+            "error_desde": None,
             "modo": "automatico",
             "leyendo": False,
             "atajo": None,
@@ -292,3 +294,15 @@ def test_opciones_conservan_su_traduccion_y_se_mandan_al_conectar():
     assert vaciar(cliente) == []  # sin cambios no se difunde
     canal.publicar_opciones(())
     assert vaciar(cliente) == [{"tipo": "opciones", "opciones": []}]
+
+
+def test_el_estado_dice_desde_cuando_hay_un_error():
+    horas = iter(("21:30:00", "21:45:00", "22:00:00"))
+    canal = CanalDialogos(limite=5, obtener_hora=lambda: next(horas))
+    canal.actualizar_estado(error="falla")
+    canal.actualizar_estado(error="falla otra cosa", capturando=False)
+    assert canal.estado["error_desde"] == "21:30:00"  # sigue siendo la misma interrupción
+    canal.actualizar_estado(error=None)
+    assert canal.estado["error_desde"] is None
+    canal.actualizar_estado(error="falla")
+    assert canal.estado["error_desde"] == "21:45:00"

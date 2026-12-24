@@ -119,6 +119,9 @@ function puedeReintentar() {
 
 function reintentar(id) {
   if (!puedeReintentar() || estado.socket?.readyState !== WebSocket.OPEN) return;
+  const entrada = estado.entradas.find((candidata) => candidata.id === id);
+  if (!entrada?.error) return;
+  entrada.reintentando = true;
   estado.socket.send(JSON.stringify({ tipo: "reintentar", id }));
 }
 
@@ -174,7 +177,7 @@ function procesar(mensaje) {
       pintarTodo({ animar: !esAmpliacion });
       pintarVisibilidad();
       anunciarActual();
-      if (!esAmpliacion && !cajaALaVista) $("ir-al-actual").hidden = false;
+      if (!esAmpliacion && !cajaALaVista()) $("ir-al-actual").hidden = false;
       break;
     }
 
@@ -185,8 +188,19 @@ function procesar(mensaje) {
       entrada.error = mensaje.error;
       if ("corregida" in mensaje) entrada.corregida = mensaje.corregida;
       delete entrada.aviso;
+      const pendiente = entrada.traduccion === null && !entrada.error;
+      const reintentada = entrada.reintentando && !pendiente;
+      if (reintentada) delete entrada.reintentando;
       pintarTodo({ animar: false });
-      anunciarActual();
+      if (entrada === estado.entradas.at(-1)) {
+        // Lo que se volvió a pedir se anuncia aunque el resultado sea el mismo.
+        if (pendiente) olvidarAnuncio();
+        anunciarActual();
+      } else if (pendiente && entrada.reintentando) {
+        olvidarAnuncio({ soloTexto: true });
+      } else if (reintentada) {
+        $("anuncio").textContent = textoParaAnunciar(entrada);
+      }
       if (editor.id === mensaje.id && editor.guardando && mensaje.corregida) cerrarEditor();
       break;
     }
@@ -240,6 +254,12 @@ function partirError(texto) {
   return corte < 0 ? [texto, ""] : [texto.slice(0, corte), texto.slice(corte + 2)];
 }
 
+// El motor de respaldo que está traduciendo, o null: {suplente, principal}.
+function respaldoActivo(motor) {
+  const partes = motor?.match(RESPALDO);
+  return partes ? { suplente: motorLegible(partes[1]), principal: motorLegible(partes[2]) } : null;
+}
+
 function tipoDeFalla() {
   if (!estado.conectado) return estado.intentos > 0 ? "sin-conexion" : null;
   return estado.servidor.error ? "error" : null;
@@ -250,7 +270,7 @@ function pintarEstado() {
   const { capturando, motor, error, config_error, config_aviso, ocr_aviso, modo, leyendo, atajo } = estado.servidor;
   let clase;
   let mensaje;
-  let detalle = "";
+  const respaldo = respaldoActivo(motor);
 
   // La píldora resume; el detalle de una falla va en el aviso del escenario.
   if (!estado.conectado) {
@@ -264,19 +284,15 @@ function pintarEstado() {
     clase = "aviso";
     mensaje = "Configuración sin aplicar";
   } else if (capturando) {
-    const respaldo = motor?.match(RESPALDO);
     clase = respaldo ? "aviso" : "conectado";
-    if (respaldo) {
-      const [, suplente, principal] = respaldo.map((parte) => motorLegible(parte));
-      mensaje = `Traduce ${suplente} (respaldo)`;
-      detalle = `${principal} no responde, así que traduce ${suplente} hasta que vuelva.`;
-    } else {
-      mensaje = motor ? `Capturando · ${motorLegible(motor)}` : "Capturando";
-    }
+    if (respaldo) mensaje = `Traduce ${respaldo.suplente} (respaldo)`;
+    else mensaje = motor ? `Capturando · ${motorLegible(motor)}` : "Capturando";
   } else if (modo === "manual") {
     // En manual no se captura hasta que el panel lo pide (botón Traducir o el atajo).
-    clase = leyendo ? "conectado" : "pausa";
-    mensaje = leyendo ? "Leyendo…" : atajo ? `Manual · presiona ${atajo}` : "Manual · en espera";
+    clase = respaldo ? "aviso" : leyendo ? "conectado" : "pausa";
+    if (leyendo) mensaje = "Leyendo…";
+    else if (respaldo) mensaje = `Manual · traduce ${respaldo.suplente} (respaldo)`;
+    else mensaje = atajo ? `Manual · presiona ${atajo}` : "Manual · en espera";
   } else {
     clase = "pausa";
     mensaje = "Captura detenida";
@@ -284,7 +300,10 @@ function pintarEstado() {
 
   contenedor.dataset.estado = clase;
   fijarTexto($("estado-texto"), mensaje);
-  const avisos = [detalle, ...(estado.conectado ? [config_aviso, ocr_aviso] : [])].filter(Boolean);
+  const detalle = respaldo
+    ? `${respaldo.principal} no responde, así que traduce ${respaldo.suplente} hasta que vuelva.`
+    : "";
+  const avisos = [estado.conectado && !error ? detalle : "", ...(estado.conectado ? [config_aviso, ocr_aviso] : [])].filter(Boolean);
   contenedor.title = [mensaje, ...avisos].join("\n");
   pintarAlerta();
   pintarFalla();
@@ -314,7 +333,7 @@ function pintarAlerta() {
   } else if (config_error) {
     tono = "aviso";
     titulo = "Tu último cambio no se aplicó";
-    detalle = config_error;
+    detalle = config_error.replace(/^No se pudo aplicar la configuración: /, "");
     ayuda = "Mientras tanto sigue la configuración anterior. Corrígelo en Ajustes (el ▼ de la bandeja).";
   }
 
@@ -341,9 +360,12 @@ function pintarFalla() {
     return;
   }
   caja.dataset.falla = tipo;
-  const desde = estado.fallaDesde.toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
+  // La hora de un error la sabe el servidor; la de quedarse sin conexión, esta página.
+  const delServidor = tipo === "error" ? estado.servidor.error_desde?.slice(0, 5) : null;
+  const desde =
+    delServidor ?? estado.fallaDesde.toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   // "desde la 01:05" (la una), "desde las 21:31".
-  const articulo = estado.fallaDesde.getHours() === 1 ? "la" : "las";
+  const articulo = Number.parseInt(desde, 10) === 1 ? "la" : "las";
   fijarTexto(sello, `Sin actualizar desde ${articulo} ${desde}`);
   sello.hidden = false;
 }
@@ -407,12 +429,17 @@ function pintarTraduccion(elemento, entrada) {
 
 function pintarAcciones(contenedor, nota, entrada) {
   if (entrada) contenedor.dataset.id = String(entrada.id);
-  contenedor.querySelector(".reintentar").hidden = !(entrada?.error && puedeReintentar());
+  const reintentar = contenedor.querySelector(".reintentar");
+  const teniaElFoco = document.activeElement === reintentar;
+  // Mientras se reintenta sigue ahí, apagado: ocultarlo le quitaría el foco al teclado.
+  reintentar.hidden = !((entrada?.error || entrada?.reintentando) && puedeReintentar());
+  reintentar.setAttribute("aria-disabled", String(!entrada?.error));
   for (const boton of contenedor.querySelectorAll(".accion")) {
     boton.hidden = !admiteCambios(entrada);
     // Mientras traduce se apagan sin ocultarse ni usar disabled: perderían el foco del teclado.
     boton.setAttribute("aria-disabled", String(!puedeCambiar(entrada)));
   }
+  if (teniaElFoco && reintentar.hidden) contenedor.querySelector(".accion:not([hidden])")?.focus();
   nota.textContent = entrada?.aviso ?? (entrada?.corregida ? "Corregida por ti" : "");
   nota.toggleAttribute("data-aviso", Boolean(entrada?.aviso));
 }
@@ -485,6 +512,10 @@ function pintarHistorial(previas, animar) {
     pintarTraduccion(nodo.querySelector(".traduccion"), entrada);
     pintarAcciones(nodo.querySelector(".acciones"), nodo.querySelector(".nota"), entrada);
     nodo.querySelector(".original").textContent = entrada.original;
+    // El lector de pantalla recorre los botones sin leer la línea: su nombre dice cuál es.
+    for (const boton of nodo.querySelectorAll(".acciones button")) {
+      boton.setAttribute("aria-label", `${boton.textContent}: ${entrada.original}`);
+    }
     return nodo;
   });
 
@@ -519,7 +550,7 @@ function crearNodoHistorial() {
 
 function reiniciarAnimacion(elemento) {
   elemento.classList.remove("entra");
-  void elemento.offsetWidth; // fuerza el reinicio de la animación
+  elemento.getBoundingClientRect(); // (el ▼ es un SVG, sin offsetWidth) fuerza el reinicio de la animación
   elemento.classList.add("entra");
   elemento.addEventListener("animationend", () => elemento.classList.remove("entra"), { once: true });
 }
@@ -591,11 +622,20 @@ $("editor-texto").addEventListener("keydown", (evento) => {
 // también el momento en que el ▼ invita a seguir, como en el juego.
 let ultimoAnuncio = "";
 
+function textoParaAnunciar(entrada) {
+  const dicho = entrada.error ? textoDeError(entrada) : entrada.traduccion;
+  return entrada.hablante ? `${entrada.hablante}: ${dicho}` : dicho;
+}
+
+function olvidarAnuncio({ soloTexto = false } = {}) {
+  if (!soloTexto) ultimoAnuncio = "";
+  $("anuncio").textContent = "";
+}
+
 function anunciarActual({ callado = false } = {}) {
   const entrada = estado.entradas.at(-1);
   if (!entrada || (entrada.traduccion === null && !entrada.error)) return;
-  const dicho = entrada.error ? textoDeError(entrada) : entrada.traduccion;
-  const texto = entrada.hablante ? `${entrada.hablante}: ${dicho}` : dicho;
+  const texto = textoParaAnunciar(entrada);
   const clave = `${entrada.id}\n${texto}`;
   if (clave === ultimoAnuncio) return;
   ultimoAnuncio = clave;
@@ -606,15 +646,19 @@ function anunciarActual({ callado = false } = {}) {
 
 // ---------- Volver a la línea actual ----------
 
-let cajaALaVista = true;
+// Se ve la mitad de la caja o, si es más alta que la ventana (celular con letra grande), ocupa
+// la mitad de la ventana.
+function cajaALaVista() {
+  const { top, bottom, height } = $("actual").getBoundingClientRect();
+  return Math.min(bottom, innerHeight) - Math.max(top, 0) >= Math.min(height, innerHeight) / 2;
+}
 
-new IntersectionObserver(
-  ([registro]) => {
-    cajaALaVista = registro.intersectionRatio >= 0.5;
-    if (cajaALaVista) $("ir-al-actual").hidden = true;
-  },
-  { threshold: [0, 0.5, 1] },
-).observe($("actual"));
+function ocultarIrAlActual() {
+  if (!$("ir-al-actual").hidden && cajaALaVista()) $("ir-al-actual").hidden = true;
+}
+
+addEventListener("scroll", ocultarIrAlActual, { passive: true });
+addEventListener("resize", ocultarIrAlActual);
 
 $("ir-al-actual").addEventListener("click", () => {
   window.scrollTo({ top: 0, behavior: MOVIMIENTO_REDUCIDO.matches ? "auto" : "smooth" });
@@ -647,6 +691,11 @@ document.addEventListener("keydown", (evento) => {
 });
 
 $("ayuda-direccion").textContent = `http://IP-de-esta-computadora${location.port ? `:${location.port}` : ""}/`;
+
+// Vista desde otro equipo, la red ya está abierta: los pasos sobran.
+const enEstaPc = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+$("ayuda-pasos").hidden = !enEstaPc;
+$("ayuda-abierta").hidden = enEstaPc;
 
 aplicarPreferencias();
 pintarTodo({ animar: false });

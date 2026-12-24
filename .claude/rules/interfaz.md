@@ -35,8 +35,10 @@ paths:
   activa no muestra ayudas emergentes. Si falta el monitor de `[captura]`, el
   panel no aplica nada (tampoco el modo ni el atajo), como el servidor. El campo
   del atajo (`CampoAtajo`) graba la tecla física (código virtual de Windows): Qt
-  llama "Ctrl+Shift+%" a Ctrl+Shift+5 en un teclado español. El estado lleva el
-  `atajo` de `[control]` para que la página diga qué presionar ("Presiona F9…").
+  llama "Ctrl+Shift+%" a Ctrl+Shift+5 en un teclado español. Esc en ese
+  campo sale sin grabar nada. El estado lleva el `atajo` que el panel tiene registrado de verdad
+  (`{"tipo": "atajo_registrado"}`, en cada conexión y cada cambio), para que la página no diga
+  "Presiona F9…" si otro programa lo ocupa o no hay panel; al cerrarse esa conexión pasa a null.
 - **Traducir otra zona** (`zona.py`, `ui/zona.py`, `[control].atajo_zona`): atajo aparte, en los dos
   modos (vacío = apagado). Todo ocurre en el panel, sin pasar por el servidor: no toca el
   historial ni el contexto de los diálogos, pero sí usa glosario, caché y correcciones. La zona
@@ -59,8 +61,10 @@ paths:
   (`hay_pendientes`); con cambios sin escribir, el overlay sigue mostrando la
   región y el overlay del menú. Acomodar y Elegir sobre captura recargan solo
   la pestaña Pantalla y dejan el overlay real oculto mientras duran. El panel
-  lee la lista de monitores una vez (y de nuevo si falta el pedido).
-  "Deshacer cambios" compara con el archivo leído en ese momento, no con
+  lee la lista de monitores una vez, y de nuevo si falta el pedido o si Qt avisa que cambió
+  (`_releer_monitores`).
+  Una sección nueva que el menú edite va también en
+  `SECCIONES_EDITABLES`, o "Deshacer cambios" no la toca. "Deshacer cambios" compara con el archivo leído en ese momento, no con
   una copia (la vigilancia llega hasta 0.5 s tarde). "Lo de al abrir" lo fija
   `VentanaAjustes.abrir()` (el ícono ▼) solo si la ventana estaba cerrada:
   minimizarla o que el panel la oculte un momento (Acomodar, Elegir sobre
@@ -69,7 +73,8 @@ paths:
   `mostrar_error_local`. Cambiar de monitor calcula la región entera y escribe
   los cinco valores juntos; un máximo de spinbox nunca baja del mínimo (Qt
   bajaría también el mínimo y daría negativos). Los spinboxes usan
-  `setKeyboardTracking(False)` para no guardar valores a medio teclear.
+  `setKeyboardTracking(False)` para no guardar valores a medio teclear, y Esc devuelve el número
+  que había (la segunda vez cierra la ventana).
 - **Vista previa del OCR** (pestaña Lectura): corre en un `QThread`; se
   comprobó que el OCR de WinRT y mss funcionan fuera del hilo principal. Un
   pedido a la vez: los que llegan mientras el OCR trabaja se juntan en uno

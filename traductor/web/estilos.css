@@ -264,6 +264,7 @@ main {
 }
 
 .alerta-detalle {
+  white-space: pre-line;
   font-family: var(--mono);
   font-size: 0.85rem;
   color: var(--papel);
@@ -540,7 +541,8 @@ main {
   transition: color 160ms ease;
 }
 
-.accion[aria-disabled="true"] {
+.accion[aria-disabled="true"],
+.reintentar[aria-disabled="true"] {
   color: #5f594c;
   cursor: default;
 }
@@ -671,7 +673,7 @@ main {
 }
 
 @media (hover: hover) {
-  .reintentar:hover {
+  .reintentar:not([aria-disabled="true"]):hover {
     background: var(--ambar-suave);
     border-color: var(--ambar);
   }
