@@ -12,6 +12,7 @@
   (traductor/ui/zona.py).
 - Perfiles por juego (perfiles/<nombre>.toml): crea, cambia, renombra y borra, y
   copia cada versión nueva de config.toml al perfil activo (guardado automático).
+- Al pasar a la ventana de un juego asociado a un perfil, carga ese perfil.
 """
 
 from __future__ import annotations
@@ -35,7 +36,7 @@ from traductor.captura import (
     capturar_monitor,
     listar_monitores,
 )
-from traductor import perfiles
+from traductor import asociaciones, perfiles
 from traductor.configuracion import (
     ConfigCaptura,
     Configuracion,
@@ -76,6 +77,7 @@ from traductor.ui.overlay import (
 from traductor.ui.pantallas import pantalla_del_monitor
 from traductor.ui.selector_region import seleccionar_region
 from traductor.ui.zona import TrabajadorZona, VentanaZona, llevar_al_frente, ventana_al_frente
+from traductor.ui.ventanas import ventana_al_frente as leer_ventana_al_frente
 from traductor.vigilancia import VigilanteConfiguracion
 
 INTERVALO_VIGILANCIA_MS = 500
@@ -154,6 +156,11 @@ class AppPanel(QObject):
         self.barra.modo_elegido.connect(self.elegir_modo)
         self.barra.ajustes_pedidos.connect(self.abrir_ajustes)
         self.barra.movida.connect(self._guardar_posicion_barra)
+        self.barra.ancho_cambiado.connect(self._reubicar_barra)
+        self._leer_ventana = leer_ventana_al_frente
+        self._ventana_vista: asociaciones.Ventana | None = None
+        self._perfil_del_juego: str | None = None
+        """El del último juego asociado que estuvo al frente (ver _revisar_juego)."""
         self.atajo = AtajoGlobal()
         self.atajo.pulsado.connect(self.pedir_traduccion)
         self._atajo_aplicado: tuple[str, str] | None = None
@@ -172,6 +179,7 @@ class AppPanel(QObject):
         self._aplicar_barra(config, monitor)
         self._temporizador = QTimer(self)
         self._temporizador.timeout.connect(self._revisar_configuracion)
+        self._temporizador.timeout.connect(self._revisar_juego)
         self._temporizador.start(INTERVALO_VIGILANCIA_MS)
         self._emitir_perfiles()
 
@@ -223,6 +231,12 @@ class AppPanel(QObject):
             escala,
         )
         self.barra.setVisible(control.barra and not self._overlay_suspendido)
+
+    def _reubicar_barra(self) -> None:
+        try:
+            self._aplicar_barra(self.config, self._buscar_monitor(self.config.captura.monitor))
+        except ErrorCaptura:
+            pass  # ya se informó al aplicar la configuración
 
     def _aplicar_atajos(self, config: Configuracion) -> None:
         if config.control.atajo_zona != self._atajo_zona_aplicado:
@@ -371,9 +385,9 @@ class AppPanel(QObject):
         finally:
             self._emitir_perfiles()
 
-    def cambiar_perfil(self, nombre: str | None) -> None:
+    def cambiar_perfil(self, nombre: str | None) -> bool:
         """Aplica el perfil elegido (None = sin perfil, sin cambiar los ajustes). Antes
-        guarda el perfil activo con lo último, también lo pendiente del menú."""
+        guarda el perfil activo con lo último, también lo pendiente del menú. Devuelve si pudo."""
         try:
             texto, actual = self._leer_actual()
             if actual.perfil.activo:
@@ -387,13 +401,43 @@ class AppPanel(QObject):
             nueva = self._leer_configuracion()
         except ErrorConfiguracion as error:
             self._avisar_perfil(f"No se pudo cambiar de perfil: {error}")
+            return False
         else:
             self._avisar_perfil(None)
             self._informar_error(None)
             self.aplicar_configuracion(nueva)
             self.ventana_ajustes.cambiar_de_perfil(nueva)
+            return True
         finally:
             self._emitir_perfiles()
+
+    def _revisar_juego(self) -> None:
+        """Al pasar a la ventana de otro juego asociado, carga su perfil. Volver al mismo
+        juego no hace nada: así se respeta un perfil elegido a mano."""
+        if self._overlay_suspendido or QApplication.activeModalWidget() is not None:
+            return
+        ventana = self._leer_ventana()
+        if ventana == self._ventana_vista:
+            return
+        self._ventana_vista = ventana
+        if ventana is None:
+            return
+        activo = self._activo_conocido
+        try:
+            guardadas = asociaciones.leer_asociaciones(self.carpeta_perfiles)
+        except ErrorConfiguracion:
+            return  # la pestaña Juego muestra el motivo
+        nombre = asociaciones.perfil_de(ventana, guardadas, activo)
+        nombre = nombre and perfiles.existe_perfil(self.carpeta_perfiles, nombre)
+        if not nombre or nombre == self._perfil_del_juego:
+            return
+        self._perfil_del_juego = nombre
+        if nombre.casefold() == activo.casefold():
+            return
+        if self.cambiar_perfil(nombre):
+            self.barra.anunciar(f"Perfil: {nombre}")
+        else:
+            self.barra.anunciar(f"No se pudo cargar el perfil «{nombre}»")
 
     def renombrar_perfil(self, viejo: str, nuevo: str) -> None:
         try:
@@ -409,12 +453,17 @@ class AppPanel(QObject):
         except ErrorConfiguracion as error:
             self._avisar_perfil(f"No se pudo renombrar el perfil: {error}")
         else:
+            if self._perfil_del_juego == viejo:
+                self._perfil_del_juego = nuevo
+            self._avisar_perfil(None)
+            try:
+                asociaciones.renombrar(self.carpeta_perfiles, viejo, nuevo)
+            except ErrorConfiguracion as error:
+                self._avisar_perfil(f"Se renombró el perfil, pero hay que asociar otra vez su juego: {error}")
             try:
                 Historial(self.config.traduccion.ruta_historial).renombrar(viejo, nuevo)
             except ErrorHistorial as error:
                 self._avisar_perfil(f"Se renombró el perfil, pero su historial no: {error}")
-            else:
-                self._avisar_perfil(None)
             self._aplicar_desde_archivo()
         finally:
             self._emitir_perfiles()
@@ -433,6 +482,10 @@ class AppPanel(QObject):
             self._avisar_perfil(f"No se pudo borrar el perfil: {error}")
         else:
             self._avisar_perfil(None)
+            try:
+                asociaciones.quitar(self.carpeta_perfiles, nombre)
+            except ErrorConfiguracion as error:
+                self._avisar_perfil(f"Se borró el perfil, pero no su asociación con el juego: {error}")
             self._aplicar_desde_archivo()
         finally:
             self._emitir_perfiles()
@@ -545,6 +598,9 @@ class AppPanel(QObject):
         self.pestana_juego.aviso_atajo.connect(self.ventana_ajustes.mostrar_aviso_atajo)
         self.pestana_juego.overlay_activo.toggled.connect(self._al_cambiar_overlay_activo)
         self.perfiles_actualizados.connect(self.ventana_ajustes.mostrar_perfiles)
+        self.perfiles_actualizados.connect(
+            lambda _lista, activo: self.pestana_juego.ventana_juego.mostrar(self.carpeta_perfiles, activo)
+        )
         barra_perfiles = self.ventana_ajustes.barra_perfiles
         barra_perfiles.cambio_pedido.connect(self.cambiar_perfil)
         barra_perfiles.nuevo_pedido.connect(self.crear_perfil)

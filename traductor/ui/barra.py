@@ -18,11 +18,12 @@ from __future__ import annotations
 import ctypes
 from ctypes import wintypes
 
-from PySide6.QtCore import QPoint, QSize, Qt, Signal
+from PySide6.QtCore import QPoint, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QIcon, QMouseEvent
 from PySide6.QtWidgets import QButtonGroup, QHBoxLayout, QLabel, QPushButton, QWidget
 
 from traductor.ui import overlay
+from traductor.ui.menu.controles import cambiar_tono
 from traductor.ui.overlay import excluir_de_captura
 
 TEXTO_TRADUCIR = "Traducir"
@@ -30,6 +31,7 @@ TEXTO_AJUSTES = "Ajustes"
 ANCHO_MAXIMO_AVISO = 240
 """Píxeles lógicos: un aviso largo se recorta, no ensancha la barra sobre el juego."""
 TEXTO_LEYENDO = "Leyendo…"
+DURACION_ANUNCIO_MS = 4000
 AYUDA_TRADUCIR = "Pide la traducción del diálogo en pantalla (modo manual)"
 AYUDA_BARRA = (
     "Auto: traduce cada diálogo nuevo. Manual: solo cuando lo pides (aligera el juego).\n"
@@ -55,6 +57,8 @@ class VentanaBarra(QWidget):
     ajustes_pedidos = Signal()
     movida = Signal(int, int)
     """Posición tras arrastrarla: píxeles físicos, relativos al monitor (ver ubicar)."""
+    ancho_cambiado = Signal()
+    """Un anuncio la ensanchó o la dejó como estaba: conviene volver a ubicarla."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -77,6 +81,10 @@ class VentanaBarra(QWidget):
         self._se_movio = False
         self._aviso: str | None = None
         self._atajo: str | None = None
+        self._anuncio: str | None = None
+        self._fin_anuncio = QTimer(self)
+        self._fin_anuncio.setSingleShot(True)
+        self._fin_anuncio.timeout.connect(lambda: self._poner_anuncio(None))
 
         asa = QLabel("⋮⋮")
         asa.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)  # se arrastra la barra
@@ -167,7 +175,17 @@ class VentanaBarra(QWidget):
         self._aviso = texto
         self._actualizar_ayuda()
 
+    def anunciar(self, texto: str) -> None:
+        """Una novedad (p. ej. el perfil que se cargó): unos segundos en lugar de los avisos."""
+        self._fin_anuncio.start(DURACION_ANUNCIO_MS)
+        self._poner_anuncio(texto)
+
     # ---- Interno ----
+
+    def _poner_anuncio(self, texto: str | None) -> None:
+        self._anuncio = texto
+        self._actualizar_ayuda()
+        self.ancho_cambiado.emit()
 
     def _texto_traducir(self) -> str:
         return f"{TEXTO_TRADUCIR} · {self._atajo}" if self._atajo else TEXTO_TRADUCIR
@@ -195,14 +213,15 @@ class VentanaBarra(QWidget):
         extra = "".join(f"\n⚠ {aviso}" for aviso in avisos)
         self.setToolTip(AYUDA_BARRA + extra)
         self.boton_traducir.setToolTip(AYUDA_TRADUCIR + extra)
-        completo = "  ".join(f"⚠ {aviso}" for aviso in avisos)
+        completo = self._anuncio or "  ".join(f"⚠ {aviso}" for aviso in avisos)
+        cambiar_tono(self.etiqueta_aviso, "anuncio" if self._anuncio else "")
         recortado = self.etiqueta_aviso.fontMetrics().elidedText(
             completo, Qt.TextElideMode.ElideRight, ANCHO_MAXIMO_AVISO - 8
         )
         self.etiqueta_aviso.setText(recortado)
         self.etiqueta_aviso.setToolTip(completo)
         self.etiqueta_aviso.setAccessibleName(completo)
-        self.etiqueta_aviso.setVisible(bool(avisos))
+        self.etiqueta_aviso.setVisible(bool(completo))
         self.adjustSize()
 
     def showEvent(self, evento) -> None:  # noqa: N802 (nombre de Qt)
@@ -267,4 +286,5 @@ QPushButton#traducir:hover {{ background: #f5b863; color: {fondo}; }}
 QPushButton#traducir:disabled {{ background: transparent; color: #8f8672; border-color: #3a352c; }}
 QPushButton#traducir[leyendo="true"]:disabled {{ color: {ambar}; border-color: {ambar}; }}
 QLabel#aviso {{ color: #e0795a; padding-left: 4px; }}
+QLabel#aviso[tono="anuncio"] {{ color: {ambar}; }}
 """

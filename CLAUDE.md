@@ -39,7 +39,7 @@ Si cambias uno de esos archivos sin abrirlo antes (por ejemplo, con `sed`), lee 
 - Antes de cada commit, toda la suite: `.venv\Scripts\python.exe -m pytest` (~2 min).
   Abre ventanas reales, así que no conviene mover el mouse mientras corre. Para
   repartirla en procesos, las pruebas con ventanas (`acomodar`, `atajo`, `barra`,
-  `cliente_websocket`, `menu_*`, `panel` y `ui_qt`) van juntas en uno solo: en
+  `cliente_websocket`, `menu_*`, `panel` y `ui_*`) van juntas en uno solo: en
   procesos distintos se taparían entre sí.
 - Las pruebas con Ollama real se omiten si está apagado: decirlo al informar.
 - Lo que se deja para después se anota en `docs/pendientes.md`.

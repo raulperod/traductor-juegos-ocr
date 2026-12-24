@@ -1,5 +1,6 @@
 """Pruebas de la pestaña Juego: modo, atajo, barrita y overlay, con Qt real."""
 
+import subprocess
 import sys
 from dataclasses import replace
 
@@ -9,13 +10,16 @@ pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="solo en Windows
 
 from PySide6.QtCore import QEvent, Qt  # noqa: E402
 from PySide6.QtGui import QKeyEvent, QKeySequence  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
 from tests.ayudantes import CONFIG_VALIDA, escribir_config  # noqa: E402
-from tests.conftest import procesar_eventos  # noqa: E402
+from tests.conftest import esperar_qt, procesar_eventos  # noqa: E402
+from traductor.asociaciones import Ventana, leer_asociaciones  # noqa: E402
 from traductor.configuracion import cargar_configuracion  # noqa: E402
 from traductor.ui.menu.escritor import EscritorConfig  # noqa: E402
 from traductor.ui.menu.juego import PestanaJuego, texto_de_secuencia  # noqa: E402
+from traductor.ui.menu.ventana_juego import PanelVentanaJuego  # noqa: E402
+from traductor.ui.ventanas import ventanas_abiertas  # noqa: E402
 
 
 @pytest.fixture
@@ -149,3 +153,59 @@ def test_salir_del_campo_de_zona_vacio_no_avisa(pestana):
     pestana.aviso_atajo.connect(avisos.append)
     pestana.atajo_zona.editingFinished.emit()
     assert avisos == []
+
+
+# ---- Asociar el perfil a la ventana del juego ----
+
+
+def test_asociar_editar_y_quitar_la_ventana(app, tmp_path):
+    juego = Ventana("Hades v1.2", "SDL_app")
+    grupo = PanelVentanaJuego(elegir=lambda _padre, ventanas: ventanas[0], listar=lambda: [juego])
+    try:
+        grupo.mostrar(tmp_path, None)
+        assert not grupo.boton_asociar.isEnabled()
+        grupo.mostrar(tmp_path, "Hades")
+        grupo.boton_asociar.click()
+        assert leer_asociaciones(tmp_path) == {"Hades": juego}
+        grupo.titulo.setText(" Hades ")
+        grupo.titulo.editingFinished.emit()
+        assert leer_asociaciones(tmp_path) == {"Hades": Ventana("Hades", "SDL_app")}
+        grupo.titulo.setText("  ")
+        grupo.titulo.editingFinished.emit()
+        assert grupo.titulo.text() == "Hades"
+        grupo.boton_quitar.click()
+        assert leer_asociaciones(tmp_path) == {} and grupo.titulo.isHidden()
+    finally:
+        grupo.close()
+
+
+def test_una_clase_que_cambia_en_cada_arranque_no_se_guarda(app, tmp_path):
+    grupo = PanelVentanaJuego(lambda _p, ventanas: ventanas[0], lambda: [Ventana("Juego", "Afx:0040:3")])
+    try:
+        grupo.mostrar(tmp_path, "A")
+        grupo.boton_asociar.click()
+        assert leer_asociaciones(tmp_path) == {"A": Ventana("Juego", "")}
+    finally:
+        grupo.close()
+
+
+def test_lee_la_ventana_de_otro_proceso_y_no_las_propias(app):
+    propia = QLabel("x")
+    propia.setWindowTitle("ventana-propia-de-prueba")
+    codigo = (
+        "import sys; from PySide6.QtWidgets import QApplication, QWidget; from PySide6.QtCore import QTimer;"
+        "a = QApplication([]); v = QWidget(); v.setWindowTitle('ventana-ajena-ñ'); v.show();"
+        "QTimer.singleShot(15000, a.quit); a.exec()"
+    )
+    ajeno = subprocess.Popen([sys.executable, "-c", codigo])
+    try:
+        propia.show()
+        esperar_qt(
+            lambda: "ventana-ajena-ñ" in [v.titulo for v in ventanas_abiertas()], milisegundos=10_000
+        )
+        titulos = [ventana.titulo for ventana in ventanas_abiertas()]
+        assert "ventana-ajena-ñ" in titulos and "ventana-propia-de-prueba" not in titulos
+    finally:
+        ajeno.terminate()
+        ajeno.wait()
+        propia.close()

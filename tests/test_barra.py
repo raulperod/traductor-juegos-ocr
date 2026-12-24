@@ -164,3 +164,16 @@ def test_si_no_se_puede_excluir_de_la_captura_lo_dice_en_la_barra(app, monkeypat
         assert "OCR" in barra.etiqueta_aviso.text()
     finally:
         barra.close()
+
+
+def test_un_anuncio_reemplaza_los_avisos_y_se_va_solo(barra, monkeypatch):
+    from traductor.ui import barra as modulo
+
+    monkeypatch.setattr(modulo, "DURACION_ANUNCIO_MS", 50)
+    barra.avisar("El atajo F9 ya lo usa otro programa")
+    cambios = []
+    barra.ancho_cambiado.connect(lambda: cambios.append(1))
+    barra.anunciar("Perfil: Witcher")
+    assert barra.etiqueta_aviso.text() == "Perfil: Witcher"
+    esperar_qt(lambda: len(cambios) == 2)
+    assert "F9" in barra.etiqueta_aviso.toolTip()

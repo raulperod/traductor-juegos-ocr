@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 from traductor.configuracion import Configuracion, ErrorConfiguracion, Valor, leer_atajo
 from traductor.ui.menu.controles import conectar_control, mostrar_valor
 from traductor.ui.menu.escritor import EscritorConfig
+from traductor.ui.menu.ventana_juego import PanelVentanaJuego
 
 MODOS = [("automatico", "Automático"), ("manual", "Manual")]
 AYUDA_MODO = {
@@ -116,6 +117,8 @@ class PestanaJuego(QWidget):
         diseno = QVBoxLayout(self)
         diseno.addWidget(self._crear_grupo_modo())
         diseno.addWidget(self._crear_grupo_zona())
+        self.ventana_juego = PanelVentanaJuego()
+        diseno.addWidget(self.ventana_juego)
         diseno.addWidget(self._crear_grupo_pantalla())
         diseno.addStretch()
 

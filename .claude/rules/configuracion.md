@@ -92,6 +92,11 @@ paths:
   (p. ej., OneDrive) no deja perfiles a medias. Los nombres no pueden ser
   "(sin perfil)" ni de dispositivo de Windows (CON, NUL, COM1…), y un nombre con
   ruta nunca sale de `perfiles/`.
+- **Perfil automático** (`asociaciones.py`, `ui/ventanas.py`, `perfiles/ventanas.json`): cada 0.5 s el
+  panel mira la ventana al frente y, si es la de otro juego asociado, carga su perfil. Solo título
+  y clase: **nunca abrir el proceso del juego** (`OpenProcess`), ni para saber su nombre. Se compara
+  con el perfil del último juego que estuvo al frente y no con el activo: así volver al mismo juego
+  respeta el perfil elegido a mano. Un perfil que falla se intenta una vez por cambio de juego.
 - **Glosario de un perfil** (`perfiles/<nombre>.glosario.json`, o `glosario.json` sin perfil):
   un perfil nuevo copia el que está en uso; renombrar y borrar lo llevan consigo. Se guarda
   aparte del escritor, así que "Deshacer cambios" no lo toca. Uno ilegible no se puede editar

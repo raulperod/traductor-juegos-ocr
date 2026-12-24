@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QTabWidget  # noqa: E402
 
 from tests.ayudantes import CONFIG_VALIDA, escribir_config  # noqa: E402
 from tests.conftest import esperar_qt, procesar_eventos  # noqa: E402
+from traductor.asociaciones import Ventana, asociar, leer_asociaciones  # noqa: E402
 from traductor.captura import ErrorCaptura, buscar_monitor  # noqa: E402
 from traductor.configuracion import (  # noqa: E402
     ErrorArchivoEnUso,
@@ -973,3 +974,68 @@ def test_renombrar_un_perfil_conserva_su_historial(panel, ruta):
     panel.crear_perfil("A")
     panel.renombrar_perfil("A", "C")
     assert historial.perfiles() == {"C": 1}
+
+
+# ---- Cambio automático de perfil ----
+
+
+@pytest.fixture
+def juegos(panel):
+    """Perfiles A y B (activo) con su juego; devuelve cómo poner una ventana al frente."""
+    panel._temporizador.stop()  # la prueba decide cuándo se revisa
+    for nombre in ("A", "B"):
+        panel.crear_perfil(nombre)
+        asociar(panel.carpeta_perfiles, nombre, Ventana(f"Juego {nombre}", "Clase"))
+
+    def al_frente(titulo, clase="Clase"):
+        panel._leer_ventana = lambda: titulo and Ventana(titulo, clase)
+        panel._revisar_juego()
+        return cargar_configuracion(panel.ruta_config).perfil.activo
+
+    return al_frente
+
+
+def test_al_pasar_a_otro_juego_se_carga_su_perfil(panel, juegos):
+    assert juegos("Juego A v2") == "A"
+    assert panel.barra.etiqueta_aviso.text() == "Perfil: A"
+    assert juegos("Navegador") == "A"
+    assert juegos("Juego B", clase="Chrome_WidgetWin_1") == "A"
+    assert juegos("Juego B") == "B"
+
+
+def test_un_perfil_elegido_a_mano_se_respeta_en_el_mismo_juego(panel, juegos):
+    juegos("Juego A")
+    panel.cambiar_perfil("B")
+    assert juegos(None) == "B"  # los ajustes al frente
+    assert juegos("Juego A") == "B"
+    juegos("Juego B")
+    assert juegos("Juego A") == "A"
+
+
+def test_no_cambia_de_perfil_mientras_se_acomoda(panel, juegos):
+    panel._overlay_suspendido = True
+    assert juegos("Juego A") == "B"
+    panel._overlay_suspendido = False
+    assert juegos("Juego A") == "A"  # al terminar, sí
+
+
+def test_un_perfil_danado_se_avisa_una_vez(panel, juegos):
+    (panel.carpeta_perfiles / "A.toml").write_text("[[", encoding="utf-8")
+    assert juegos("Juego A") == "B"
+    assert "No se pudo cargar" in panel.barra.etiqueta_aviso.toolTip()
+
+
+def test_renombrar_y_borrar_un_perfil_mueven_su_asociacion(panel, juegos):
+    panel.renombrar_perfil("A", "Z")
+    assert set(leer_asociaciones(panel.carpeta_perfiles)) == {"Z", "B"}
+    assert juegos("Juego A") == "Z"
+    panel.borrar_perfil("Z")
+    assert set(leer_asociaciones(panel.carpeta_perfiles)) == {"B"}
+
+
+def test_la_pestana_juego_muestra_la_asociacion_del_perfil(panel, juegos):
+    grupo = panel.pestana_juego.ventana_juego
+    panel.cambiar_perfil("A")
+    assert grupo.titulo.text() == "Juego A"
+    panel.cambiar_perfil(None)
+    assert grupo.titulo.isHidden() and not grupo.boton_asociar.isEnabled()

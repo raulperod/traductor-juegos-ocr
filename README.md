@@ -42,6 +42,7 @@ captura de pantalla → preprocesado → OCR de Windows → espera a que el text
 - Guardar el **historial de diálogos** de cada juego (apagado de fábrica): se busca, se exporta
   y se borra en la página web, y nunca sale de tu PC.
 - Guardar **perfiles por juego**: cada uno recuerda su región, su preprocesado y su modelo.
+  Puedes asociarlo a la ventana del juego para que se cargue solo.
 - Cambiar cualquier ajuste desde el ícono ▼ de la bandeja. Todo se aplica en vivo, sin
   reiniciar.
 
