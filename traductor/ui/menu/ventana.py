@@ -97,6 +97,10 @@ QPlainTextEdit#texto_ocr { background: #1a1712; border: 1px solid #2a261f; borde
                            font-family: "Cascadia Mono", "Consolas"; font-size: 9pt; }
 QPlainTextEdit#texto_ocr[tono="error"] { color: #e4694c; }
 QPlainTextEdit#texto_ocr[tono="vacio"] { color: #6f6656; }
+QLabel#calibrar { color: #b3a88f; font-size: 9pt; }
+QLabel#calibrar[tono="ok"] { color: #9cc46f; }
+QLabel#calibrar[tono="aviso"] { color: #f0a43a; }
+QLabel#calibrar[tono="error"] { color: #e4694c; }
 QLabel#medidas { color: #b3a88f; font-size: 9pt; }
 QLabel#estado_ollama[tono="ok"] { color: #9cc46f; }
 QLabel#estado_ollama[tono="aviso"] { color: #f0a43a; }

@@ -12,6 +12,7 @@ que no es el principal, con el motor creado en ese hilo o en el principal:
 from __future__ import annotations
 
 import asyncio
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -33,17 +34,20 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from traductor import calibracion
 from traductor.captura import CapturadorRegion, ErrorCaptura
 from traductor.configuracion import (
     BUCLE_POR_DEFECTO,
     LIMITES_BUCLE,
     LIMITES_PREPROCESADO,
     ConfigCaptura,
+    ConfigPreprocesado,
     Configuracion,
     Valor,
 )
 from traductor.ocr import ErrorOCR, MotorOCR, OCRWindows
 from traductor.preprocesado import preprocesar
+from traductor.ui.menu.calibrar import PanelCalibrar
 from traductor.ui.menu.controles import (
     DesplazableVertical,
     cambiar_tono,
@@ -81,6 +85,9 @@ class TrabajadorVistaPrevia(QObject):
     """Captura, preprocesa y lee la región. PestanaLectura lo mueve a un QThread."""
 
     resultado = Signal(object)
+    avance = Signal(float)
+    calibrado = Signal(object, object, str)
+    """La configuración con la que se calibró, su Calibracion (o None) y el error (o "")."""
 
     def __init__(
         self,
@@ -92,6 +99,7 @@ class TrabajadorVistaPrevia(QObject):
         self._crear_motor_ocr = crear_motor_ocr
         self._motor: MotorOCR | None = None
         self._idioma: str | None = None
+        self._cancelada = threading.Event()
 
     @Slot(object)
     def ejecutar(self, config: Configuracion) -> None:
@@ -117,6 +125,33 @@ class TrabajadorVistaPrevia(QObject):
             mensaje = f"Error inesperado: {error}"
         return ResultadoVistaPrevia(original, procesada, (), 0.0, mensaje)
 
+    @Slot(object)
+    def calibrar(self, config: Configuracion) -> None:
+        hallada, motivo = None, ""
+        try:
+            with self._crear_capturador(config.captura) as capturador:
+                hallada = asyncio.run(
+                    calibracion.calibrar(
+                        capturador.capturar,
+                        self._motor_para(config.ocr.idioma),
+                        config.preprocesado,
+                        self.avance.emit,
+                        self._cancelada.is_set,
+                        calibracion.PAUSA_S,
+                    )
+                )
+        except calibracion.CalibracionCancelada:
+            return
+        except (ErrorCaptura, ErrorOCR) as error:
+            motivo = str(error)
+        except Exception as error:  # noqa: BLE001 (como en procesar)
+            motivo = f"Error inesperado: {error}"
+        self.calibrado.emit(config, hallada, motivo)
+
+    def cancelar(self) -> None:
+        """Corta la calibración en marcha; se puede llamar desde otro hilo."""
+        self._cancelada.set()
+
     def _motor_para(self, idioma: str) -> MotorOCR:
         if self._motor is None or idioma != self._idioma:
             self._motor = self._crear_motor_ocr(idioma)
@@ -126,6 +161,7 @@ class TrabajadorVistaPrevia(QObject):
 
 class PestanaLectura(QWidget):
     _pedido = Signal(object)
+    _pedido_calibrar = Signal(object)
 
     def __init__(self, escritor: EscritorConfig, trabajador: TrabajadorVistaPrevia) -> None:
         super().__init__()
@@ -139,11 +175,18 @@ class PestanaLectura(QWidget):
         self._detenida = False
         self._ocupado = False
         self._pendiente = False
+        self._calibrando = False
         self.temporizador = QTimer(self)
         self.temporizador.setInterval(INTERVALO_VISTA_PREVIA_MS)
         self.temporizador.timeout.connect(self.pedir_vista_previa)
         self._pedido.connect(trabajador.ejecutar)
         trabajador.resultado.connect(self._al_recibir_resultado)
+        self.calibrar = PanelCalibrar()
+        self.calibrar.pedida.connect(self._pedir_calibracion)
+        self.calibrar.aceptada.connect(self._usar_preprocesado)
+        self._pedido_calibrar.connect(trabajador.calibrar)
+        trabajador.avance.connect(self.calibrar.mostrar_avance)
+        trabajador.calibrado.connect(self._al_calibrar)
 
         contenido = QWidget()
         diseno = QVBoxLayout(contenido)
@@ -169,7 +212,7 @@ class PestanaLectura(QWidget):
         self.texto.setPlaceholderText("Aquí aparece el texto que lee el OCR")
         self.medidas = QLabel()
         self.medidas.setObjectName("medidas")
-        for widget in (self.imagen_original, self.imagen_procesada, self.texto, self.medidas):
+        for widget in (self.imagen_original, self.imagen_procesada, self.texto, self.medidas, self.calibrar):
             diseno.addWidget(widget)
         return grupo
 
@@ -316,6 +359,8 @@ class PestanaLectura(QWidget):
         """Muestra la configuración sin escribir nada."""
         self._cargando = True
         try:
+            if self._config is not None and _lo_que_lee(config) != _lo_que_lee(self._config):
+                self.calibrar.descartar()
             self._config = config
             for (seccion, clave), control in self._controles.items():
                 mostrar_valor(control, getattr(getattr(config, seccion), clave))
@@ -330,8 +375,9 @@ class PestanaLectura(QWidget):
 
     def usar_captura(self, captura: ConfigCaptura) -> None:
         """La región cambió fuera de esta pestaña: la vista previa lee la nueva."""
-        if self._config is not None:
+        if self._config is not None and captura != self._config.captura:
             self._config = replace(self._config, captura=captura)
+            self.calibrar.descartar()
 
     def _cambiar(self, seccion: str, clave: str, valor: Valor) -> None:
         if self._cargando or self._config is None:
@@ -342,6 +388,7 @@ class PestanaLectura(QWidget):
         self._config = replace(self._config, **{seccion: replace(actual, **{clave: valor})})
         self._escritor.cambiar(seccion, clave, valor)
         if seccion == "preprocesado":
+            self.calibrar.descartar()  # su "Ahora lee" ya no es cierto
             self.pedir_vista_previa()  # sin esperar al próximo segundo
 
     def _habilitar_umbral(self) -> None:
@@ -354,15 +401,51 @@ class PestanaLectura(QWidget):
             return
         if self.window().isMinimized():
             return
+        if self._calibrando:
+            return  # se pide al terminar
         if self._ocupado:
             self._pendiente = True  # se pide al llegar el resultado, con los valores de ese momento
             return
+        self._arrancar_hilo()
+        self._ocupado = True
+        self._pedido.emit(self._config)
+
+    def _arrancar_hilo(self) -> None:
         if self._hilo is None:
             self._hilo = QThread()
             self._trabajador.moveToThread(self._hilo)
             self._hilo.start()
-        self._ocupado = True
-        self._pedido.emit(self._config)
+
+    # ---- Calibración ----
+
+    def _pedir_calibracion(self) -> None:
+        if self._config is None or self._detenida:
+            return
+        # Si hay una lectura en curso, el hilo calibra al terminarla.
+        self._arrancar_hilo()
+        self._calibrando = True
+        self._pedido_calibrar.emit(self._config)
+
+    def _al_calibrar(
+        self, config: Configuracion, hallada: calibracion.Calibracion | None, motivo: str
+    ) -> None:
+        self._calibrando = False
+        if self._detenida or self._config is None:
+            return
+        if motivo:
+            self.calibrar.mostrar_error(motivo)
+        elif _lo_que_lee(config) != _lo_que_lee(self._config):
+            self.calibrar.mostrar_error("Los ajustes cambiaron mientras calibraba. Presiona otra vez.")
+        else:
+            self.calibrar.mostrar(hallada)
+        self.pedir_vista_previa()
+
+    def _usar_preprocesado(self, preprocesado: ConfigPreprocesado) -> None:
+        for (seccion, clave), control in self._controles.items():
+            if seccion == "preprocesado":
+                mostrar_valor(control, getattr(preprocesado, clave))  # cada control escribe su valor
+
+    # ---- Resultados de la vista previa ----
 
     def _al_recibir_resultado(self, resultado: ResultadoVistaPrevia) -> None:
         self._ocupado = False
@@ -413,11 +496,17 @@ class PestanaLectura(QWidget):
     def detener(self) -> None:
         """Detiene la vista previa y su hilo (al cerrar el panel)."""
         self._detenida = True
+        self._trabajador.cancelar()
         self.temporizador.stop()
         if self._hilo is not None:
             self._hilo.quit()
             self._hilo.wait()
             self._hilo = None
+
+
+def _lo_que_lee(config: Configuracion) -> tuple:
+    """Lo que hace que una calibración valga: región, idioma y ajustes de la imagen."""
+    return config.captura, config.ocr, config.preprocesado
 
 
 def a_pixmap(imagen: np.ndarray, ancho: int, alto: int, escala: float) -> QPixmap:

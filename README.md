@@ -110,8 +110,8 @@ Al arrancar se abren los ajustes. Los pasos para empezar:
 2. En la pestaña **Pantalla**, elige "Elegir sobre captura" y marca con el mouse la caja
    donde aparecen los diálogos. La región que trae de fábrica es solo un punto de partida:
    la franja de abajo de una pantalla de 1920x1080.
-3. En la pestaña **Lectura** revisa la vista previa del OCR. Si lee mal, prueba con más
-   escala, contraste o invirtiendo los colores.
+3. En la pestaña **Lectura** revisa la vista previa del OCR. Si lee mal, deja un diálogo completo
+   en pantalla y presiona **Calibrar lectura**: prueba varios ajustes y te propone el mejor.
 4. Juega. La traducción aparece sobre el juego y en `http://127.0.0.1:8765/`.
 
 Para cerrar el traductor usa **Salir** en el ícono ▼ de la bandeja.
@@ -153,8 +153,7 @@ en la pestaña **Traducción** del menú.
 - **Pantalla completa exclusiva:** la captura puede salir en negro. Pon el juego en ventana
   sin bordes.
 - **Fuentes muy decoradas o texto sobre fondos con mucho movimiento** se leen peor. Se
-  mejora en la pestaña Lectura (escala, contraste, invertir colores), con la vista previa
-  del OCR a la mano.
+  mejora con **Calibrar lectura**, en la pestaña Lectura, o moviendo ahí los ajustes a mano.
 - **Solo de inglés a español.**
 
 ## Si algo falla

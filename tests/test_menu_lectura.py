@@ -10,6 +10,7 @@ import pytest
 
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="solo en Windows")
 
+from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtWidgets import QAbstractSpinBox, QTabWidget  # noqa: E402
 
 from tests.ayudantes import CONFIG_VALIDA, escribir_config  # noqa: E402
@@ -21,6 +22,7 @@ from traductor.configuracion import (  # noqa: E402
     LIMITES_BUCLE,
     LIMITES_PREPROCESADO,
     cargar_configuracion,
+    guardar_valores,
 )
 from traductor.ocr import ErrorOCR, ResultadoOCR  # noqa: E402
 from traductor.ui.menu.escritor import EscritorConfig  # noqa: E402
@@ -282,6 +284,121 @@ def test_pedidos_durante_el_ocr_se_juntan_en_uno(app, ruta):
     finally:
         lectura.detener()
         lectura.close()
+
+
+# ---- Calibrar la lectura ----
+
+
+class MotorSegunEscala:
+    """Lee bien desde la mitad del tamaño; con menos, cada tamaño se equivoca distinto."""
+
+    def __init__(self, ancho, espera_s=0.0):
+        self.ancho = ancho
+        self.espera_s = espera_s
+        self.llamadas = 0
+
+    async def reconocer(self, imagen):
+        self.llamadas += 1
+        time.sleep(self.espera_s)
+        ancho = imagen.shape[1]
+        texto = "<b>Hold</b> the line" if ancho >= self.ancho // 2 else chr(97 + ancho % 26) * 9
+        return ResultadoOCR(lineas=(texto,))
+
+
+@pytest.fixture
+def calibrable(app, ruta, monkeypatch):
+    monkeypatch.setattr("traductor.calibracion.PAUSA_S", 0)
+    guardar_valores(ruta, {"captura": {"ancho": 400, "alto": 60}, "preprocesado": {"escala": 0.25}})
+    creadas = []
+
+    def crear(motor=None, visible=True):
+        trabajador, _ = crear_trabajador(motor=motor or MotorSegunEscala(400))
+        pestana = PestanaLectura(EscritorConfig(ruta, retardo_ms=50), trabajador)
+        pestana.cargar(cargar_configuracion(ruta))
+        if visible:
+            pestana.show()
+        creadas.append(pestana)
+        return pestana
+
+    yield crear
+    for pestana in creadas:
+        pestana.detener()
+        pestana.close()
+
+
+def test_calibrar_propone_y_solo_cambia_al_aceptar(calibrable, ruta):
+    pestana = calibrable()
+    calibrar = pestana.calibrar
+    calibrar.boton.click()
+    assert not calibrar.boton.isEnabled()
+    esperar_qt(lambda: calibrar.propuesta.isVisible())
+    assert calibrar.boton.isEnabled()
+    assert calibrar.texto_nuevo.text() == "<b>Hold</b> the line"
+    assert calibrar.texto_nuevo.textFormat() == Qt.TextFormat.PlainText
+    assert calibrar.texto_actual.text() == "w" * 9
+    assert "1 ×" in calibrar.ajuste.text()
+    procesar_eventos(150)
+    assert cargar_configuracion(ruta).preprocesado.escala == 0.25
+
+    calibrar.boton_usar.click()
+    procesar_eventos(250)
+    preprocesado = cargar_configuracion(ruta).preprocesado
+    assert (preprocesado.escala, preprocesado.binarizacion) == (1.0, "ninguna")
+    assert pestana.escala.value() == 1.0
+    assert not calibrar.propuesta.isVisible()
+
+
+def test_descartar_la_propuesta_no_cambia_nada(calibrable, ruta):
+    pestana = calibrable()
+    pestana.calibrar.boton.click()
+    esperar_qt(lambda: pestana.calibrar.propuesta.isVisible())
+    pestana.calibrar.boton_descartar.click()
+    procesar_eventos(150)
+    assert not pestana.calibrar.propuesta.isVisible()
+    assert cargar_configuracion(ruta).preprocesado.escala == 0.25
+
+
+def test_calibrar_sin_texto_o_con_error_lo_dice(calibrable):
+    class MotorCiego:
+        async def reconocer(self, imagen):
+            return ResultadoOCR(lineas=())
+
+    class MotorRoto:
+        async def reconocer(self, imagen):
+            raise ErrorOCR("Se cayó el OCR")
+
+    for motor, texto in ((MotorCiego(), "No se leyó ningún texto"), (MotorRoto(), "Se cayó el OCR")):
+        calibrar = calibrable(motor).calibrar
+        calibrar.boton.click()
+        esperar_qt(lambda: texto in calibrar.estado.text())
+        assert calibrar.boton.isEnabled() and not calibrar.propuesta.isVisible()
+
+
+def test_cambiar_la_region_retira_la_propuesta(calibrable):
+    pestana = calibrable()
+    pestana.calibrar.boton.click()
+    esperar_qt(lambda: pestana.calibrar.propuesta.isVisible())
+    pestana.usar_captura(replace(pestana.config.captura, izquierda=5))
+    assert not pestana.calibrar.propuesta.isVisible()
+
+
+def test_una_calibracion_de_otra_region_no_se_propone(calibrable):
+    pestana = calibrable(MotorSegunEscala(400, espera_s=0.005))
+    pestana.calibrar.boton.click()
+    pestana.usar_captura(replace(pestana.config.captura, izquierda=5))
+    esperar_qt(lambda: pestana.calibrar.boton.isEnabled())
+    assert not pestana.calibrar.propuesta.isVisible()
+    assert "Presiona otra vez" in pestana.calibrar.estado.text()
+
+
+def test_cerrar_durante_la_calibracion_no_espera_a_que_termine(calibrable):
+    motor = MotorSegunEscala(400, espera_s=0.05)  # entera tardaría más de 5 s
+    pestana = calibrable(motor)
+    pestana.calibrar.boton.click()
+    esperar_qt(lambda: motor.llamadas > 2)
+    inicio = time.monotonic()
+    pestana.detener()
+    assert time.monotonic() - inicio < 1
 
 
 # ---- Avanzado: el bucle, plegado y con valores por defecto ----

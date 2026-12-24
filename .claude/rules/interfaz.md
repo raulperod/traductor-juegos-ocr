@@ -70,6 +70,13 @@ paths:
   con `usar_captura` y la detiene en `cerrar()` (destruir un `QThread` en
   marcha cierra el proceso). El texto del OCR va en un `QPlainTextEdit`
   (siempre texto plano).
+- **Calibrar lectura** (`calibracion.py`, `menu/calibrar.py`): corre en el mismo hilo que la
+  vista previa. Sin saber qué dice el texto, gana el ajuste cuyas lecturas más se parecen a las
+  de todos los demás, en 4 capturas. Medido con 24 escenas y 10 frases distintas de la
+  calibrada: nunca empeoró y con un paisaje detrás subió de 0.00–0.58 a 0.89–0.97 de parecido
+  con el texto real. Entre casi iguales gana la escala más cercana a 1: una al límite
+  lee este diálogo y falla en el siguiente. Nada se escribe hasta aceptar; cambiar la región o
+  un ajuste retira la propuesta. `detener()` la cancela: puede tardar varios segundos.
 - **Pestaña Traducción**: consultar a Ollama y la prueba rápida corren en
   hilos de Python (daemon), no en un `QThread`: pueden tardar hasta
   `tiempo_espera_s` y un `QThread` habría que esperarlo al cerrar el panel. Los

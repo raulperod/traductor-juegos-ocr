@@ -7,6 +7,8 @@ Cada versión, con lo más reciente arriba.
 - **Ya no se pierden diálogos:** se traducen los que se parecen mucho al anterior ("can" y
   "can't"), las frases que eran el principio de la anterior, las respuestas cortas ("No",
   "Ok") y el texto que el OCR no lee siempre igual por un fondo en movimiento.
+- **Calibrar lectura:** un botón en Ajustes > Lectura prueba varias formas de preparar la
+  imagen con el diálogo en pantalla y propone la que mejor se lee.
 - **Corregir:** cada línea de la página tiene un botón para escribir tu propia traducción.
   Se usa siempre que vuelva a salir esa misma línea, con cualquier motor y en cualquier juego.
 - **Traducir otra vez:** pide otra versión de una línea sin usar la caché.
