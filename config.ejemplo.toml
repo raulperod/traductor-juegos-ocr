@@ -35,6 +35,10 @@ umbral = 128
 invertir = false
 
 [ocr]
+# "windows" o "rapidocr". RapidOCR lee mucho mejor sobre fondos difíciles y no usa
+# [preprocesado], pero gasta más procesador. Se instala aparte:
+# python scripts\instalar_rapidocr.py
+motor = "windows"
 # Idioma del texto del juego. Debe estar instalado como idioma de OCR en Windows.
 idioma = "en-US"
 

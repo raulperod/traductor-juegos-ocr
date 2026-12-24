@@ -32,7 +32,7 @@ from traductor.configuracion import (  # noqa: E402
     cargar_configuracion,
 )
 from traductor.estabilizador import Dialogo  # noqa: E402
-from traductor.ocr import ErrorOCR, OCRWindows  # noqa: E402
+from traductor.ocr import ErrorOCR, crear_motor_ocr  # noqa: E402
 from traductor.traduccion import ErrorTraduccion, Traductor, crear_traductor  # noqa: E402
 
 LARGO_MAXIMO_DETALLE = 90
@@ -117,7 +117,7 @@ def main() -> int:
     argumentos = leer_argumentos()
     try:
         config = cargar_configuracion(argumentos.config)
-        motor = OCRWindows(config.ocr.idioma)
+        motor = crear_motor_ocr(config.ocr)
         traductor = crear_traductor(config) if argumentos.traducir else None
         capturador = CapturadorRegion(config.captura)
     except (ErrorConfiguracion, ErrorCaptura, ErrorOCR, ErrorTraduccion) as error:

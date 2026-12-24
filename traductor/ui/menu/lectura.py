@@ -41,11 +41,13 @@ from traductor.configuracion import (
     LIMITES_BUCLE,
     LIMITES_PREPROCESADO,
     ConfigCaptura,
+    ConfigOCR,
     ConfigPreprocesado,
     Configuracion,
     Valor,
 )
-from traductor.ocr import ErrorOCR, MotorOCR, OCRWindows
+from traductor.ocr import ErrorOCR, FALTA_RAPIDOCR, MotorOCR, crear_motor_ocr
+from traductor.ocr_rapido import instalado
 from traductor.preprocesado import preprocesar
 from traductor.ui.menu.calibrar import PanelCalibrar
 from traductor.ui.menu.controles import (
@@ -63,6 +65,11 @@ ALTO_IMAGEN = 60
 """Alto (píxeles lógicos) de cada imagen de la vista previa."""
 ALTO_TEXTO = 64
 """Unas 3 líneas; si el OCR lee más, el cuadro se desplaza y los controles no se mueven."""
+MOTORES = [
+    ("windows", "Windows"),
+    ("rapidocr", "RapidOCR (fondos difíciles)"),
+]
+NOTA_RAPIDOCR = "Gasta más procesador. No hace falta calibrar ni preparar la imagen."
 BINARIZACIONES = [
     ("ninguna", "No"),
     ("otsu", "Automático"),
@@ -92,13 +99,13 @@ class TrabajadorVistaPrevia(QObject):
     def __init__(
         self,
         crear_capturador: Callable[[ConfigCaptura], CapturadorRegion] = CapturadorRegion,
-        crear_motor_ocr: Callable[[str], MotorOCR] = OCRWindows,
+        crear_motor_ocr: Callable[[ConfigOCR], MotorOCR] = crear_motor_ocr,
     ) -> None:
         super().__init__()
         self._crear_capturador = crear_capturador
         self._crear_motor_ocr = crear_motor_ocr
         self._motor: MotorOCR | None = None
-        self._idioma: str | None = None
+        self._config_motor: ConfigOCR | None = None
         self._cancelada = threading.Event()
 
     @Slot(object)
@@ -112,8 +119,8 @@ class TrabajadorVistaPrevia(QObject):
             # Una sesión de mss por lectura: así sigue a la región sin más estado.
             with self._crear_capturador(config.captura) as capturador:
                 original = capturador.capturar()
-            procesada = preprocesar(original, config.preprocesado)
-            motor = self._motor_para(config.ocr.idioma)
+            motor = self._motor_para(config.ocr)
+            procesada = original if motor.imagen_cruda else preprocesar(original, config.preprocesado)
             inicio = time.perf_counter()
             lineas = asyncio.run(motor.reconocer(procesada)).lineas
             ocr_ms = (time.perf_counter() - inicio) * 1000
@@ -133,7 +140,7 @@ class TrabajadorVistaPrevia(QObject):
                 hallada = asyncio.run(
                     calibracion.calibrar(
                         capturador.capturar,
-                        self._motor_para(config.ocr.idioma),
+                        self._motor_para(config.ocr),
                         config.preprocesado,
                         self.avance.emit,
                         self._cancelada.is_set,
@@ -152,10 +159,10 @@ class TrabajadorVistaPrevia(QObject):
         """Corta la calibración en marcha; se puede llamar desde otro hilo."""
         self._cancelada.set()
 
-    def _motor_para(self, idioma: str) -> MotorOCR:
-        if self._motor is None or idioma != self._idioma:
-            self._motor = self._crear_motor_ocr(idioma)
-            self._idioma = idioma
+    def _motor_para(self, config: ConfigOCR) -> MotorOCR:
+        if self._motor is None or config != self._config_motor:
+            self._motor = self._crear_motor_ocr(config)
+            self._config_motor = config
         return self._motor
 
 
@@ -191,7 +198,8 @@ class PestanaLectura(QWidget):
         contenido = QWidget()
         diseno = QVBoxLayout(contenido)
         diseno.addWidget(self._crear_grupo_vista_previa())
-        diseno.addWidget(self._crear_grupo_preprocesado())
+        self.grupo_preprocesado = self._crear_grupo_preprocesado()
+        diseno.addWidget(self.grupo_preprocesado)
         diseno.addWidget(self._crear_avanzado())
         diseno.addStretch()
         exterior = QVBoxLayout(self)
@@ -203,6 +211,18 @@ class PestanaLectura(QWidget):
     def _crear_grupo_vista_previa(self) -> QGroupBox:
         grupo = QGroupBox("Lo que lee el OCR")
         diseno = QVBoxLayout(grupo)
+        fila_motor = QGridLayout()
+        fila_motor.setColumnStretch(1, 1)
+        motor = QComboBox()
+        for valor, texto in MOTORES:
+            motor.addItem(texto, valor)
+        self._agregar(fila_motor, 0, 0, "Motor", "ocr", "motor", motor)
+        self.nota_motor = QLabel()
+        self.nota_motor.setObjectName("ayuda")
+        self.nota_motor.setWordWrap(True)
+        self.nota_motor.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        diseno.addLayout(fila_motor)
+        diseno.addWidget(self.nota_motor)
         self.imagen_original = self._crear_imagen("Región capturada")
         self.imagen_procesada = self._crear_imagen("Imagen que recibe el OCR")
         self.texto = QPlainTextEdit()  # texto plano siempre: el OCR puede leer "<b>"
@@ -365,6 +385,7 @@ class PestanaLectura(QWidget):
             for (seccion, clave), control in self._controles.items():
                 mostrar_valor(control, getattr(getattr(config, seccion), clave))
             self._habilitar_umbral()
+            self._mostrar_motor()
         finally:
             self._cargando = False
 
@@ -387,9 +408,20 @@ class PestanaLectura(QWidget):
             return
         self._config = replace(self._config, **{seccion: replace(actual, **{clave: valor})})
         self._escritor.cambiar(seccion, clave, valor)
-        if seccion == "preprocesado":
+        if seccion == "ocr":
+            self._mostrar_motor()
+        if seccion in ("preprocesado", "ocr"):
             self.calibrar.descartar()  # su "Ahora lee" ya no es cierto
             self.pedir_vista_previa()  # sin esperar al próximo segundo
+
+    def _mostrar_motor(self) -> None:
+        """Con RapidOCR, lo que solo sirve para el OCR de Windows se apaga."""
+        elegido = self._config is not None and self._config.ocr.motor == "rapidocr"
+        en_uso = elegido and instalado()
+        self.nota_motor.setText(NOTA_RAPIDOCR if en_uso else FALTA_RAPIDOCR)
+        self.nota_motor.setVisible(elegido)
+        self.calibrar.setVisible(not en_uso)
+        self.grupo_preprocesado.setEnabled(not en_uso)
 
     def _habilitar_umbral(self) -> None:
         self.umbral.setEnabled(self.binarizacion.currentData() == "umbral")

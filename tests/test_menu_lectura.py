@@ -24,7 +24,7 @@ from traductor.configuracion import (  # noqa: E402
     cargar_configuracion,
     guardar_valores,
 )
-from traductor.ocr import ErrorOCR, ResultadoOCR  # noqa: E402
+from traductor.ocr import ErrorOCR, MotorOCR, ResultadoOCR  # noqa: E402
 from traductor.ui.menu.escritor import EscritorConfig  # noqa: E402
 from traductor.ui.menu.lectura import (  # noqa: E402
     PestanaLectura,
@@ -57,7 +57,7 @@ class CapturadorFalso:
         self.cerrar()
 
 
-class MotorEnHilo:
+class MotorEnHilo(MotorOCR):
     """Responde siempre el mismo texto; anota en qué hilo corrió y puede tardar."""
 
     def __init__(self, texto, espera_s=0.0):
@@ -139,7 +139,7 @@ def test_procesar_con_region_invalida_devuelve_error(config):
 
 
 def test_procesar_con_error_de_ocr_conserva_las_imagenes(config):
-    class MotorQueFalla:
+    class MotorQueFalla(MotorOCR):
         async def reconocer(self, imagen):
             raise ErrorOCR("La imagen mide 12000x900")
 
@@ -155,7 +155,7 @@ def test_procesar_reusa_el_motor_mientras_no_cambie_el_idioma(config):
     creados = []
     trabajador = TrabajadorVistaPrevia(
         crear_capturador=CapturadorFalso,
-        crear_motor_ocr=lambda idioma: creados.append(idioma) or MotorFalso({GRIS: "Hi"}),
+        crear_motor_ocr=lambda idioma: creados.append(idioma.idioma) or MotorFalso({GRIS: "Hi"}),
     )
     trabajador.procesar(config)
     trabajador.procesar(config)
@@ -289,7 +289,7 @@ def test_pedidos_durante_el_ocr_se_juntan_en_uno(app, ruta):
 # ---- Calibrar la lectura ----
 
 
-class MotorSegunEscala:
+class MotorSegunEscala(MotorOCR):
     """Lee bien desde la mitad del tamaño; con menos, cada tamaño se equivoca distinto."""
 
     def __init__(self, ancho, espera_s=0.0):
@@ -359,11 +359,11 @@ def test_descartar_la_propuesta_no_cambia_nada(calibrable, ruta):
 
 
 def test_calibrar_sin_texto_o_con_error_lo_dice(calibrable):
-    class MotorCiego:
+    class MotorCiego(MotorOCR):
         async def reconocer(self, imagen):
             return ResultadoOCR(lineas=())
 
-    class MotorRoto:
+    class MotorRoto(MotorOCR):
         async def reconocer(self, imagen):
             raise ErrorOCR("Se cayó el OCR")
 
@@ -436,3 +436,31 @@ def test_los_textos_hablan_como_el_jugador(pestana):
     assert not {"Binarización", "Umbral de cambio", "Similitud repetida"} & textos
     combo = pestana._controles[("preprocesado", "binarizacion")]
     assert [combo.itemText(i) for i in range(combo.count())] == ["No", "Automático", "Con umbral fijo"]
+
+
+def test_con_rapidocr_se_apaga_lo_que_es_solo_de_windows(pestana, ruta, monkeypatch):
+    monkeypatch.setattr("traductor.ui.menu.lectura.instalado", lambda: True)
+    pestana.motor.setCurrentIndex(pestana.motor.findData("rapidocr"))
+    pestana._escritor.escribir_ya()
+    assert cargar_configuracion(ruta).ocr.motor == "rapidocr"
+    assert not pestana.grupo_preprocesado.isEnabled()
+    assert pestana.calibrar.isHidden() and not pestana.nota_motor.isHidden()
+    pestana.motor.setCurrentIndex(pestana.motor.findData("windows"))
+    assert pestana.grupo_preprocesado.isEnabled()
+    assert not pestana.calibrar.isHidden() and pestana.nota_motor.isHidden()
+
+
+def test_sin_rapidocr_instalado_dice_como_instalarlo(pestana, monkeypatch):
+    monkeypatch.setattr("traductor.ui.menu.lectura.instalado", lambda: False)
+    pestana.motor.setCurrentIndex(pestana.motor.findData("rapidocr"))
+    assert "instalar_rapidocr.py" in pestana.nota_motor.text()
+    assert pestana.grupo_preprocesado.isEnabled()  # lee Windows: sus ajustes cuentan
+
+
+def test_la_vista_previa_no_prepara_la_imagen_si_el_motor_no_lo_usa(config):
+    motor = MotorEnHilo("Hi")
+    motor.imagen_cruda = True
+    trabajador = TrabajadorVistaPrevia(CapturadorFalso, lambda _config: motor)
+    mitad = replace(config, preprocesado=replace(config.preprocesado, escala=0.5))
+    resultado = trabajador.procesar(mitad)
+    assert resultado.procesada.shape == resultado.original.shape

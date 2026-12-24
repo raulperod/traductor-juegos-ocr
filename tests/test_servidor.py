@@ -32,7 +32,7 @@ from traductor.traduccion.base import ErrorTraduccion
 from traductor.traduccion.correcciones import Correcciones
 from traductor.vigilancia import VigilanteConfiguracion
 
-ESTADO_CONFIG_INICIAL = {"config_aplicada": None, "config_error": None, "config_aviso": None}
+ESTADO_CONFIG_INICIAL = {"config_aplicada": None, "config_error": None, "config_aviso": None, "ocr_aviso": None}
 
 
 class TraductorFalso:
@@ -56,6 +56,8 @@ class FuenteFija:
 
     def eventos(self):
         return self._generador()
+
+    aviso_ocr = None
 
     async def leer_opciones(self):
         return ()
@@ -939,3 +941,18 @@ def test_en_manual_el_pedido_tambien_trae_las_opciones(tmp_path):
         esperar(lambda: canal.estado["modo"] == "manual" and not canal.estado["capturando"])
         ws.send_json(PEDIDO)
         esperar(lambda: opciones_en(canal) == [("viejo:Yes.", False)])
+
+
+def test_el_aviso_del_ocr_llega_al_estado():
+    canal, fuente = CanalDialogos(limite=5), FuenteControlada()
+    fuente.aviso_ocr = "falló RapidOCR"
+    with TestClient(app_con(canal, fuente)):
+        fuente.poner(dialogo("Hi"))
+        esperar(lambda: canal.estado["ocr_aviso"] == "falló RapidOCR")
+
+
+def test_el_aviso_del_ocr_se_ve_sin_esperar_un_dialogo():
+    canal, fuente = CanalDialogos(limite=5), FuenteControlada()
+    fuente.aviso_ocr = "falta RapidOCR"
+    with TestClient(app_con(canal, fuente)):
+        esperar(lambda: canal.estado["ocr_aviso"] == "falta RapidOCR")

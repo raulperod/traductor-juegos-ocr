@@ -17,9 +17,8 @@ import numpy as np
 
 from traductor.cambios import DetectorCambios
 from traductor.configuracion import ConfigBucle, ConfigPreprocesado
-from traductor.estabilizador import Dialogo, EstabilizadorTexto, FinDialogo, normalizar
-from traductor.ocr import MotorOCR
-from traductor.preprocesado import preprocesar
+from traductor.estabilizador import Dialogo, EstabilizadorTexto, FinDialogo, misma_lectura, normalizar
+from traductor.ocr import MotorOCR, leer_imagen_capturada
 
 
 class Capturador(Protocol):
@@ -62,6 +61,9 @@ class BucleCaptura:
             similitud_repetida=config_bucle.similitud_repetida,
         )
         self._lineas: tuple[str, ...] = ()
+        self._leido_en = float("-inf")
+        self._igual_desde = 0.0
+        """Cuándo se leyó por primera vez el texto vigente."""
 
     def reconfigurar(
         self, config_preprocesado: ConfigPreprocesado, config_bucle: ConfigBucle
@@ -95,10 +97,16 @@ class BucleCaptura:
         diferencia = self._detector.diferencia(imagen)
         ocr_ms = None
         if diferencia > self._config.umbral_cambio:
+            if self._descansa():
+                # Sin pasar por el estabilizador: daría por quieto un texto que no se leyó.
+                return ResultadoCiclo(diferencia, None, normalizar(self._lineas), None)
             self._detector.fijar_referencia(imagen)
             inicio = time.perf_counter()
-            resultado = await self._motor.reconocer(preprocesar(imagen, self._config_preprocesado))
+            self._leido_en = self._reloj()
+            resultado = await leer_imagen_capturada(imagen, self._motor, self._config_preprocesado)
             ocr_ms = (time.perf_counter() - inicio) * 1000
+            if not misma_lectura(normalizar(resultado.lineas), normalizar(self._lineas)):
+                self._igual_desde = self._leido_en
             self._lineas = resultado.lineas
         evento = self._estabilizador.procesar(self._lineas, self._reloj())
         return ResultadoCiclo(
@@ -108,6 +116,12 @@ class BucleCaptura:
             dialogo=evento if isinstance(evento, Dialogo) else None,
             fin_dialogo=isinstance(evento, FinDialogo),
         )
+
+    def _descansa(self) -> bool:
+        """Con un motor caro y un fondo que se mueve, un texto que ya lleva quieto lo
+        suficiente se relee menos seguido. Mientras cambia se lee en cada ciclo."""
+        quieto = self._leido_en - self._igual_desde >= self._config.tiempo_estable_ms / 1000
+        return quieto and self._reloj() - self._leido_en < self._motor.descanso_s
 
     async def ejecutar(self) -> AsyncIterator[ResultadoCiclo]:
         """Ejecuta ciclos sin fin, uno cada intervalo_ms, y entrega el resultado de cada uno."""

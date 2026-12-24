@@ -18,7 +18,7 @@ from traductor.en_vivo import (
     secciones_cambiadas,
 )
 from traductor.estabilizador import Dialogo, Opciones
-from traductor.ocr import ErrorOCR, ResultadoOCR
+from traductor.ocr import ErrorOCR, MotorOCR, ResultadoOCR
 
 
 class CapturadorFalso:
@@ -46,7 +46,7 @@ class FabricaCapturadores:
         return capturador
 
 
-class MotorFijo:
+class MotorFijo(MotorOCR):
     def __init__(self, idioma: str):
         self.idioma = idioma
 
@@ -58,9 +58,9 @@ class FabricaMotores:
     def __init__(self):
         self.idiomas: list[str] = []
 
-    def __call__(self, idioma: str) -> MotorFijo:
-        self.idiomas.append(idioma)
-        return MotorFijo(idioma)
+    def __call__(self, config_ocr) -> MotorFijo:
+        self.idiomas.append(config_ocr.idioma)
+        return MotorFijo(config_ocr.idioma)
 
 
 @pytest.fixture
@@ -201,12 +201,12 @@ def test_aplicar_escala_que_excede_el_ocr_no_cambia_nada(config):
 # ---- Ráfaga del modo manual ----
 
 
-class MotorVacio:
+class MotorVacio(MotorOCR):
     async def reconocer(self, imagen) -> ResultadoOCR:
         return ResultadoOCR(lineas=())
 
 
-class MotorCambiante:
+class MotorCambiante(MotorOCR):
     """Cada lectura da un texto distinto: nunca se queda quieto."""
 
     def __init__(self):
@@ -304,7 +304,7 @@ def test_modelo_ollama_a_liberar(config):
 ZONA = {"activa": True, "ancho": 200, "alto": 40}
 
 
-class MotorPorRegion:
+class MotorPorRegion(MotorOCR):
     """Lee el texto que la prueba puso para la última región capturada."""
 
     def __init__(self, textos, ultima):
@@ -400,3 +400,22 @@ def test_una_zona_fuera_del_monitor_no_cambia_nada(config):
         await eventos.aclose()
 
     correr(probar())
+
+
+def test_avisa_que_falta_rapidocr_desde_antes_de_leer(config, monkeypatch):
+    monkeypatch.setattr("traductor.en_vivo.instalado", lambda: False)
+    captura = CapturaEnVivo(config, FabricaCapturadores(), FabricaMotores())
+    assert captura.aviso_ocr is None
+    captura.aplicar(con_cambios(config, ocr={"motor": "rapidocr"}))
+    assert "instalar_rapidocr.py" in captura.aviso_ocr
+
+
+def test_el_motor_se_reutiliza_mientras_no_cambie_su_configuracion(config):
+    motores = FabricaMotores()
+    captura = CapturaEnVivo(config, FabricaCapturadores(), motores)
+    correr(captura.leer_una_vez())
+    correr(captura.leer_una_vez())
+    assert len(motores.idiomas) == 1
+    captura.aplicar(con_cambios(config, ocr={"motor": "rapidocr"}))
+    correr(captura.leer_una_vez())
+    assert len(motores.idiomas) == 2

@@ -13,7 +13,7 @@ from PySide6.QtTest import QTest  # noqa: E402
 from tests.ayudantes import CONFIG_VALIDA, escribir_config  # noqa: E402
 from tests.conftest import capturar_centro, esperar_qt, procesar_eventos, tiene_fondo_del_overlay  # noqa: E402
 from traductor.configuracion import cargar_configuracion, guardar_valores  # noqa: E402
-from traductor.ocr import ResultadoOCR  # noqa: E402
+from traductor.ocr import MotorOCR, ResultadoOCR  # noqa: E402
 from traductor.traduccion.base import ErrorTraduccion  # noqa: E402
 from traductor.ui.selector_region import SelectorRegion  # noqa: E402
 from traductor.ui.zona import SIN_TEXTO, TrabajadorZona, VentanaZona, ubicar_junto  # noqa: E402
@@ -76,7 +76,7 @@ def test_la_captura_no_ve_la_ventana(ventana, fondo_distintivo):
 # ---- Trabajador ----
 
 
-class Motor:
+class Motor(MotorOCR):
     def __init__(self, lineas):
         self.lineas = lineas
 

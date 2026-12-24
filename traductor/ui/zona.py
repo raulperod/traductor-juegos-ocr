@@ -16,9 +16,9 @@ import numpy as np
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, Qt, Signal
 from PySide6.QtWidgets import QFrame, QLabel, QScrollArea, QVBoxLayout, QWidget
 
-from traductor.configuracion import Configuracion
+from traductor.configuracion import ConfigOCR, Configuracion
 from traductor.en_vivo import lineas_de_contexto
-from traductor.ocr import ErrorOCR, MotorOCR, OCRWindows
+from traductor.ocr import ErrorOCR, MotorOCR, crear_motor_ocr
 from traductor.traduccion import ErrorTraduccion, Traductor, crear_traductor
 from traductor.traduccion.correcciones import Correcciones
 from traductor.ui.menu.controles import cambiar_tono
@@ -155,7 +155,7 @@ class TrabajadorZona(QObject):
 
     def __init__(
         self,
-        crear_motor_ocr: Callable[[str], MotorOCR] = OCRWindows,
+        crear_motor_ocr: Callable[[ConfigOCR], MotorOCR] = crear_motor_ocr,
         fabrica_traductor: Callable[[Configuracion], Traductor] = crear_traductor,
     ) -> None:
         super().__init__()
@@ -194,7 +194,7 @@ class TrabajadorZona(QObject):
                 avisar(self.fallo, f"Error inesperado: {error}")
 
     async def _leer_y_traducir(self, imagen, config: Configuracion, avisar, cancelada) -> None:
-        motor = self._crear_motor_ocr(config.ocr.idioma)
+        motor = self._crear_motor_ocr(config.ocr)
         lineas = await leer_zona(imagen, motor, config.preprocesado, cancelada)
         if not lineas:
             avisar(self.fallo, SIN_TEXTO)

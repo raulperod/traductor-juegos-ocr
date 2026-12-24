@@ -74,6 +74,9 @@ class FuenteReconfigurable(Protocol):
 
     def eventos(self) -> AsyncIterator[Dialogo | FinDialogo | Opciones]: ...
 
+    @property
+    def aviso_ocr(self) -> str | None: ...
+
     async def leer_una_vez(self) -> Dialogo | None: ...
 
     async def leer_opciones(self) -> tuple[str, ...]: ...
@@ -347,10 +350,11 @@ async def _capturar_continuo(
     nombrar: Callable[[str], str],
 ) -> None:
     while True:
-        canal.actualizar_estado(capturando=True, error=None)
+        canal.actualizar_estado(capturando=True, error=None, ocr_aviso=captura.aviso_ocr)
         try:
             async with aclosing(captura.eventos()) as eventos:
                 async for evento in eventos:
+                    canal.actualizar_estado(ocr_aviso=captura.aviso_ocr)
                     if isinstance(evento, FinDialogo):
                         canal.publicar_fin_dialogo()
                         continue
@@ -382,7 +386,9 @@ async def _atender_pedidos(
     """Modo manual: sin capturar nada, espera pedidos y hace una ráfaga con cada uno."""
     # Un pedido hecho entre el cambio de modo y este punto se atiende (cambiar_modo
     # ya descartó los del modo anterior).
-    canal.actualizar_estado(capturando=False, error=None, leyendo=False)
+    canal.actualizar_estado(
+        capturando=False, error=None, leyendo=False, ocr_aviso=captura.aviso_ocr
+    )
     while True:
         await control.pedido.wait()
         control.pedido.clear()
@@ -404,7 +410,7 @@ async def _atender_pedidos(
             _publicar_opciones(opciones, canal, pendientes)
         finally:
             control.leyendo = False
-            canal.actualizar_estado(leyendo=False)
+            canal.actualizar_estado(leyendo=False, ocr_aviso=captura.aviso_ocr)
 
 
 def _publicar_opciones(textos: Sequence[str], canal: CanalDialogos, pendientes: Pendientes) -> None:
@@ -586,6 +592,7 @@ async def _aplicar_configuracion(
         atajo=nueva.control.atajo,
         config_aplicada=recarga.vigilante.hash_actual,
         config_error=None,
+        ocr_aviso=captura.aviso_ocr,
         config_aviso=AVISO_SERVIDOR if nueva.servidor != config_arranque.servidor else None,
     )
 

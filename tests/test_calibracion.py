@@ -17,7 +17,7 @@ from traductor.calibracion import (
     elegir,
 )
 from traductor.configuracion import ConfigPreprocesado
-from traductor.ocr import ResultadoOCR
+from traductor.ocr import MotorOCR, ResultadoOCR
 
 FABRICA = ConfigPreprocesado(1.0, True, 1.0, "ninguna", 128, False)
 BUENA = "Meet me at the old mill"
@@ -66,7 +66,7 @@ def test_entre_casi_iguales_gana_lo_mas_cercano_a_no_tocar_la_imagen():
 # ---- El recorrido completo ----
 
 
-class MotorPorTamano:
+class MotorPorTamano(MotorOCR):
     """Lee bien solo si la imagen tiene uno de los anchos dados."""
 
     def __init__(self, anchos_buenos):
@@ -120,7 +120,7 @@ def test_una_escala_al_limite_se_cambia_aunque_lea_igual():
 
 
 def test_sin_texto_devuelve_none():
-    class MotorCiego:
+    class MotorCiego(MotorOCR):
         async def reconocer(self, imagen):
             return ResultadoOCR(())
 

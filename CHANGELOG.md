@@ -7,6 +7,9 @@ Cada versión, con lo más reciente arriba.
 - **Ya no se pierden diálogos:** se traducen los que se parecen mucho al anterior ("can" y
   "can't"), las frases que eran el principio de la anterior, las respuestas cortas ("No",
   "Ok") y el texto que el OCR no lee siempre igual por un fondo en movimiento.
+- **RapidOCR, un segundo motor de OCR (opcional):** lee mucho mejor sobre paisajes y fondos con
+  grano. Se instala con `python scripts\instalar_rapidocr.py` y se elige por perfil en
+  Ajustes > Lectura. Gasta más procesador que el de Windows, que sigue siendo el de fábrica.
 - **Nombre de quien habla:** marca en Ajustes > Pantalla dónde sale y aparece arriba de la
   traducción. Con Ollama también ayuda a elegir entre "cansado" y "cansada".
 - **Opciones de respuesta:** marca dónde salen y se traducen en una lista numerada, en el

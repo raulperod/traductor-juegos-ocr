@@ -7,7 +7,7 @@ import numpy as np
 
 from traductor.bucle import BucleCaptura
 from traductor.configuracion import ConfigBucle, ConfigPreprocesado
-from traductor.ocr import ResultadoOCR
+from traductor.ocr import MotorOCR, ResultadoOCR
 
 PREPROCESADO_NEUTRO = ConfigPreprocesado(
     escala=1.0,
@@ -40,7 +40,7 @@ class CapturadorFalso:
         return pantalla(valor)
 
 
-class MotorFalso:
+class MotorFalso(MotorOCR):
     """Devuelve el texto asociado al valor de gris de la imagen."""
 
     def __init__(self, textos: dict[int, str]):
@@ -188,3 +188,37 @@ def test_dialogos_consecutivos():
     resultados = ejecutar_ciclos(bucle, reloj, 15)
     emitidos = [resultado.dialogo.texto for resultado in resultados if resultado.dialogo]
     assert emitidos == ["Hello there", "Goodbye now"]
+
+
+def test_un_motor_caro_descansa_con_el_texto_quieto_pero_no_mientras_cambia():
+    class Movil:
+        n = 0
+
+        def capturar(self):
+            self.n = (self.n + 90) % 250
+            return np.full((40, 200, 3), self.n, np.uint8)
+
+    class Caro(MotorOCR):
+        imagen_cruda, descanso_s = True, 1.0
+        texto, lecturas = "Hello there", 0
+
+        async def reconocer(self, _imagen):
+            self.lecturas += 1
+            return ResultadoOCR((self.texto,))
+
+    ahora, motor = [0.0], Caro()
+    bucle = BucleCaptura(Movil(), motor, PREPROCESADO_NEUTRO, CONFIG_BUCLE, reloj=lambda: ahora[0])
+
+    def avanzar(ciclos):
+        dialogos = []
+        for _ in range(ciclos):
+            resultado = asyncio.run(bucle.ciclo())
+            dialogos += [resultado.dialogo.texto] if resultado.dialogo else []
+            ahora[0] += 0.25
+        return dialogos
+
+    assert avanzar(3) == ["Hello there"]
+    assert motor.lecturas == 3  # hasta quedar quieto lee en cada ciclo
+    assert avanzar(8) == [] and motor.lecturas == 5  # después, una vez por segundo
+    motor.texto = "Another line here"
+    assert avanzar(6) == ["Another line here"]

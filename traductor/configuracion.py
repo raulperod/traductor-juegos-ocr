@@ -69,6 +69,7 @@ CONTROL_POR_DEFECTO = {
     "barra_izquierda": 40,
     "barra_arriba": 40,
 }
+MOTORES_OCR = ("windows", "rapidocr")
 # [zona_nombre] y [zona_opciones] llegaron después; apagadas hasta que se marcan.
 ZONA_POR_DEFECTO = {"activa": False, "izquierda": 0, "arriba": 0, "ancho": 400, "alto": 60}
 # [perfil] llegó con los perfiles por juego: vacío = sin perfil.
@@ -153,6 +154,7 @@ class ConfigPreprocesado:
 @dataclass(frozen=True)
 class ConfigOCR:
     idioma: str
+    motor: str = "windows"
 
 
 @dataclass(frozen=True)
@@ -529,7 +531,10 @@ def _leer_preprocesado(valores: dict[str, Any]) -> ConfigPreprocesado:
 
 def _leer_ocr(valores: dict[str, Any]) -> ConfigOCR:
     seccion = _LectorSeccion("ocr", valores)
-    return ConfigOCR(idioma=seccion.texto("idioma"))
+    return ConfigOCR(
+        idioma=seccion.texto("idioma"),
+        motor=seccion.opcion("motor", MOTORES_OCR, por_defecto="windows"),
+    )
 
 
 def _leer_bucle(valores: dict[str, Any]) -> ConfigBucle:

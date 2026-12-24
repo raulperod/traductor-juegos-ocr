@@ -63,6 +63,8 @@ python scripts\traducir_texto.py "Welcome, traveler!"
 
 - `scripts/instalar.py` corre con el Python del sistema y solo biblioteca estándar
   hasta que existe `.venv`.
+- RapidOCR es opcional (`requirements-rapidocr.txt`): se instala con `--no-deps` porque pip pondría
+  `opencv-python-headless` encima de `opencv-python`. Sus pruebas se omiten si no está.
 - Argos se usa sin el paquete `argostranslate`, que arrastra torch.
 - Servidor y panel escriben cada uno su `.log`: en Windows dos procesos no pueden
   reciclar el mismo archivo.

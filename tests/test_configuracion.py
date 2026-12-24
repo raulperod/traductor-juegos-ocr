@@ -686,3 +686,10 @@ def test_guardar_historial_apagado_de_fabrica(tmp_path):
     config = cargar_configuracion_desde_texto(CONFIG_VALIDA, tmp_path)
     assert config.traduccion.guardar_historial is False
     assert config.traduccion.ruta_historial == config.traduccion.ruta_cache.parent / "historial.sqlite"
+
+
+def test_motor_de_ocr(tmp_path):
+    assert cargar_configuracion_desde_texto(CONFIG_VALIDA, tmp_path).ocr.motor == "windows"
+    con_motor = CONFIG_VALIDA.replace("[ocr]", '[ocr]\nmotor = "otro"')
+    with pytest.raises(ErrorConfiguracion, match="motor"):
+        cargar_configuracion_desde_texto(con_motor, tmp_path)

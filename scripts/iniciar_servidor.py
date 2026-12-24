@@ -54,7 +54,7 @@ from traductor.en_vivo import (  # noqa: E402
     ReferenciaTraductor,
     lineas_de_contexto,
 )
-from traductor.ocr import ErrorOCR, OCRWindows  # noqa: E402
+from traductor.ocr import ErrorOCR, crear_motor_ocr  # noqa: E402
 from traductor.registro import configurar_registro  # noqa: E402
 from traductor.servidor import (  # noqa: E402
     Recarga,
@@ -166,7 +166,7 @@ def main() -> int:
                 "aparecen los diálogos: Ajustes > Pantalla > Elegir sobre captura."
             )
         config = cargar_configuracion(argumentos.config)
-        OCRWindows(config.ocr.idioma)  # valida ahora que el idioma de OCR esté instalado
+        crear_motor_ocr(config.ocr)  # valida ahora que el idioma de OCR esté instalado
         traductor = crear_traductor(config)
         # Valida el monitor y la región ahora; la captura real empieza con el servidor.
         CapturadorRegion(config.captura).cerrar()

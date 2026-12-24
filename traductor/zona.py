@@ -53,6 +53,8 @@ async def leer_nombre(imagen: np.ndarray, motor: MotorOCR, actual: ConfigPreproc
     nombres = [
         limpiar_nombre(" ".join(lineas)) for lineas in await _leer_varias(imagen, motor, actual)
     ]
+    if len(nombres) == 1:
+        return nombres[0]
     palabras = [Counter(nombre.casefold().split()) for nombre in nombres]
     puntos = [
         (sum(_en_comun(propias, otras) for otras in palabras) - 1) / (len(palabras) - 1)
@@ -95,7 +97,10 @@ async def _leer_varias(
     actual: ConfigPreprocesado,
     cancelada: Callable[[], bool] = lambda: False,
 ) -> list[tuple[str, ...]]:
-    """Una lectura con cada combinación de ajustes; vacío si se canceló."""
+    """Una lectura con cada combinación de ajustes (una sola si el motor no los usa);
+    vacío si se canceló."""
+    if motor.imagen_cruda:
+        return [(await motor.reconocer(imagen)).lineas]
     alto, ancho = imagen.shape[:2]
     lecturas: list[tuple[str, ...]] = []
     for candidata in combinaciones(actual, ancho, alto):

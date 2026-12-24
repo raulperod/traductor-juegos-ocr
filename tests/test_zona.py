@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from traductor.configuracion import ConfigPreprocesado
-from traductor.ocr import ResultadoOCR
+from traductor.ocr import MotorOCR, ResultadoOCR
 from traductor.traduccion.correcciones import Correcciones
 from traductor.zona import (
     LARGO_TROZO,
@@ -23,7 +23,7 @@ PREPROCESADO = ConfigPreprocesado(0.25, True, 1.0, "ninguna", 128, False)
 
 
 def test_gana_la_lectura_con_mas_palabras_en_comun():
-    class Motor:
+    class Motor(MotorOCR):
         async def reconocer(self, imagen):
             ancho = imagen.shape[1]
             if ancho < 50:
@@ -35,7 +35,7 @@ def test_gana_la_lectura_con_mas_palabras_en_comun():
 
 
 def test_sin_texto_no_hay_lineas():
-    class Motor:
+    class Motor(MotorOCR):
         async def reconocer(self, imagen):
             return ResultadoOCR(())
 
@@ -124,7 +124,7 @@ def test_limpiar_nombre(leido, nombre):
     assert limpiar_nombre(leido) == nombre
 
 
-class MotorPorAncho:
+class MotorPorAncho(MotorOCR):
     """Lee según el ancho de la imagen, que cambia con la escala."""
 
     def __init__(self, leer):
@@ -156,3 +156,13 @@ def test_leer_nombre_exige_que_varias_lecturas_coincidan():
 )
 def test_separar_opciones(lineas, opciones):
     assert separar_opciones(lineas) == opciones
+
+
+def test_con_un_motor_que_no_usa_el_preprocesado_basta_una_lectura():
+    vistos = []
+    motor = MotorPorAncho(lambda ancho: vistos.append(ancho) or "Triss:")
+    motor.imagen_cruda = True
+    imagen = np.zeros((20, 100, 3), np.uint8)
+    assert asyncio.run(leer_nombre(imagen, motor, PREPROCESADO)) == "Triss"
+    assert asyncio.run(leer_zona(imagen, motor, PREPROCESADO)) == ("Triss:",)
+    assert vistos == [100, 100]

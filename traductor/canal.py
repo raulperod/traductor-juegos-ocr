@@ -6,7 +6,7 @@ que el canal deja en la cola de ese cliente. Mensajes (diccionarios JSON):
     {"tipo": "historial", "entradas": [...], "limite": N}    al suscribirse
     {"tipo": "estado", "capturando": bool, "motor": str|None, "error": str|None,
      "dialogo_visible": bool, "config_aplicada": str|None, "config_error": str|None,
-     "config_aviso": str|None, "modo": "automatico"|"manual", "leyendo": bool,
+     "config_aviso": str|None, "ocr_aviso": str|None, "modo": "automatico"|"manual", "leyendo": bool,
      "atajo": str|None}
     {"tipo": "dialogo", "id", "original", "traduccion", "error", "hora", "corregida": bool,
      "hablante", "reemplaza": id|None}
@@ -95,6 +95,7 @@ class CanalDialogos:
             "config_aplicada": None,
             "config_error": None,
             "config_aviso": None,
+            "ocr_aviso": None,
             "modo": "automatico",
             "leyendo": False,
             "atajo": None,

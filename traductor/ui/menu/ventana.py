@@ -365,7 +365,7 @@ class VentanaAjustes(QWidget):
         error_servidor = self._estado_servidor.get("config_error")
         # Por ejemplo, "La captura se detuvo: …": aplicado o no, el traductor no anda.
         error_captura = self._estado_servidor.get("error")
-        aviso = self._estado_servidor.get("config_aviso")
+        aviso = self._estado_servidor.get("config_aviso") or self._estado_servidor.get("ocr_aviso")
         error = None
         if self._fallo:
             texto, tono = f"No se pudo guardar: {self._fallo}", "error"

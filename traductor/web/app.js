@@ -247,7 +247,7 @@ function tipoDeFalla() {
 
 function pintarEstado() {
   const contenedor = $("estado");
-  const { capturando, motor, error, config_error, config_aviso, modo, leyendo, atajo } = estado.servidor;
+  const { capturando, motor, error, config_error, config_aviso, ocr_aviso, modo, leyendo, atajo } = estado.servidor;
   let clase;
   let mensaje;
   let detalle = "";
@@ -284,7 +284,7 @@ function pintarEstado() {
 
   contenedor.dataset.estado = clase;
   fijarTexto($("estado-texto"), mensaje);
-  const avisos = [detalle, estado.conectado ? config_aviso : ""].filter(Boolean);
+  const avisos = [detalle, ...(estado.conectado ? [config_aviso, ocr_aviso] : [])].filter(Boolean);
   contenedor.title = [mensaje, ...avisos].join("\n");
   pintarAlerta();
   pintarFalla();

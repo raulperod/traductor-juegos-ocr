@@ -9,10 +9,10 @@ from dataclasses import dataclass, fields, replace
 
 from traductor.bucle import BucleCaptura
 from traductor.captura import CapturadorRegion, ErrorCaptura
-from traductor.configuracion import ConfigCaptura, ConfigOllama, Configuracion
+from traductor.configuracion import ConfigCaptura, ConfigOCR, ConfigOllama, Configuracion
 from traductor.estabilizador import Dialogo, EstabilizadorOpciones, FinDialogo, Opciones, es_ruido, normalizar
-from traductor.ocr import MotorOCR, OCRWindows, validar_tamano
-from traductor.preprocesado import preprocesar
+from traductor.ocr import FALTA_RAPIDOCR, MotorOCR, crear_motor_ocr, leer_imagen_capturada, validar_tamano
+from traductor.ocr_rapido import instalado
 from traductor.traduccion.base import Traductor
 from traductor.traduccion.correcciones import Correcciones
 from traductor.traduccion.glosario import Glosario
@@ -76,7 +76,7 @@ class CapturaEnVivo:
         self,
         config: Configuracion,
         crear_capturador: Callable[[ConfigCaptura], CapturadorRegion] = CapturadorRegion,
-        crear_motor_ocr: Callable[[str], MotorOCR] = OCRWindows,
+        crear_motor_ocr: Callable[[ConfigOCR], MotorOCR] = crear_motor_ocr,
         tope_rafaga_s: float = TOPE_RAFAGA_S,
         reloj: Callable[[], float] = time.monotonic,
     ) -> None:
@@ -88,6 +88,7 @@ class CapturaEnVivo:
         self._capturador: CapturadorRegion | None = None
         self._bucle: BucleCaptura | None = None
         self._motor: MotorOCR | None = None
+        self._config_motor: ConfigOCR | None = None
         self._zonas: dict[str, CapturadorRegion] = {}
         self._bucle_opciones: BucleCaptura | None = None
 
@@ -95,9 +96,24 @@ class CapturaEnVivo:
     def config(self) -> Configuracion:
         return self._config
 
+    @property
+    def aviso_ocr(self) -> str | None:
+        if self._motor is not None and self._config_motor == self._config.ocr:
+            return self._motor.aviso
+        # Todavía no se creó: lo que ya se sabe es si falta instalarlo.
+        falta = self._config.ocr.motor == "rapidocr" and not instalado()
+        return FALTA_RAPIDOCR if falta else None
+
+    def _motor_para(self, config: Configuracion) -> MotorOCR:
+        """El mismo motor mientras no cambie [ocr]: RapidOCR tarda en cargar, y si falló no
+        se vuelve a intentar en cada lectura."""
+        if self._motor is None or self._config_motor != config.ocr:
+            self._motor, self._config_motor = self._crear_motor_ocr(config.ocr), config.ocr
+        return self._motor
+
     async def eventos(self) -> AsyncIterator[Dialogo | FinDialogo | Opciones]:
         """Diálogos, cierres de diálogo y cambios en las opciones de respuesta; abre el capturador al empezar y lo cierra al terminar."""
-        self._motor = self._crear_motor_ocr(self._config.ocr.idioma)
+        self._motor = self._motor_para(self._config)
         self._capturador = self._crear_capturador(self._config.captura)
         hay_opciones = False
         try:
@@ -184,8 +200,8 @@ class CapturaEnVivo:
         if capturador is None:
             return ()
         try:
-            motor = self._crear_motor_ocr(config.ocr.idioma)
-            resultado = await motor.reconocer(preprocesar(capturador.capturar(), config.preprocesado))
+            motor = self._motor_para(config)
+            resultado = await leer_imagen_capturada(capturador.capturar(), motor, config.preprocesado)
         finally:
             capturador.cerrar()
         if es_ruido(normalizar(resultado.lineas), config.bucle.min_caracteres):
@@ -201,7 +217,7 @@ class CapturaEnVivo:
             if dialogo is None or capturador is None:
                 return dialogo
             return await self._con_hablante(
-                dialogo, capturador, self._crear_motor_ocr(config.ocr.idioma)
+                dialogo, capturador, self._motor_para(config)
             )
         finally:
             if capturador is not None:
@@ -218,7 +234,7 @@ class CapturaEnVivo:
         ráfaga solo guarda la configuración para la próxima.
         """
         config = self._config
-        motor = self._crear_motor_ocr(config.ocr.idioma)
+        motor = self._motor_para(config)
         capturador = self._crear_capturador(config.captura)
         try:
             bucle = BucleCaptura(capturador, motor, config.preprocesado, config.bucle, self._reloj)
@@ -251,7 +267,7 @@ class CapturaEnVivo:
         ErrorOCR y no cambia nada.
         """
         # Sin esto, el primer ciclo con la imagen grande detendría la captura.
-        escala = config.preprocesado.escala
+        escala = config.preprocesado.escala if config.ocr.motor == "windows" else 1.0
         for region in (config.captura, *(z for z in [config.zona_opciones] if z.activa)):
             validar_tamano(round(region.ancho * escala), round(region.alto * escala))
         if self._bucle is None or self._capturador is None:
@@ -265,7 +281,7 @@ class CapturaEnVivo:
         try:
             if cambios & {"captura", *NOMBRES_DE_ZONA}:
                 zonas = self._abrir_zonas(config)
-            motor = self._crear_motor_ocr(config.ocr.idioma) if "ocr" in cambios else None
+            motor = self._crear_motor_ocr(config.ocr) if "ocr" in cambios else None
         except Exception:
             if capturador is not None:
                 capturador.cerrar()
@@ -278,7 +294,7 @@ class CapturaEnVivo:
             self._capturador.cerrar()
             self._capturador = capturador
         if motor is not None:
-            self._motor = motor
+            self._motor, self._config_motor = motor, config.ocr
             self._bucle.cambiar_motor(motor)
             if self._bucle_opciones is not None:
                 self._bucle_opciones.cambiar_motor(motor)
