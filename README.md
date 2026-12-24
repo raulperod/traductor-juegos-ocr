@@ -1,5 +1,7 @@
 # traductor-juegos-ocr
 
+[![Pruebas](https://github.com/raulperod/traductor-juegos-ocr/actions/workflows/pruebas.yml/badge.svg?branch=master)](https://github.com/raulperod/traductor-juegos-ocr/actions/workflows/pruebas.yml)
+
 Traduce al español, en tiempo real, los diálogos en inglés de cualquier juego de PC.
 Lee una parte fija de la pantalla con el OCR de Windows, traduce el texto con un modelo
 local y te muestra la traducción encima del juego o en una página web, que también puedes

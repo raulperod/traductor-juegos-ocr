@@ -1,0 +1,46 @@
+# Corre la suite en una PC limpia con Windows. Las pruebas que necesitan algo que aquí no
+# hay (Ollama, el modelo de Argos) se omiten; el resumen dice cuáles.
+name: Pruebas
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pruebas-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    # Una propuesta desde este mismo repositorio ya corrió con su push.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Instalar dependencias
+        run: python -m pip install --disable-pip-version-check -r requirements-dev.txt
+      - name: Instalar RapidOCR
+        run: python -m pip install --disable-pip-version-check --no-deps --only-binary ":all:" --require-hashes -r requirements-rapidocr.txt
+      - name: OCR de Windows en inglés
+        continue-on-error: true # sin él, sus pruebas se omiten
+        timeout-minutes: 6
+        run: |
+          $ocr = Get-WindowsCapability -Online -Name "Language.OCR~~~en-US*"
+          $ocr | Format-List Name, State
+          if ($ocr.State -ne "Installed") { $ocr | Add-WindowsCapability -Online }
+      - name: Pruebas
+        run: python -m pytest -rs --durations=10

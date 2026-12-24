@@ -41,6 +41,8 @@ Si cambias uno de esos archivos sin abrirlo antes (por ejemplo, con `sed`), lee 
   repartirla en procesos, las pruebas con ventanas (`acomodar`, `atajo`, `barra`,
   `cliente_websocket`, `menu_*`, `panel` y `ui_*`) van juntas en uno solo: en
   procesos distintos se taparían entre sí.
+- GitHub corre la suite con cada push (`.github/workflows/pruebas.yml`). Las acciones van fijadas al
+  hash de su commit; al subir una, cambiar también el comentario con la versión.
 - Las pruebas con Ollama real se omiten si está apagado: decirlo al informar.
 - Lo que se deja para después se anota en `docs/pendientes.md`.
 
