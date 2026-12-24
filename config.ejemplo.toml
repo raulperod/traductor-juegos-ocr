@@ -153,6 +153,25 @@ barra = true
 barra_izquierda = 40
 barra_arriba = 40
 
+# Zonas opcionales, en píxeles físicos relativos al monitor de [captura]. Se marcan con
+# el mouse en Ajustes > Pantalla.
+[zona_nombre]
+# Dónde sale el nombre de quien habla. Se lee con cada diálogo nuevo; también le dice al
+# modelo si es "cansado" o "cansada".
+activa = false
+izquierda = 0
+arriba = 0
+ancho = 400
+alto = 60
+
+[zona_opciones]
+# Dónde salen las opciones de respuesta. En automático se revisa cada intervalo_ms.
+activa = false
+izquierda = 0
+arriba = 0
+ancho = 400
+alto = 60
+
 [perfil]
 # Perfil del juego en uso; los ajustes se guardan solos en perfiles/<nombre>.toml.
 # Vacío = sin perfil. Se elige en el menú (arriba de las pestañas). Si lo cambias

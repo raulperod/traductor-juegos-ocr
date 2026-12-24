@@ -79,7 +79,7 @@ def test_cambiar_un_termino_retraduce_solo_las_lineas_que_lo_llevan(ruta, tmp_pa
     class Motor(TraductorOllama):
         llamadas = []
 
-        async def traducir(self, texto, contexto=()):
+        async def traducir(self, texto, contexto=(), hablante=""):
             self.llamadas.append(texto)
             return f"ES:{texto}"
 

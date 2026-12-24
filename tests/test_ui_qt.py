@@ -118,3 +118,20 @@ def test_seleccionar_region_corre_su_propio_bucle_y_devuelve_la_seleccion(app):
     QTimer.singleShot(0, elegir)
     procesar_eventos(1500)
     assert resultados == [QRect(100, 200, 800, 300)]
+
+
+@pytest.mark.parametrize(
+    ("dialogo", "zona", "arriba"),
+    [
+        (QRect(100, 100, 600, 200), None, 306),  # debajo
+        (QRect(100, 800, 600, 200), None, 594),  # encima
+        (QRect(100, 100, 600, 200), QRect(400, 350, 300, 200), 556),  # sin tapar las del juego
+        (QRect(100, 800, 600, 200), QRect(400, 550, 300, 200), 344),
+        (QRect(0, 0, 1920, 1000), None, 880),  # no hay lugar
+    ],
+)
+def test_ubicar_opciones(dialogo, zona, arriba):
+    from traductor.ui.overlay import ubicar_opciones
+
+    lugar = ubicar_opciones(dialogo, zona, 200, QRect(0, 0, 1920, 1080))
+    assert (lugar.top(), lugar.height(), lugar.width()) == (arriba, 200, dialogo.width())

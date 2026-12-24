@@ -12,7 +12,7 @@ class TraductorFalso:
         self.funciona = True
         self.llamadas: list[tuple[str, tuple]] = []
 
-    async def traducir(self, texto, contexto=()):
+    async def traducir(self, texto, contexto=(), hablante=""):
         self.llamadas.append((texto, tuple(contexto)))
         if not self.funciona:
             raise ErrorTraduccion(f"{self.nombre} no responde")
@@ -118,7 +118,7 @@ def test_el_nombre_del_respaldo_se_reconoce(motores):
 def test_traducir_de_nuevo_pasa_por_el_principal_y_cae_al_respaldo(motores):
     principal, _, reloj, combinado = motores
 
-    async def de_nuevo(texto, contexto=()):
+    async def de_nuevo(texto, contexto=(), hablante=""):
         if not principal.funciona:
             raise ErrorTraduccion("no responde")
         return "otra versión"

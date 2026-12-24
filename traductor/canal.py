@@ -9,8 +9,11 @@ que el canal deja en la cola de ese cliente. Mensajes (diccionarios JSON):
      "config_aviso": str|None, "modo": "automatico"|"manual", "leyendo": bool,
      "atajo": str|None}
     {"tipo": "dialogo", "id", "original", "traduccion", "error", "hora", "corregida": bool,
-     "reemplaza": id|None}
+     "hablante", "reemplaza": id|None}
     {"tipo": "traduccion", "id", "traduccion", "error", "corregida": bool}
+    {"tipo": "opciones", "opciones": [{"original", "traduccion", "error"}]}    las opciones de
+                                              respuesta en pantalla; vacío = ya no hay. Al
+                                              suscribirse llega solo si hay
     {"tipo": "aviso_linea", "id", "texto"}    un pedido sobre esa línea no se pudo cumplir;
                                               la línea sigue como estaba
 
@@ -21,7 +24,7 @@ config_error, por qué la última versión no se pudo aplicar; config_aviso, un
 cambio que requiere reiniciar. modo es el de [control]: en "manual" no se
 captura (capturando es false) salvo en una ráfaga a pedido, mientras la cual
 leyendo es true. atajo es el de [control] (la página lo menciona en modo manual).
-corregida: la traducción la escribió el usuario.
+corregida: la traducción la escribió el usuario. hablante: quién lo dice, o vacío.
 
 Del cliente al servidor:
 
@@ -42,7 +45,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from typing import Any
@@ -70,6 +73,7 @@ class Entrada:
     """Motivo por el que no se pudo traducir, si falló."""
     corregida: bool = False
     """La traducción la escribió el usuario."""
+    hablante: str = ""
 
 
 class CanalDialogos:
@@ -78,6 +82,7 @@ class CanalDialogos:
         self._obtener_hora = obtener_hora
         self._entradas: deque[Entrada] = deque(maxlen=limite)
         self._siguiente_id = 1
+        self._opciones: list[Mensaje] = []
         # Traducción y corregida de las líneas a las que se les pidió otra versión.
         self._anteriores: dict[int, tuple[str | None, bool]] = {}
         self._clientes: set[asyncio.Queue[Mensaje]] = set()
@@ -119,18 +124,24 @@ class CanalDialogos:
                 "limite": self.limite,
             }
         )
+        if self._opciones:
+            cola.put_nowait(self._mensaje_opciones())
         self._clientes.add(cola)
         return cola
 
     def desuscribir(self, cola: asyncio.Queue[Mensaje]) -> None:
         self._clientes.discard(cola)
 
-    def publicar_dialogo(self, original: str, amplia_anterior: bool = False) -> Entrada:
+    def publicar_dialogo(
+        self, original: str, amplia_anterior: bool = False, hablante: str = ""
+    ) -> Entrada:
         """Agrega un diálogo sin traducir. Si amplía al anterior, lo reemplaza."""
         reemplaza = None
         if amplia_anterior and self._entradas:
             reemplaza = self._entradas.pop().id
-        entrada = Entrada(id=self._siguiente_id, original=original, hora=self._obtener_hora())
+        entrada = Entrada(
+            id=self._siguiente_id, original=original, hora=self._obtener_hora(), hablante=hablante
+        )
         self._siguiente_id += 1
         self._entradas.append(entrada)
         # El mensaje "dialogo" ya implica que está visible; no hace falta difundir el estado.
@@ -175,6 +186,38 @@ class CanalDialogos:
             return False
         self._cambiar(entrada, traduccion, error, corregida)
         return True
+
+    def publicar_opciones(self, textos: Sequence[str]) -> None:
+        """Las opciones que hay ahora en pantalla; las que ya estaban conservan su traducción."""
+        if list(textos) == [opcion["original"] for opcion in self._opciones]:
+            return
+        conocidas = {opcion["original"]: opcion for opcion in self._opciones}
+        self._opciones = [
+            dict(conocidas.get(texto, {"original": texto, "traduccion": None, "error": None}))
+            for texto in textos
+        ]
+        self._difundir(self._mensaje_opciones())
+
+    def opcion_pendiente(self) -> str | None:
+        """La primera opción sin traducir."""
+        return next(
+            (o["original"] for o in self._opciones if o["traduccion"] is None and o["error"] is None), None
+        )
+
+    def traducir_opcion(self, original: str, traduccion: str | None, error: str | None = None) -> None:
+        """Se ignora si esa opción ya no está."""
+        cambiadas = [opcion for opcion in self._opciones if opcion["original"] == original]
+        for opcion in cambiadas:
+            opcion.update(traduccion=traduccion, error=error)
+        if cambiadas:
+            self._difundir(self._mensaje_opciones())
+
+    def _mensaje_opciones(self) -> Mensaje:
+        return {"tipo": "opciones", "opciones": [dict(opcion) for opcion in self._opciones]}
+
+    def hablante_de(self, id_entrada: int) -> str:
+        entrada = self._buscar(id_entrada)
+        return "" if entrada is None else entrada.hablante
 
     def original_de(self, id_entrada: int) -> str | None:
         entrada = self._buscar(id_entrada)

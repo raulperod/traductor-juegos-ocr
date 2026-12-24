@@ -23,7 +23,7 @@ from traductor.ui.menu.traduccion import PestanaTraduccion, TrabajadorPrueba  # 
 class TraductorFalso:
     nombre = "falso"
 
-    async def traducir(self, texto, contexto=()):
+    async def traducir(self, texto, contexto=(), hablante=""):
         return f"«{texto}» traducido"
 
 

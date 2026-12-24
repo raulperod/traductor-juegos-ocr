@@ -28,6 +28,7 @@ from traductor.traduccion.ollama import (
     instalar_hy_mt,
     limpiar_respuesta,
     modelo_hy_mt_a_instalar,
+    quitar_hablante,
     usa_formato_hy_mt,
 )
 
@@ -566,3 +567,23 @@ def test_con_hy_mt_los_terminos_van_como_turnos_y_en_el_pedido(falso):
     assert mensajes[4]["content"].startswith("Refer to the translation below:\nWhiterun translates to Carrera Blanca\n\n")
     assert mensajes[4]["content"].endswith("Whiterun burns")
     assert "Refer to" not in mensajes_con_glosario(falso, "hy-mt2:1.8b", "Hello")[-1]["content"]
+
+
+@pytest.mark.parametrize(
+    ("traduccion", "original", "esperada"),
+    [
+        ("Triss: Estoy cansada.", "I'm tired.", "Estoy cansada."),
+        ("Tía Beth: Mira: ahí.", "Look: there.", "Mira: ahí."),
+        ("Mira: ahí.", "Look: there.", "Mira: ahí."),  # no puso el nombre
+        ("Estoy cansada.", "I'm tired.", "Estoy cansada."),
+    ],
+)
+def test_quitar_hablante(traduccion, original, esperada):
+    assert quitar_hablante(traduccion, original) == esperada
+
+
+def test_quien_habla_va_en_el_pedido_y_en_la_clave():
+    assert armar_mensajes_hy_mt("Hi.", (), "x", hablante="Triss")[-1]["content"].endswith("Triss: Hi.")
+    assert "Triss" in armar_mensajes("Hi.", (), "x", hablante="Triss")[-1]["content"]
+    traductor = TraductorOllama("http://x", "gemma2:9b", "x", 0.0, 5.0)
+    assert traductor.clave_cache("Hi.", "Triss") != traductor.clave_cache("Hi.")

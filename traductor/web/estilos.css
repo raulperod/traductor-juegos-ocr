@@ -344,6 +344,58 @@ main {
   overflow-wrap: anywhere;
 }
 
+.traduccion[data-hablante]::before {
+  content: attr(data-hablante);
+  display: block;
+  margin-bottom: 0.25em;
+  font-family: var(--ui);
+  font-size: max(0.55em, 0.85rem);
+  font-style: normal;
+  letter-spacing: 0.03em;
+  color: var(--ambar);
+}
+
+/* ---------- Opciones de respuesta ---------- */
+
+.opciones {
+  margin-top: 1rem;
+  padding: 0 clamp(1.4rem, 4vw, 3rem);
+}
+
+.opciones h2 {
+  margin: 0 0 0.5rem;
+  font-family: var(--ui);
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--papel-tenue);
+}
+
+.opciones ol {
+  margin: 0;
+  padding-left: 1.6rem;
+  font-family: var(--serif-texto);
+  font-size: calc(1.25rem * var(--escala));
+  line-height: 1.4;
+}
+
+.opciones li + li {
+  margin-top: 0.5rem;
+}
+
+.opciones li::marker {
+  font-family: var(--ui);
+  color: var(--ambar);
+}
+
+.opciones .original {
+  margin: 0.1rem 0 0;
+  font-size: calc(0.8rem * var(--escala));
+}
+
+.opciones .original::before {
+  display: none;
+}
+
 .traduccion[data-pendiente] {
   font-style: italic;
   color: var(--papel-tenue);

@@ -13,7 +13,7 @@ paths:
   va en `asyncio.to_thread` para no bloquear el bucle ni el servidor. La caché
   SQLite se usa desde un hilo a la vez (`check_same_thread=False`: al recargar
   se crea en otro hilo).
-- **Clave de la caché**: `clave_cache(texto)` del motor o, si no tiene, su `nombre`. La de
+- **Clave de la caché**: `clave_cache(texto, hablante)` del motor o, si no tiene, su `nombre`. La de
   Ollama agrega los términos del glosario que lleva la línea (cambiar uno retraduce solo
   esas líneas) y la variante si no es `VARIANTE_DE_FABRICA`: lo guardado antes de distinguirla vale
   como de esa. Si cambia la variante de la plantilla, no cambiar la constante sin migrar.
@@ -22,6 +22,10 @@ paths:
   aparecen en la línea; uno con mayúscula es un nombre ("Ash" no es "ash"). A Hy-MT
   van dos veces, como turnos anteriores y con el formato oficial de Tencent: medido con varios
   términos por línea, hy-mt2 usó 72 de 74 (67 solo con turnos). Argos no lo usa.
+- **Quien habla**: entra en el pedido y en la clave de la caché. En primera persona decide el
+  género. Medido con 5 líneas de mujeres: qwen3.5:9b pasó de 1 a 5 con una instrucción aparte. A
+  Hy-MT va como en un guion ("Triss: …"), y `quitar_hablante` lo quita de la respuesta: hy-mt2
+  pasó de 0 a 4, y hy-mt3:7b, de 0 a 6 de 6. Las opciones no lo llevan: las dice el jugador.
 - **Correcciones del usuario** (`correcciones.py`): tabla aparte en el archivo de la caché.
   Las consulta el servidor antes del traductor, así ganan con cualquier motor y sin caché.
 - **Traducir otra vez**: `traducir_de_nuevo()` es opcional en un motor (`base.py`). Medido:

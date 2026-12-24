@@ -14,6 +14,7 @@ from __future__ import annotations
 import ctypes
 import json
 import queue
+from dataclasses import replace
 
 from PySide6.QtCore import QPointF, QRect, QRectF, Qt, QThread, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPixmap, QPolygonF
@@ -31,6 +32,9 @@ ESPERA_RECONEXION_MAXIMA_S = 5.0
 # Cada cuánto se deja de esperar mensajes para mandar los pedidos del panel.
 ESPERA_RECEPCION_S = 0.1
 ESCALA_MINIMA_LETRA = 0.5  # si el texto no entra, la letra se reduce hasta la mitad
+ESCALA_NOMBRE = 0.65
+ESCALA_OPCIONES = 0.75
+SEPARACION_OPCIONES = 6  # píxeles lógicos entre el overlay y las opciones
 DESPLAZAMIENTO_SOMBRA_PX = 2  # píxeles físicos
 
 COLOR_FONDO = QColor(14, 13, 11)
@@ -129,6 +133,12 @@ def dibujar_overlay(
 
     margen = max(12, round(area.height() * 0.08))
     interior = area.adjusted(margen + 6, margen, -margen, -margen)
+    if vista.hablante:
+        fuente_nombre = _fuente_traduccion(config, ESCALA_NOMBRE)
+        alto_nombre = QFontMetrics(fuente_nombre).height()
+        zona_nombre = QRect(interior.left(), interior.top(), interior.width(), alto_nombre)
+        _dibujar_texto(pintor, zona_nombre, vista.hablante, fuente_nombre, COLOR_AMBAR, escala)
+        interior.setTop(interior.top() + alto_nombre)
     if vista.pendiente:
         _dibujar_texto(pintor, interior, "…", _fuente_traduccion(config, 1.0), COLOR_TENUE, escala)
         return
@@ -147,6 +157,40 @@ def dibujar_overlay(
             interior.left(), arriba + alto_traduccion + separacion, interior.width(), alto_original
         )
         _dibujar_texto(pintor, zona_original, original, _fuente_original(fuente), COLOR_TENUE, escala)
+
+
+def config_de_opciones(config: ConfigOverlay) -> ConfigOverlay:
+    """Letra más chica que la del diálogo y sin el original."""
+    letra = max(10, round(config.tamano_letra * ESCALA_OPCIONES))
+    return replace(config, tamano_letra=letra, mostrar_original=False)
+
+
+def alto_de_opciones(vista: Vista, ancho: int, config: ConfigOverlay) -> int:
+    """El alto que necesita la lista con ese ancho (config ya es la de las opciones). El margen
+    es el mínimo de dibujar_overlay, o su 8 % si la lista es alta."""
+    fuente = QFontMetrics(_fuente_traduccion(config, 1.0))
+    texto = fuente.boundingRect(QRect(0, 0, ancho - 42, 10_000), Qt.TextFlag.TextWordWrap, vista.traduccion)
+    return max(texto.height() + 26, round(texto.height() / 0.82))
+
+
+def ubicar_opciones(dialogo: QRect, zona: QRect | None, alto: int, pantalla: QRect) -> QRect:
+    """Debajo del overlay del diálogo o, si no cabe o taparía las opciones del juego, encima.
+    Si ninguna sirve, debajo sin salirse de la pantalla."""
+    debajo = QRect(dialogo.left(), dialogo.top() + dialogo.height() + SEPARACION_OPCIONES, dialogo.width(), alto)
+    encima = QRect(dialogo.left(), dialogo.top() - SEPARACION_OPCIONES - alto, dialogo.width(), alto)
+    lados = [debajo, encima]
+    if zona is not None:
+        # Junto a las opciones del juego, si el diálogo no deja lugar.
+        lados += [
+            QRect(dialogo.left(), zona.top() - SEPARACION_OPCIONES - alto, dialogo.width(), alto),
+            QRect(dialogo.left(), zona.top() + zona.height() + SEPARACION_OPCIONES, dialogo.width(), alto),
+        ]
+    for lugar in lados:
+        tapa = lugar.intersects(dialogo) or (zona is not None and lugar.intersects(zona))
+        if pantalla.contains(lugar) and not tapa:
+            return lugar
+    debajo.moveTop(max(pantalla.top(), min(debajo.top(), pantalla.top() + pantalla.height() - alto)))
+    return debajo
 
 
 def _ajustar_fuente(

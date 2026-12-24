@@ -66,6 +66,7 @@ INSTRUCCIONES = (
 ENCABEZADO_CONTEXTO = "Previous lines (context only):"
 ENCABEZADO_GLOSARIO = "Glossary (always use these translations, adapting gender and number):"
 ENCABEZADO_LINEA = "Translate this line:"
+HABLANTE = "Speaker of the line (do not translate or include): {hablante}"
 
 # Hy-MT2 (Tencent): modelo de traducción liviano. Medido en una RTX 4070 (12 GB) frente a gemma2:9b:
 # un tercio de la memoria de video (~2.3 GB), la mitad del tiempo por línea y algo menos
@@ -162,13 +163,15 @@ class TraductorOllama:
         self._cerrojo = threading.Lock()
         self._carga: threading.Thread | None = None
 
-    def clave_cache(self, texto: str) -> str:
-        """Lo que decide la traducción de esta línea además del texto: modelo, variante y
-        los términos del glosario que lleva. Lo guardado antes de distinguir la variante
+    def clave_cache(self, texto: str, hablante: str = "") -> str:
+        """Lo que decide la traducción de esta línea además del texto: modelo, variante,
+        quien la dice y los términos del glosario que lleva. Lo guardado antes de distinguir la variante
         queda como de la de fábrica."""
         clave = self.nombre
         if self._variante != VARIANTE_DE_FABRICA:
             clave += f"|{self._variante}"
+        if hablante:
+            clave += f"|dice:{hablante}"
         terminos = self._terminos(texto)
         if terminos:
             clave += f"|glosario:{json.dumps(terminos, ensure_ascii=False)}"
@@ -177,19 +180,30 @@ class TraductorOllama:
     def _terminos(self, texto: str) -> dict[str, str]:
         return self._glosario.en(texto) if self._glosario is not None else {}
 
-    async def traducir(self, texto: str, contexto: Sequence[LineaContexto] = ()) -> str:
-        return await self._traducir(texto, contexto, {"temperature": self._temperatura})
+    async def traducir(
+        self, texto: str, contexto: Sequence[LineaContexto] = (), hablante: str = ""
+    ) -> str:
+        return await self._traducir(
+            texto, contexto, hablante, {"temperature": self._temperatura}
+        )
 
-    async def traducir_de_nuevo(self, texto: str, contexto: Sequence[LineaContexto] = ()) -> str:
+    async def traducir_de_nuevo(
+        self, texto: str, contexto: Sequence[LineaContexto] = (), hablante: str = ""
+    ) -> str:
         """Otra versión de una línea ya traducida, con más variación."""
         return await self._traducir(
             texto,
             contexto,
+            hablante,
             {"temperature": max(self._temperatura, TEMPERATURA_DE_NUEVO), "top_p": TOP_P_DE_NUEVO},
         )
 
     async def _traducir(
-        self, texto: str, contexto: Sequence[LineaContexto], muestreo: dict[str, float]
+        self,
+        texto: str,
+        contexto: Sequence[LineaContexto],
+        hablante: str,
+        muestreo: dict[str, float],
     ) -> str:
         if not texto.strip():
             return ""
@@ -202,7 +216,9 @@ class TraductorOllama:
             raise ErrorTraduccion(f"Ollama está cargando {self.modelo} en memoria")
         cuerpo = {
             "model": self.modelo,
-            "messages": self._armar_mensajes(texto, contexto, self._variante, self._terminos(texto)),
+            "messages": self._armar_mensajes(
+                texto, contexto, self._variante, self._terminos(texto), hablante
+            ),
             "stream": False,
             # Los modelos que razonan (qwen3.5) gastaban MAXIMO_TOKENS_RESPUESTA en el
             # razonamiento y devolvían la traducción vacía. Los demás lo ignoran.
@@ -214,6 +230,8 @@ class TraductorOllama:
             self._pedir, "/api/chat", cuerpo, self._tiempo_espera_s
         )
         traduccion = limpiar_respuesta(str(respuesta.get("message", {}).get("content", "")))
+        if hablante and usa_formato_hy_mt(self.modelo):
+            traduccion = quitar_hablante(traduccion, texto)
         if not traduccion:
             raise ErrorTraduccion("Ollama devolvió una respuesta vacía")
         return traduccion
@@ -305,6 +323,7 @@ def armar_mensajes(
     contexto: Sequence[LineaContexto],
     variante: str,
     terminos: Mapping[str, str] = MappingProxyType({}),
+    hablante: str = "",
 ) -> list[dict[str, str]]:
     partes = []
     if contexto:
@@ -314,6 +333,9 @@ def armar_mensajes(
     if terminos:
         partes.append(ENCABEZADO_GLOSARIO)
         partes.extend(f"{termino} = {valor}" for termino, valor in terminos.items())
+        partes.append("")
+    if hablante:
+        partes.append(HABLANTE.format(hablante=hablante))
         partes.append("")
     partes.append(ENCABEZADO_LINEA)
     partes.append(texto)
@@ -333,6 +355,7 @@ def armar_mensajes_hy_mt(
     contexto: Sequence[LineaContexto],
     variante: str,
     terminos: Mapping[str, str] = MappingProxyType({}),
+    hablante: str = "",
 ) -> list[dict[str, str]]:
     """Cada línea con el pedido oficial de Tencent y el contexto como turnos anteriores.
 
@@ -340,18 +363,31 @@ def armar_mensajes_hy_mt(
     1.8B: traducía la consigna entera, con el contexto, en lugar de la línea. Los
     términos del glosario van dos veces, como turnos justo antes de la línea y en el pedido:
     así usa 72 de 74; solo como turnos, 67, y solo en el pedido ignoraba más de la mitad.
+
+    Quien habla va como en un guion ("Triss: I'm tired."), y después se quita. Con 16 líneas
+    en primera persona, hy-mt2 acertó el género de las mujeres en 4 de 5 (0 sin el nombre,
+    1 dicho aparte), y hy-mt3:7b, en 6 de 6 (0 y 3).
     """
     mensajes = []
     turnos = [*contexto, *(LineaContexto(termino, valor) for termino, valor in terminos.items())]
     for linea in turnos:
         mensajes.append({"role": "user", "content": PEDIDO_HY_MT.format(variante=variante, texto=linea.original)})
         mensajes.append({"role": "assistant", "content": linea.traduccion})
-    pedido = PEDIDO_HY_MT.format(variante=variante, texto=texto)
+    dicho = f"{hablante}: {texto}" if hablante else texto
+    pedido = PEDIDO_HY_MT.format(variante=variante, texto=dicho)
     if terminos:
         lista = "\n".join(f"{termino} translates to {valor}" for termino, valor in terminos.items())
         pedido = TERMINOS_HY_MT.format(terminos=lista) + pedido
     mensajes.append({"role": "user", "content": pedido})
     return mensajes
+
+
+def quitar_hablante(traduccion: str, original: str) -> str:
+    """Quita el "Nombre: " del principio, que el modelo puede haber traducido ("Tía Beth: ").
+    Si no hay más dos puntos que en el original, no lo puso y no se quita nada."""
+    if traduccion.count(":") <= original.count(":"):
+        return traduccion
+    return traduccion.split(":", 1)[1].strip() or traduccion
 
 
 def comando_para_instalar(modelo: str) -> str:

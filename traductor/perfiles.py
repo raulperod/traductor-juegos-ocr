@@ -32,6 +32,7 @@ from traductor.configuracion import (
 
 __all__ = [
     "SECCIONES_FUERA_DE_PERFIL",
+    "ZONAS_APAGADAS",
     "borrar_perfil",
     "carpeta_de_perfiles",
     "existe_perfil",
@@ -43,6 +44,8 @@ __all__ = [
     "validar_nombre",
 ]
 
+ZONAS_APAGADAS = {"zona_nombre": {"activa": False}, "zona_opciones": {"activa": False}}
+"""Lo que falta en un perfil anterior a las zonas: sin esto quedarían las del otro juego."""
 SECCIONES_FUERA_DE_PERFIL = frozenset({"servidor", "perfil"})
 ENCABEZADO = '# Perfil "{nombre}" del traductor. Lo escribe el panel. Para cambiarlo, actívalo y cambia los ajustes.\n'
 

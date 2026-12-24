@@ -21,6 +21,10 @@ from traductor.preprocesado import preprocesar
 from traductor.traduccion.base import LineaContexto, Traductor
 from traductor.traduccion.correcciones import Correcciones
 
+ACUERDO_MINIMO_NOMBRE = 0.2
+"""Parecido medio con las demás lecturas para aceptar un nombre. Medido con 8 fondos y dos
+tamaños: por debajo casi todos estaban mal leídos, y es mejor ninguno que uno roto."""
+LARGO_MAXIMO_NOMBRE = 40
 LARGO_TROZO = 400
 """Más largo, la traducción no entraría en la respuesta máxima que se le pide a Ollama."""
 RENGLON_CORTO = 0.6
@@ -36,15 +40,69 @@ async def leer_zona(
     cancelada: Callable[[], bool] = lambda: False,
 ) -> tuple[str, ...]:
     """Las líneas de la mejor lectura; vacío si no hay texto."""
+    lecturas = await _leer_varias(imagen, motor, actual, cancelada)
+    if not lecturas:
+        return ()
+    palabras = [Counter(" ".join(lineas).split()) for lineas in lecturas]
+    puntos = [sum(_en_comun(propias, otras) for otras in palabras) for propias in palabras]
+    return lecturas[max(range(len(lecturas)), key=puntos.__getitem__)]
+
+
+async def leer_nombre(imagen: np.ndarray, motor: MotorOCR, actual: ConfigPreprocesado) -> str:
+    """El nombre de quien habla; vacío si no hay o si las lecturas no se ponen de acuerdo."""
+    nombres = [
+        limpiar_nombre(" ".join(lineas)) for lineas in await _leer_varias(imagen, motor, actual)
+    ]
+    palabras = [Counter(nombre.casefold().split()) for nombre in nombres]
+    puntos = [
+        (sum(_en_comun(propias, otras) for otras in palabras) - 1) / (len(palabras) - 1)
+        for propias in palabras
+    ]
+    mejor = max(range(len(nombres)), key=puntos.__getitem__)
+    return nombres[mejor] if puntos[mejor] >= ACUERDO_MINIMO_NOMBRE else ""
+
+
+def limpiar_nombre(texto: str) -> str:
+    """Sin los signos de alrededor ("Triss:", "[Geralt]"); vacío si no parece un nombre."""
+    nombre = re.sub(r"^\W+|[^\w.]+$", "", " ".join(texto.split()))
+    letras = sum(caracter.isalpha() for caracter in nombre)
+    return nombre if letras >= 2 and len(nombre) <= LARGO_MAXIMO_NOMBRE else ""
+
+
+_MARCA_DE_OPCION = re.compile(r"^\s*(?:\(?[\dl]{1,2}[.)\]:]|\(?[A-Da-d][.)]|[•·▪►▶>»*–—-])\s+")
+"""Número, letra, viñeta o cursor delante de una opción ("l." es un "1." mal leído)."""
+
+
+def separar_opciones(lineas: Sequence[str]) -> tuple[str, ...]:
+    """Una por opción, sin su número. Si varias están marcadas, lo que no lleva marca
+    continúa la anterior; si no, continúa lo que empieza en minúscula."""
+    marcadas = [bool(_MARCA_DE_OPCION.match(linea)) for linea in lineas]
+    con_marcas = sum(marcadas) >= 2
+    opciones: list[str] = []
+    for linea, marcada in zip(lineas, marcadas):
+        texto = _MARCA_DE_OPCION.sub("", linea).strip()
+        continua = not marcada if con_marcas else texto[:1].islower()
+        if opciones and continua:
+            opciones[-1] += f" {texto}"
+        elif texto:
+            opciones.append(texto)
+    return tuple(opciones)
+
+
+async def _leer_varias(
+    imagen: np.ndarray,
+    motor: MotorOCR,
+    actual: ConfigPreprocesado,
+    cancelada: Callable[[], bool] = lambda: False,
+) -> list[tuple[str, ...]]:
+    """Una lectura con cada combinación de ajustes; vacío si se canceló."""
     alto, ancho = imagen.shape[:2]
     lecturas: list[tuple[str, ...]] = []
     for candidata in combinaciones(actual, ancho, alto):
         if cancelada():
-            return ()
+            return []
         lecturas.append((await motor.reconocer(preprocesar(imagen, candidata))).lineas)
-    palabras = [Counter(" ".join(lineas).split()) for lineas in lecturas]
-    puntos = [sum(_en_comun(propias, otras) for otras in palabras) for propias in palabras]
-    return lecturas[max(range(len(lecturas)), key=puntos.__getitem__)]
+    return lecturas
 
 
 def _en_comun(a: Counter[str], b: Counter[str]) -> float:

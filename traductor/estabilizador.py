@@ -38,6 +38,8 @@ class Dialogo:
     de frase) o es casi igual pero con otra palabra."""
     instante: float
     """Momento de la emisión, según el reloj del estabilizador."""
+    hablante: str = ""
+    """Quién lo dice, si hay una zona para el nombre y se pudo leer."""
 
 
 @dataclass(frozen=True)
@@ -45,6 +47,13 @@ class FinDialogo:
     """La región lleva tiempo_estable_s sin texto: el diálogo mostrado se cerró."""
 
     instante: float
+
+
+@dataclass(frozen=True)
+class Opciones:
+    """Las opciones de respuesta en pantalla cambiaron; vacío = ya no hay."""
+
+    textos: tuple[str, ...]
 
 
 def normalizar(lineas: Sequence[str]) -> str:
@@ -242,3 +251,11 @@ class EstabilizadorTexto:
     def _se_parece_al_ultimo(self, texto: str) -> bool:
         ultimo = self._ultimo_emitido
         return ultimo is not None and similitud(texto, ultimo) >= self.similitud_repetida
+
+
+class EstabilizadorOpciones(EstabilizadorTexto):
+    """Para la lista de opciones: si el juego quita la última, lo que queda es el principio
+    de lo anterior, pero no un fragmento a medio leer."""
+
+    def _repite_ultimo(self, texto: str) -> bool:
+        return self._ultimo_emitido is not None and misma_lectura(texto, self._ultimo_emitido)

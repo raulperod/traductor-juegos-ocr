@@ -40,6 +40,7 @@ from traductor import asociaciones, perfiles
 from traductor.configuracion import (
     ConfigCaptura,
     Configuracion,
+    ConfigZona,
     ErrorConfiguracion,
     cargar_configuracion,
     cargar_configuracion_desde_texto,
@@ -70,9 +71,12 @@ from traductor.ui.modelo_overlay import (
 from traductor.ui.overlay import (
     ClienteWebSocket,
     VentanaOverlay,
+    alto_de_opciones,
+    config_de_opciones,
     crear_icono,
     excluir_de_captura,
     rectangulo_logico,
+    ubicar_opciones,
 )
 from traductor.ui.pantallas import pantalla_del_monitor
 from traductor.ui.selector_region import seleccionar_region
@@ -81,6 +85,10 @@ from traductor.ui.ventanas import ventana_al_frente as leer_ventana_al_frente
 from traductor.vigilancia import VigilanteConfiguracion
 
 INTERVALO_VIGILANCIA_MS = 500
+INSTRUCCIONES_ZONA = {
+    "zona_nombre": "Arrastra para marcar dónde sale el nombre  ·  Enter guarda  ·  Esc cancela",
+    "zona_opciones": "Arrastra para marcar todo el espacio de las opciones  ·  Enter guarda  ·  Esc cancela",
+}
 NOMBRE_CANDADO = "traductor_panel.lock"
 
 
@@ -141,7 +149,9 @@ class AppPanel(QObject):
                 '2004 o posterior). No se mostrará con posicion = "sobre_region", porque el '
                 "OCR leería la traducción."
             )
-        self.overlay.setVisible(self._overlay_visible(config))
+        self.overlay_opciones = VentanaOverlay(geometria, escala, config_de_opciones(config.overlay))
+        self._opciones_excluidas = excluir_de_captura(self.overlay_opciones)
+        self._ver_overlay(self._overlay_visible(config))
 
         self._crear_menu(config)
         self._crear_icono()
@@ -209,7 +219,8 @@ class AppPanel(QObject):
             calcular_rectangulo(config.captura, monitor, config.overlay), monitor
         )
         self.overlay.aplicar(geometria, escala, config.overlay)
-        self.overlay.setVisible(self._overlay_visible(config))
+        self._mostrar_opciones()
+        self._ver_overlay(self._overlay_visible(config))
         self._aplicar_barra(config, monitor)
 
     def _aplicar_barra(self, config: Configuracion, monitor: Monitor) -> None:
@@ -231,6 +242,32 @@ class AppPanel(QObject):
             escala,
         )
         self.barra.setVisible(control.barra and not self._overlay_suspendido)
+
+    def _ver_overlay(self, visible: bool) -> None:
+        self.overlay.setVisible(visible)
+        self.overlay_opciones.setVisible(visible and self._opciones_excluidas)
+
+    def _mostrar_opciones(self) -> None:
+        """Las opciones de respuesta, en su ventana junto al overlay del diálogo."""
+        vista = self._estado.opciones
+        self.overlay_opciones.mostrar(vista)
+        if vista is None:
+            return
+        try:
+            monitor = self._buscar_monitor(self.config.captura.monitor)
+        except ErrorCaptura:
+            return
+        dialogo, zona = self.overlay.geometry(), self.config.zona_opciones
+        config = config_de_opciones(self.config.overlay)
+        lugar = None
+        if zona.activa:
+            lugar, _ = rectangulo_logico(
+                Rectangulo(zona.izquierda, zona.arriba, zona.ancho, zona.alto), monitor
+            )
+        pantalla = pantalla_del_monitor(monitor)
+        alto = min(alto_de_opciones(vista, dialogo.width(), config), pantalla.geometry().height())
+        geometria = ubicar_opciones(dialogo, lugar, alto, pantalla.geometry())
+        self.overlay_opciones.aplicar(geometria, pantalla.devicePixelRatio(), config)
 
     def _reubicar_barra(self) -> None:
         try:
@@ -394,7 +431,7 @@ class AppPanel(QObject):
                 perfiles.guardar_perfil(
                     self.carpeta_perfiles, actual.perfil.activo, perfiles.secciones_de_perfil(texto)
                 )
-            valores = perfiles.leer_perfil(self.carpeta_perfiles, nombre) if nombre else {}
+            valores = self._valores_de_perfil(nombre) if nombre else {}
             # Una sola escritura, validada entera: un valor inválido no cambia nada.
             self._escribir_config({**valores, "perfil": {"activo": nombre or ""}})
             self._activo_conocido = nombre or ""
@@ -519,7 +556,7 @@ class AppPanel(QObject):
             return False
         self._activo_conocido = activo
         try:
-            self._escribir_config(perfiles.leer_perfil(self.carpeta_perfiles, activo))
+            self._escribir_config(self._valores_de_perfil(activo))
             nueva = self._leer_configuracion()
         except ErrorConfiguracion as error:
             self._avisar_perfil(f"No se pudo cargar el perfil «{activo}»: {error}")
@@ -529,6 +566,9 @@ class AppPanel(QObject):
         finally:
             self._emitir_perfiles()
         return True
+
+    def _valores_de_perfil(self, nombre: str) -> dict:
+        return perfiles.ZONAS_APAGADAS | perfiles.leer_perfil(self.carpeta_perfiles, nombre)
 
     def _avisar_perfil(self, mensaje: str | None) -> None:
         self.ventana_ajustes.mostrar_aviso_perfil(mensaje)
@@ -589,6 +629,7 @@ class AppPanel(QObject):
         self.pestana_pantalla.vista_previa.connect(self._aplicar_vista_previa)
         self.pestana_pantalla.elegir_sobre_captura_pedido.connect(self.elegir_sobre_captura)
         self.pestana_pantalla.acomodar_pedido.connect(self.acomodar)
+        self.pestana_pantalla.marcar_zona_pedido.connect(self.marcar_zona)
         self.modo_acomodar: ModoAcomodar | None = None
         self._ajustes_visibles_al_acomodar = False
         self.configuracion_cambiada.connect(
@@ -623,7 +664,7 @@ class AppPanel(QObject):
         modo = ModoAcomodar(self.config, monitor, vista, self.escritor)
         self._ajustes_visibles_al_acomodar = self.ventana_ajustes.isVisible()
         self._overlay_suspendido = True
-        self.overlay.hide()
+        self._ver_overlay(False)
         self.barra.hide()
         self.ventana_ajustes.hide()  # no tapar los marcos
         if not modo.abrir():
@@ -644,7 +685,7 @@ class AppPanel(QObject):
             self.pestana_pantalla.cargar(modo.config_resultante)
             self.aplicar_configuracion(modo.config_resultante)
         self._overlay_suspendido = False
-        self.overlay.setVisible(self._overlay_visible(self.config))
+        self._ver_overlay(self._overlay_visible(self.config))
         self.barra.setVisible(self.config.control.barra)
         if self._ajustes_visibles_al_acomodar:
             self.ventana_ajustes.show()
@@ -654,7 +695,7 @@ class AppPanel(QObject):
         """Oculta las ventanas del panel mientras se marca sobre la captura congelada."""
         ajustes_visibles = self.ventana_ajustes.isVisible()
         self._overlay_suspendido = True
-        self.overlay.hide()
+        self._ver_overlay(False)
         self.barra.hide()
         self.ventana_ajustes.hide()
         try:
@@ -663,7 +704,7 @@ class AppPanel(QObject):
             self._informar_error(str(error))
         finally:
             self._overlay_suspendido = False
-            self.overlay.setVisible(self._overlay_visible(self.config))
+            self._ver_overlay(self._overlay_visible(self.config))
             self.barra.setVisible(self.config.control.barra)
             if ajustes_visibles:
                 self.ventana_ajustes.show()
@@ -690,6 +731,25 @@ class AppPanel(QObject):
                 nueva = replace(self.config, captura=region)
                 self.pestana_pantalla.cargar(nueva)  # solo esta pestaña (ver _al_terminar_acomodar)
                 self.aplicar_configuracion(nueva)
+
+    def marcar_zona(self, seccion: str) -> None:
+        """Congela el monitor y deja marcar una zona opcional (el nombre o las opciones)."""
+        with self._pantalla_libre():
+            monitor, captura = capturar_monitor(self.config.captura.monitor)
+            actual = getattr(self.config, seccion)
+            inicial = QRect(actual.izquierda, actual.arriba, actual.ancho, actual.alto)
+            seleccion = seleccionar_region(
+                captura, monitor, inicial if actual.activa else None, instrucciones=INSTRUCCIONES_ZONA[seccion]
+            )
+            if seleccion is None:
+                return
+            zona = ConfigZona(True, seleccion.x(), seleccion.y(), seleccion.width(), seleccion.height())
+            for clave, valor in asdict(zona).items():
+                self.escritor.cambiar(seccion, clave, valor)
+            self.escritor.escribir_ya()
+            nueva = replace(self.config, **{seccion: zona})
+            self.pestana_pantalla.cargar(nueva)
+            self.aplicar_configuracion(nueva)
 
     # ---- Traducir otra zona ----
 
@@ -734,6 +794,8 @@ class AppPanel(QObject):
     def recibir_mensaje(self, mensaje: dict) -> None:
         self._estado.procesar(mensaje)
         self.overlay.mostrar(self._estado.vista)
+        if mensaje.get("tipo") in ("opciones", "historial"):
+            self._mostrar_opciones()
         if mensaje.get("tipo") == "estado":
             self._leyendo = bool(mensaje.get("leyendo"))
             self._modo_servidor = mensaje.get("modo")
@@ -746,6 +808,7 @@ class AppPanel(QObject):
             self._leyendo = False
             self._modo_servidor = None
         self.overlay.mostrar(self._estado.vista)
+        self._mostrar_opciones()
         self._actualizar_tooltip()
         self._mostrar_estado_barra()
         self.conexion_servidor.emit(conectado)
@@ -816,6 +879,7 @@ class AppPanel(QObject):
 
     def _alternar_overlay(self) -> None:
         self.overlay.alternar()
+        self.overlay_opciones.alternar()
         oculto = self.overlay.oculto_por_usuario
         self._accion_alternar.setText("Mostrar overlay" if oculto else "Ocultar overlay")
         self._actualizar_tooltip()
@@ -839,6 +903,7 @@ class AppPanel(QObject):
         self.escritor.escribir_ya()  # no perder cambios del menú aún sin escribir
         self.ventana_ajustes.close()
         self.overlay.close()
+        self.overlay_opciones.close()
         self.barra.close()
         self.icono.hide()
 

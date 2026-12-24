@@ -37,6 +37,8 @@ captura de pantalla → preprocesado → OCR de Windows → espera a que el text
   arrastrándolo sobre el juego.
 - Elegir entre el modo **automático** (lee la pantalla todo el tiempo) y el **manual**
   (solo traduce cuando presionas un atajo, como F9, y así el juego corre más ligero).
+- Marcar dónde sale el **nombre de quien habla** y dónde las **opciones de respuesta** (Ajustes >
+  Pantalla), para verlos junto a la traducción.
 - Traducir **otra zona** con F10: marcas con el mouse una carta, una misión o la descripción
   de un objeto y la traducción sale al lado.
 - Guardar el **historial de diálogos** de cada juego (apagado de fábrica): se busca, se exporta

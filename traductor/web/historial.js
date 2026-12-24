@@ -121,7 +121,9 @@ function pintarLineas(nuevas) {
     nodo.tabIndex = -1;
     const original = crear("p", "original", linea.original);
     original.lang = "en";
-    nodo.append(crear("span", "hora", hora.slice(0, 5)), crear("p", "traduccion", linea.traduccion), original);
+    const traduccion = crear("p", "traduccion", linea.traduccion);
+    if (linea.hablante) traduccion.dataset.hablante = linea.hablante;
+    nodo.append(crear("span", "hora", hora.slice(0, 5)), traduccion, original);
     if (perfilElegido() === null) nodo.append(crear("p", "nota", nombreDePerfil(linea.perfil)));
     $("lista").append(nodo);
     primera ??= nodo;

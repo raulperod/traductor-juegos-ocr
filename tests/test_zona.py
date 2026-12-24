@@ -8,7 +8,16 @@ import pytest
 from traductor.configuracion import ConfigPreprocesado
 from traductor.ocr import ResultadoOCR
 from traductor.traduccion.correcciones import Correcciones
-from traductor.zona import LARGO_TROZO, leer_zona, partir, separar_bloques, traducir_bloques
+from traductor.zona import (
+    LARGO_TROZO,
+    leer_nombre,
+    leer_zona,
+    limpiar_nombre,
+    partir,
+    separar_bloques,
+    separar_opciones,
+    traducir_bloques,
+)
 
 PREPROCESADO = ConfigPreprocesado(0.25, True, 1.0, "ninguna", 128, False)
 
@@ -68,7 +77,7 @@ class Traductor:
     def __init__(self):
         self.contextos = []
 
-    async def traducir(self, texto, contexto=()):
+    async def traducir(self, texto, contexto=(), hablante=""):
         self.contextos.append([linea.original for linea in contexto])
         return f"ES:{texto}"
 
@@ -102,3 +111,48 @@ def test_se_puede_cancelar_entre_bloques(tmp_path):
         )
     )
     assert len(traductor.contextos) == 1
+
+
+# ---- Nombre y opciones ----
+
+
+@pytest.mark.parametrize(
+    ("leido", "nombre"),
+    [("Triss:", "Triss"), ("[ Old Man ]", "Old Man"), ("Dr. K.", "Dr. K."), ("???", ""), ("x", ""), ("a b" * 20, "")],
+)
+def test_limpiar_nombre(leido, nombre):
+    assert limpiar_nombre(leido) == nombre
+
+
+class MotorPorAncho:
+    """Lee según el ancho de la imagen, que cambia con la escala."""
+
+    def __init__(self, leer):
+        self.leer = leer
+
+    async def reconocer(self, imagen):
+        return ResultadoOCR((self.leer(imagen.shape[1]),))
+
+
+def test_leer_nombre_exige_que_varias_lecturas_coincidan():
+    imagen = np.zeros((20, 100, 3), np.uint8)
+    leer = lambda motor: asyncio.run(leer_nombre(imagen, motor, PREPROCESADO))  # noqa: E731
+    assert leer(MotorPorAncho(lambda ancho: "Triss:" if ancho != 75 else "Tr1ss")) == "Triss"
+    vistos = []
+    assert leer(MotorPorAncho(lambda ancho: vistos.append(1) or f"ruido{len(vistos)}")) == ""
+    assert leer(MotorPorAncho(lambda _ancho: "")) == ""
+
+
+@pytest.mark.parametrize(
+    ("lineas", "opciones"),
+    [
+        (("Yes.", "I don't know."), ("Yes.", "I don't know.")),
+        (("Where is the king and", "who took his crown?", "Goodbye."), ("Where is the king and who took his crown?", "Goodbye.")),
+        (("1. Tell me about", "Geralt.", "l. Bad", "3) Bye"), ("Tell me about Geralt.", "Bad", "Bye")),
+        (("> Attack", "Run away"), ("Attack", "Run away")),  # el cursor marca solo la elegida
+        (("• Yes", "• No"), ("Yes", "No")),
+        ((), ()),
+    ],
+)
+def test_separar_opciones(lineas, opciones):
+    assert separar_opciones(lineas) == opciones

@@ -18,7 +18,8 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import AsyncIterator, Callable
+import sys
+from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import aclosing, asynccontextmanager
 from dataclasses import asdict, dataclass, field
 from datetime import date
@@ -44,11 +45,12 @@ from traductor.en_vivo import (
     modelo_ollama_a_liberar,
     secciones_cambiadas,
 )
-from traductor.estabilizador import Dialogo, FinDialogo
+from traductor.estabilizador import Dialogo, FinDialogo, Opciones
 from traductor.historial import LINEAS_POR_PAGINA, ErrorHistorial, Historial, a_csv, a_texto
 from traductor.traduccion import crear_traductor, crear_traductor_ollama, liberar_modelo_ollama
 from traductor.traduccion.base import ErrorTraduccion, LineaContexto, Traductor, traducir_de_nuevo
 from traductor.traduccion.correcciones import Correcciones
+from traductor.traduccion.glosario import Glosario
 from traductor.vigilancia import VigilanteConfiguracion
 
 CARPETA_WEB = Path(__file__).resolve().parent / "web"
@@ -58,8 +60,11 @@ LARGO_MAXIMO_CORRECCION = 5000
 INTENTOS_OTRA_VEZ = 3
 """Aun con más variación, un modelo puede repetir la traducción que ya había dado."""
 AVISO_SERVIDOR = "Los cambios de [servidor] se aplican al reiniciar"
-SECCIONES_CAPTURA = frozenset({"captura", "preprocesado", "bucle", "ocr"})
+SECCIONES_CAPTURA = frozenset({"captura", "zona_nombre", "zona_opciones", "preprocesado", "bucle", "ocr"})
 SECCIONES_TRADUCCION = frozenset({"traduccion", "ollama", "argos", "perfil"})  # perfil: su glosario
+
+Pendientes = asyncio.Queue[int | None]
+"""Ids de diálogos por traducir; None = hay opciones de respuesta por traducir."""
 
 registro = logging.getLogger(__name__)
 
@@ -67,9 +72,11 @@ registro = logging.getLogger(__name__)
 class FuenteReconfigurable(Protocol):
     """De dónde salen los diálogos (en producción, CapturaEnVivo)."""
 
-    def eventos(self) -> AsyncIterator[Dialogo | FinDialogo]: ...
+    def eventos(self) -> AsyncIterator[Dialogo | FinDialogo | Opciones]: ...
 
     async def leer_una_vez(self) -> Dialogo | None: ...
+
+    async def leer_opciones(self) -> tuple[str, ...]: ...
 
     def aplicar(self, config: Configuracion) -> None: ...
 
@@ -127,8 +134,8 @@ def crear_app(
 
     control = ControlCaptura(recarga.config.control.modo if recarga is not None else "automatico")
     atajo = recarga.config.control.atajo if recarga is not None else None
-    # Ids de diálogos por traducir: los pone la captura y los reintentos que pide la página.
-    pendientes: asyncio.Queue[int] = asyncio.Queue()
+    # Lo que falta traducir (ver Pendientes): lo ponen la captura y lo que pide la página.
+    pendientes: Pendientes = asyncio.Queue()
 
     @asynccontextmanager
     async def ciclo_de_vida(_app: FastAPI) -> AsyncIterator[None]:
@@ -137,7 +144,7 @@ def crear_app(
         reinicio = asyncio.Event()
         canal.actualizar_estado(motor=referencia.traductor.nombre, modo=control.modo, atajo=atajo)
         tareas = [
-            asyncio.create_task(_capturar(captura, canal, pendientes, reinicio, control)),
+            asyncio.create_task(_capturar(captura, canal, pendientes, reinicio, control, referencia.nombrar)),
             asyncio.create_task(_traducir(referencia, canal, pendientes)),
         ]
         if recarga is not None:
@@ -253,14 +260,15 @@ async def _guardar_historial(recarga: Recarga, canal: CanalDialogos) -> None:
             if not traduccion or original is None:  # pendiente, con error o ya reemplazada
                 continue
             historial = Historial(config.traduccion.ruta_historial)
+            hablante = canal.hablante_de(id_entrada)
             try:
                 if id_entrada in guardadas:
                     await asyncio.to_thread(
-                        historial.cambiar, guardadas[id_entrada], original, traduccion
+                        historial.cambiar, guardadas[id_entrada], original, traduccion, hablante
                     )
                 else:
                     guardadas[id_entrada] = await asyncio.to_thread(
-                        historial.guardar, config.perfil.activo, original, traduccion
+                        historial.guardar, config.perfil.activo, original, traduccion, hablante
                     )
             except ErrorHistorial as error:
                 registro.warning("%s", error)
@@ -305,19 +313,22 @@ def host_valido(host: str | None, nombres_host: frozenset[str] | None) -> bool:
 async def _capturar(
     captura: FuenteReconfigurable,
     canal: CanalDialogos,
-    pendientes: asyncio.Queue[int],
+    pendientes: Pendientes,
     reinicio: asyncio.Event,
     control: ControlCaptura,
+    nombrar: Callable[[str], str] = str,
 ) -> None:
     """Captura continua o por pedidos, según el modo. Cambiar de modo cancela lo que
-    estaba en marcha (al cancelar la continua se cierra su capturador)."""
+    estaba en marcha (al cancelar la continua se cierra su capturador). nombrar da el nombre de
+    quien habla como se muestra."""
     while True:
+        canal.publicar_opciones(())
         control.cambio.clear()
         canal.actualizar_estado(modo=control.modo)
         if control.modo == "automatico":
-            trabajo = _capturar_continuo(captura, canal, pendientes, reinicio)
+            trabajo = _capturar_continuo(captura, canal, pendientes, reinicio, nombrar)
         else:
-            trabajo = _atender_pedidos(captura, canal, pendientes, control)
+            trabajo = _atender_pedidos(captura, canal, pendientes, control, nombrar)
         tarea = asyncio.create_task(trabajo)
         cambio = asyncio.create_task(control.cambio.wait())
         try:
@@ -331,8 +342,9 @@ async def _capturar(
 async def _capturar_continuo(
     captura: FuenteReconfigurable,
     canal: CanalDialogos,
-    pendientes: asyncio.Queue[int],
+    pendientes: Pendientes,
     reinicio: asyncio.Event,
+    nombrar: Callable[[str], str],
 ) -> None:
     while True:
         canal.actualizar_estado(capturando=True, error=None)
@@ -342,7 +354,12 @@ async def _capturar_continuo(
                     if isinstance(evento, FinDialogo):
                         canal.publicar_fin_dialogo()
                         continue
-                    entrada = canal.publicar_dialogo(evento.texto, evento.amplia_anterior)
+                    if isinstance(evento, Opciones):
+                        _publicar_opciones(evento.textos, canal, pendientes)
+                        continue
+                    entrada = canal.publicar_dialogo(
+                        evento.texto, evento.amplia_anterior, nombrar(evento.hablante)
+                    )
                     pendientes.put_nowait(entrada.id)
         except Exception as error:  # el servidor sigue en pie; la página muestra el motivo
             registro.exception("La captura se detuvo")
@@ -358,8 +375,9 @@ async def _capturar_continuo(
 async def _atender_pedidos(
     captura: FuenteReconfigurable,
     canal: CanalDialogos,
-    pendientes: asyncio.Queue[int],
+    pendientes: Pendientes,
     control: ControlCaptura,
+    nombrar: Callable[[str], str],
 ) -> None:
     """Modo manual: sin capturar nada, espera pedidos y hace una ráfaga con cada uno."""
     # Un pedido hecho entre el cambio de modo y este punto se atiende (cambiar_modo
@@ -372,6 +390,7 @@ async def _atender_pedidos(
         canal.actualizar_estado(leyendo=True)
         try:
             dialogo = await captura.leer_una_vez()
+            opciones = await captura.leer_opciones()
         except Exception as error:  # el siguiente pedido lo vuelve a intentar
             registro.exception("No se pudo leer la región")
             canal.actualizar_estado(error=f"No se pudo leer la región: {error}")
@@ -380,17 +399,49 @@ async def _atender_pedidos(
             if dialogo is None:
                 canal.publicar_fin_dialogo()  # región sin texto: el overlay se vacía
             else:
-                pendientes.put_nowait(canal.publicar_dialogo(dialogo.texto).id)
+                entrada = canal.publicar_dialogo(dialogo.texto, hablante=nombrar(dialogo.hablante))
+                pendientes.put_nowait(entrada.id)
+            _publicar_opciones(opciones, canal, pendientes)
         finally:
             control.leyendo = False
             canal.actualizar_estado(leyendo=False)
 
 
+def _publicar_opciones(textos: Sequence[str], canal: CanalDialogos, pendientes: Pendientes) -> None:
+    canal.publicar_opciones(textos)
+    if canal.opcion_pendiente() is not None:
+        pendientes.put_nowait(None)
+
+
+async def _traducir_opcion(referencia: ReferenciaTraductor, canal: CanalDialogos) -> None:
+    """Traduce la primera opción pendiente, con los diálogos anteriores de contexto."""
+    original = canal.opcion_pendiente()
+    if original is None:
+        return
+    try:
+        traduccion = None
+        if referencia.correcciones is not None:
+            traduccion = await asyncio.to_thread(referencia.correcciones.buscar, original)
+        if traduccion is None:
+            contexto = canal.contexto_para(sys.maxsize, referencia.lineas_contexto)
+            traduccion = await referencia.traductor.traducir(original, contexto)
+    except Exception as error:  # se ve el original; las demás siguen
+        registro.exception("No se pudo traducir una opción")
+        canal.traducir_opcion(original, None, str(error) or type(error).__name__)
+    else:
+        canal.traducir_opcion(original, traduccion)
+
+
 async def _traducir(
-    referencia: ReferenciaTraductor, canal: CanalDialogos, pendientes: asyncio.Queue[int]
+    referencia: ReferenciaTraductor, canal: CanalDialogos, pendientes: Pendientes
 ) -> None:
     while True:
         id_entrada = await pendientes.get()
+        if id_entrada is None:
+            await _traducir_opcion(referencia, canal)
+            if canal.opcion_pendiente() is not None:
+                pendientes.put_nowait(None)  # al final: un diálogo que llegó pasa antes
+            continue
         original = canal.pendiente(id_entrada)
         if original is None:  # fue reemplazada por una ampliación
             continue
@@ -407,7 +458,7 @@ async def _traducir(
                 canal.publicar_traduccion(id_entrada, corregida, corregida=True)
                 continue
         try:
-            traduccion = await traductor.traducir(original, contexto)
+            traduccion = await traductor.traducir(original, contexto, canal.hablante_de(id_entrada))
         except Exception as error:  # un fallo del motor no debe detener las traducciones siguientes
             registro.exception("No se pudo traducir el diálogo %s", id_entrada)
             canal.publicar_traduccion(id_entrada, None, error=str(error) or type(error).__name__)
@@ -430,7 +481,9 @@ async def _traducir_otra_vez(
     anterior = canal.traduccion_anterior(id_entrada)
     try:
         for _ in range(INTENTOS_OTRA_VEZ):
-            traduccion = await traducir_de_nuevo(traductor, original, contexto)
+            traduccion = await traducir_de_nuevo(
+                traductor, original, contexto, canal.hablante_de(id_entrada)
+            )
             if traduccion != anterior:
                 break
     except Exception as error:
@@ -520,6 +573,7 @@ async def _aplicar_configuracion(
         if sin_uso is not None:
             recarga.liberar_ollama(sin_uso)
     referencia.lineas_contexto = lineas_de_contexto(nueva)
+    referencia.glosario = Glosario(nueva.perfil.ruta_glosario)
     if referencia.correcciones is not None:
         referencia.correcciones = Correcciones(nueva.traduccion.ruta_cache)
     recarga.config = nueva
@@ -566,7 +620,7 @@ async def _recibir_mensajes(
     websocket: WebSocket,
     control: ControlCaptura,
     canal: CanalDialogos,
-    pendientes: asyncio.Queue[int],
+    pendientes: Pendientes,
     referencia: ReferenciaTraductor,
 ) -> None:
     """Pedidos del panel (traducir ahora) y de la página (sobre una línea: reintentar,

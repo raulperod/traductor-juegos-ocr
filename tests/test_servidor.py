@@ -4,6 +4,7 @@ import asyncio
 import queue
 import threading
 import time
+from dataclasses import replace
 
 import anyio
 import pytest
@@ -15,7 +16,7 @@ from traductor.captura import ErrorCaptura
 from traductor.canal import CanalDialogos
 from traductor.configuracion import cargar_configuracion, guardar_valores, hash_configuracion
 from traductor.en_vivo import ReferenciaTraductor
-from traductor.estabilizador import Dialogo, FinDialogo
+from traductor.estabilizador import Dialogo, FinDialogo, Opciones
 from traductor.servidor import (
     ControlCaptura,
     _capturar,
@@ -39,7 +40,7 @@ class TraductorFalso:
         self.nombre = nombre
         self._prefijo = prefijo
 
-    async def traducir(self, texto, contexto=()):
+    async def traducir(self, texto, contexto=(), hablante=""):
         if "falla" in texto:
             raise RuntimeError("motor caído")
         return f"{self._prefijo}:{texto}"
@@ -55,6 +56,9 @@ class FuenteFija:
 
     def eventos(self):
         return self._generador()
+
+    async def leer_opciones(self):
+        return ()
 
     def aplicar(self, config):
         if self._error_al_aplicar is not None:
@@ -211,7 +215,7 @@ def test_pasa_el_contexto_y_actualiza_el_motor_activo():
         def __init__(self):
             self.contextos = []
 
-        async def traducir(self, texto, contexto=()):
+        async def traducir(self, texto, contexto=(), hablante=""):
             self.contextos.append(list(contexto))
             if texto == "Goodbye":
                 self.nombre = "argos (respaldo)"
@@ -710,7 +714,7 @@ class TraductorQueFallaUnaVez(TraductorFalso):
         super().__init__()
         self.llamadas = 0
 
-    async def traducir(self, texto, contexto=()):
+    async def traducir(self, texto, contexto=(), hablante=""):
         self.llamadas += 1
         if self.llamadas == 1:
             raise RuntimeError("Ollama no respondió a tiempo")
@@ -756,7 +760,7 @@ class TraductorVariable(TraductorFalso):
         super().__init__()
         self.otra = "otra versión"
 
-    async def traducir_de_nuevo(self, texto, contexto=()):
+    async def traducir_de_nuevo(self, texto, contexto=(), hablante=""):
         if isinstance(self.otra, Exception):
             raise self.otra
         return self.otra
@@ -854,7 +858,7 @@ def test_si_sale_la_misma_se_vuelve_a_pedir(con_correcciones):
     canal, traductor, _, app = con_correcciones
     respuestas = ["ES:Hold on.", "ES:Hold on.", "Aguarda."]
 
-    async def de_nuevo(texto, contexto=()):
+    async def de_nuevo(texto, contexto=(), hablante=""):
         return respuestas.pop(0)
 
     traductor.traducir_de_nuevo = de_nuevo
@@ -886,3 +890,52 @@ def test_cambiar_de_perfil_arma_el_traductor_con_su_glosario(ruta):
         esperar(lambda: canal.estado["config_aplicada"] is not None)
         guardar_valores(ruta, {"perfil": {"activo": "Skyrim"}})
         esperar(lambda: rutas == ["Skyrim.glosario.json"])
+
+
+# ---- Quien habla y opciones de respuesta ----
+
+
+def test_el_hablante_llega_al_traductor_y_a_la_pagina_con_el_glosario(tmp_path):
+    from traductor.traduccion.glosario import Glosario, guardar_glosario
+
+    guardar_glosario(tmp_path / "g.json", {"Blacksmith": "Herrero"})
+    traductor, vistos = TraductorFalso(), []
+
+    async def traducir(texto, contexto=(), hablante=""):
+        vistos.append(hablante)
+        return "ES"
+
+    traductor.traducir = traducir
+    canal, fuente = CanalDialogos(limite=5), FuenteControlada()
+    referencia = ReferenciaTraductor(traductor, 0, glosario=Glosario(tmp_path / "g.json"))
+    fuente.poner(replace(dialogo("Hi"), hablante="Blacksmith"))
+    with TestClient(crear_app(canal, fuente, referencia, None)):
+        esperar(lambda: canal.entradas and canal.entradas[0].traduccion)
+    assert canal.entradas[0].hablante == "Herrero" and vistos == ["Herrero"]
+
+
+def opciones_en(canal):
+    return [(opcion["traduccion"], bool(opcion["error"])) for opcion in canal._opciones]
+
+
+def test_las_opciones_se_traducen_una_por_una_y_una_falla_no_frena_las_demas():
+    canal, fuente = CanalDialogos(limite=5), FuenteControlada()
+    with TestClient(app_con(canal, fuente)):
+        fuente.poner(Opciones(("Yes.", "falla", "Bye.")))
+        esperar(lambda: opciones_en(canal) == [("ES:Yes.", False), (None, True), ("ES:Bye.", False)])
+        fuente.poner(Opciones(()))
+        esperar(lambda: opciones_en(canal) == [])
+
+
+def test_en_manual_el_pedido_tambien_trae_las_opciones(tmp_path):
+    fuente = FuenteManual([dialogo("Hi")])
+
+    async def leer_opciones():
+        return ("Yes.",)
+
+    fuente.leer_opciones = leer_opciones
+    canal, cliente = iniciar_con_recarga(ruta_manual(tmp_path), fuente)
+    with cliente, cliente.websocket_connect("/ws") as ws:
+        esperar(lambda: canal.estado["modo"] == "manual" and not canal.estado["capturando"])
+        ws.send_json(PEDIDO)
+        esperar(lambda: opciones_en(canal) == [("viejo:Yes.", False)])

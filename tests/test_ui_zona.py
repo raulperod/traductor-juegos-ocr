@@ -87,7 +87,7 @@ class Motor:
 class Traductor:
     nombre = "falso"
 
-    async def traducir(self, texto, contexto=()):
+    async def traducir(self, texto, contexto=(), hablante=""):
         if "falla" in texto:
             raise ErrorTraduccion("Ollama no responde")
         return f"ES:{texto}"

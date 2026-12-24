@@ -58,19 +58,23 @@ class TraductorConRespaldo:
         self.motivo: str | None = None
         """Por qué se está usando el respaldo, o None si el principal funciona."""
 
-    async def traducir(self, texto: str, contexto: Sequence[LineaContexto] = ()) -> str:
-        return await self._traducir(texto, contexto, de_nuevo=False)
+    async def traducir(
+        self, texto: str, contexto: Sequence[LineaContexto] = (), hablante: str = ""
+    ) -> str:
+        return await self._traducir(texto, contexto, hablante, de_nuevo=False)
 
-    async def traducir_de_nuevo(self, texto: str, contexto: Sequence[LineaContexto] = ()) -> str:
-        return await self._traducir(texto, contexto, de_nuevo=True)
+    async def traducir_de_nuevo(
+        self, texto: str, contexto: Sequence[LineaContexto] = (), hablante: str = ""
+    ) -> str:
+        return await self._traducir(texto, contexto, hablante, de_nuevo=True)
 
     async def _traducir(
-        self, texto: str, contexto: Sequence[LineaContexto], de_nuevo: bool
+        self, texto: str, contexto: Sequence[LineaContexto], hablante: str, de_nuevo: bool
     ) -> str:
         async def pedir(motor: Traductor) -> str:
             if de_nuevo:
-                return await traducir_de_nuevo(motor, texto, contexto)
-            return await motor.traducir(texto, contexto)
+                return await traducir_de_nuevo(motor, texto, contexto, hablante)
+            return await motor.traducir(texto, contexto, hablante)
 
         if self._reloj() >= self._pausado_hasta:
             try:

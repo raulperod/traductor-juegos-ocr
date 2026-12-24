@@ -38,6 +38,8 @@ MODOS_LEGIBLES = {"automatico": "Automático", "manual": "Manual"}
 # que el menú no edita ([ocr], [argos], [servidor], [perfil]) no llevan a ninguna.
 PESTANA_DE_SECCION = {
     "captura": "Pantalla",
+    "zona_nombre": "Pantalla",
+    "zona_opciones": "Pantalla",
     "overlay": "Pantalla",
     "control": "Juego",
     "preprocesado": "Lectura",
@@ -46,7 +48,7 @@ PESTANA_DE_SECCION = {
     "ollama": "Traducción",
 }
 PALABRAS_DE_PESTANA = (
-    ("Pantalla", ("monitor", "región", "overlay")),
+    ("Pantalla", ("monitor", "región", "overlay", "zona")),
     ("Juego", ("atajo", "barrita")),
     ("Traducción", ("ollama", "argos", "modelo", "caché")),
     ("Lectura", ("ocr", "preprocesado")),

@@ -26,7 +26,8 @@ CREATE TABLE IF NOT EXISTS lineas (
     fecha TEXT NOT NULL,
     perfil TEXT NOT NULL,
     original TEXT NOT NULL,
-    traduccion TEXT NOT NULL
+    traduccion TEXT NOT NULL,
+    hablante TEXT NOT NULL DEFAULT ''
 )
 """
 
@@ -44,6 +45,7 @@ class LineaGuardada:
     """Perfil activo al guardarla; vacío = sin perfil."""
     original: str
     traduccion: str
+    hablante: str = ""
 
 
 class Historial:
@@ -52,20 +54,21 @@ class Historial:
     def __init__(self, ruta: Path) -> None:
         self.ruta = ruta
 
-    def guardar(self, perfil: str, original: str, traduccion: str) -> int:
+    def guardar(self, perfil: str, original: str, traduccion: str, hablante: str = "") -> int:
         fecha = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         with self._abrir() as conexion:
             return conexion.execute(
-                "INSERT INTO lineas (fecha, perfil, original, traduccion) VALUES (?, ?, ?, ?)",
-                (fecha, perfil, original, traduccion),
+                "INSERT INTO lineas (fecha, perfil, original, traduccion, hablante) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (fecha, perfil, original, traduccion, hablante),
             ).lastrowid
 
-    def cambiar(self, id_linea: int, original: str, traduccion: str) -> None:
+    def cambiar(self, id_linea: int, original: str, traduccion: str, hablante: str = "") -> None:
         """Una ampliación, una corrección u otra versión. Si ya se borró, no vuelve."""
         with self._abrir() as conexion:
             conexion.execute(
-                "UPDATE lineas SET original = ?, traduccion = ? WHERE id = ?",
-                (original, traduccion, id_linea),
+                "UPDATE lineas SET original = ?, traduccion = ?, hablante = ? WHERE id = ?",
+                (original, traduccion, hablante, id_linea),
             )
 
     def buscar(
@@ -80,8 +83,9 @@ class Historial:
             return []
         condiciones, valores = ["1"], []
         if texto.strip():
-            condiciones.append("(instr(normal(original), ?) OR instr(normal(traduccion), ?))")
-            valores += [_normal(texto.strip())] * 2
+            campos = ("original", "traduccion", "hablante")
+            condiciones.append(f"({' OR '.join(f'instr(normal({campo}), ?)' for campo in campos)})")
+            valores += [_normal(texto.strip())] * len(campos)
         if perfil is not None:
             condiciones.append("perfil = ?")
             valores.append(perfil)
@@ -90,7 +94,7 @@ class Historial:
             valores.append(antes)
         with self._abrir() as conexion:
             filas = conexion.execute(
-                "SELECT id, fecha, perfil, original, traduccion FROM lineas "
+                "SELECT id, fecha, perfil, original, traduccion, hablante FROM lineas "
                 f"WHERE {' AND '.join(condiciones)} ORDER BY id DESC LIMIT ?",
                 (*valores, -1 if limite is None else limite),
             ).fetchall()
@@ -131,6 +135,8 @@ class Historial:
             conexion = sqlite3.connect(self.ruta, isolation_level=None)
             conexion.create_function("normal", 1, _normal, deterministic=True)
             conexion.execute(_ESQUEMA)
+            if "hablante" not in [columna[1] for columna in conexion.execute("PRAGMA table_info(lineas)")]:
+                conexion.execute("ALTER TABLE lineas ADD COLUMN hablante TEXT NOT NULL DEFAULT ''")
             yield conexion
         except (sqlite3.Error, OSError) as error:
             raise ErrorHistorial(f"No se pudo usar el historial en {self.ruta}: {error}") from None
@@ -147,7 +153,8 @@ def _normal(texto: str) -> str:
 
 def a_texto(lineas: Iterable[LineaGuardada]) -> str:
     return "\n".join(
-        f"{linea.fecha}{f'  {linea.perfil}' if linea.perfil else ''}\n{linea.original}\n{linea.traduccion}\n"
+        "  ".join(filter(None, (linea.fecha, linea.perfil, linea.hablante)))
+        + f"\n{linea.original}\n{linea.traduccion}\n"
         for linea in lineas
     )
 
@@ -155,9 +162,10 @@ def a_texto(lineas: Iterable[LineaGuardada]) -> str:
 def a_csv(lineas: Iterable[LineaGuardada]) -> str:
     salida = io.StringIO()
     escritor = csv.writer(salida)
-    escritor.writerow(["Fecha", "Juego", "Original", "Traducción"])
+    escritor.writerow(["Fecha", "Juego", "Personaje", "Original", "Traducción"])
     for linea in lineas:
-        escritor.writerow([linea.fecha, *map(_sin_formula, (linea.perfil, linea.original, linea.traduccion))])
+        textos = (linea.perfil, linea.hablante, linea.original, linea.traduccion)
+        escritor.writerow([linea.fecha, *map(_sin_formula, textos)])
     return salida.getvalue()
 
 

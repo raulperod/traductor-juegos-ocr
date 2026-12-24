@@ -29,5 +29,7 @@ paths:
   mientras se lee más abajo, aparece "Ir a la línea nueva". El servidor del usuario sirve
   `traductor/web` desde el disco: la página nueva tiene que funcionar también
   con un servidor anterior.
+- **Nombre de quien habla**: va en `data-hablante` y se pinta con `::before`, para que no se mezcle
+  con el texto que se copia o se corrige.
 - **Historial guardado** (`historial.html`, `historial.js`): usa HTTP y no el WebSocket. Un 404 de
   la API significa que el servidor es anterior: lo dice y pide reiniciar.

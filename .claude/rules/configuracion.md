@@ -97,6 +97,9 @@ paths:
   y clase: **nunca abrir el proceso del juego** (`OpenProcess`), ni para saber su nombre. Se compara
   con el perfil del último juego que estuvo al frente y no con el activo: así volver al mismo juego
   respeta el perfil elegido a mano. Un perfil que falla se intenta una vez por cambio de juego.
+- **Zonas opcionales** (`[zona_nombre]`, `[zona_opciones]`): relativas al monitor de `[captura]`. El
+  panel carga los perfiles sobre `ZONAS_APAGADAS`: uno anterior no las menciona y se quedaría con
+  las del otro juego. Una zona que no cabe en el monitor detiene la captura, como la región.
 - **Glosario de un perfil** (`perfiles/<nombre>.glosario.json`, o `glosario.json` sin perfil):
   un perfil nuevo copia el que está en uso; renombrar y borrar lo llevan consigo. Se guarda
   aparte del escritor, así que "Deshacer cambios" no lo toca. Uno ilegible no se puede editar
@@ -107,6 +110,11 @@ paths:
   al registro sin el texto del diálogo. La API (`/api/historial`) revisa el Host en todos los
   pedidos: un GET de la propia página no trae Origin, así que `origen_valido` solo no frena un DNS
   rebinding. Renombrar un perfil renombra sus líneas; borrarlo las deja.
+- **Nombre y opciones** (`en_vivo.py`, `zona.py`): el nombre se lee solo con cada diálogo, probando
+  las combinaciones de Calibrar (unos 90 ms); si las lecturas no coinciden queda vacío, porque es
+  mejor ninguno que uno roto. Las opciones tienen su propio `BucleCaptura`: sin cambios cuestan
+  una captura más por ciclo (unos 17 ms) y nada de OCR. Se traducen de a una y vuelven al final
+  de la cola, para que un diálogo nuevo pase antes.
 - **Servidor**: la captura y la traducción son tareas separadas unidas por una
   cola de ids; la captura nunca espera a la traducción. Un fallo en cualquiera
   de las dos se informa en el canal (estado o entrada con `error`) y el

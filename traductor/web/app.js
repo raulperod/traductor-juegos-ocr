@@ -148,7 +148,12 @@ function procesar(mensaje) {
       break;
     }
 
+    case "opciones":
+      pintarOpciones(mensaje.opciones);
+      break;
+
     case "historial":
+      pintarOpciones([]); // si hay, llegan enseguida
       estado.entradas = mensaje.entradas;
       estado.limite = mensaje.limite;
       pintarTodo({ animar: false });
@@ -363,7 +368,30 @@ function textoDeError(entrada) {
   return `No se pudo traducir: ${entrada.error}`;
 }
 
+function pintarOpciones(opciones) {
+  $("opciones").hidden = opciones.length === 0;
+  const nodos = opciones.map((opcion) => {
+    const nodo = document.createElement("li");
+    const texto = document.createElement("span");
+    // La que no se pudo traducir queda en inglés, no con un error.
+    texto.textContent = opcion.traduccion ?? (opcion.error ? opcion.original : "traduciendo…");
+    nodo.append(texto);
+    if (opcion.traduccion !== null) {
+      const original = document.createElement("p");
+      original.className = "original";
+      original.lang = "en";
+      original.textContent = opcion.original;
+      nodo.append(original);
+    }
+    return nodo;
+  });
+  $("lista-opciones").replaceChildren(...nodos);
+}
+
 function pintarTraduccion(elemento, entrada) {
+  // Se pinta con ::before: así el nombre no se mezcla con el texto que se copia o se corrige.
+  if (entrada.hablante) elemento.dataset.hablante = entrada.hablante;
+  else delete elemento.dataset.hablante;
   delete elemento.dataset.pendiente;
   delete elemento.dataset.error;
   if (entrada.error) {
@@ -410,6 +438,7 @@ function pintarActual(entrada, animar) {
     delete caja.dataset.traduciendo;
     delete traduccion.dataset.pendiente;
     delete traduccion.dataset.error;
+    delete traduccion.dataset.hablante;
     traduccion.textContent = textoDeEspera();
     $("actual-original").textContent = "";
     $("actual-hora").textContent = "";
@@ -565,7 +594,8 @@ let ultimoAnuncio = "";
 function anunciarActual({ callado = false } = {}) {
   const entrada = estado.entradas.at(-1);
   if (!entrada || (entrada.traduccion === null && !entrada.error)) return;
-  const texto = entrada.error ? textoDeError(entrada) : entrada.traduccion;
+  const dicho = entrada.error ? textoDeError(entrada) : entrada.traduccion;
+  const texto = entrada.hablante ? `${entrada.hablante}: ${dicho}` : dicho;
   const clave = `${entrada.id}\n${texto}`;
   if (clave === ultimoAnuncio) return;
   ultimoAnuncio = clave;

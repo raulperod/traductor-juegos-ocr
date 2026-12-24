@@ -22,7 +22,7 @@ def test_al_suscribirse_recibe_estado_e_historial(canal):
     assert [mensaje["tipo"] for mensaje in mensajes] == ["estado", "historial"]
     assert mensajes[1]["limite"] == 3
     assert mensajes[1]["entradas"] == [
-        {"id": 1, "original": "Hello", "hora": "12:00:00", "traduccion": None, "error": None, "corregida": False}
+        {"id": 1, "original": "Hello", "hora": "12:00:00", "traduccion": None, "error": None, "corregida": False, "hablante": ""}
     ]
 
 
@@ -41,6 +41,7 @@ def test_dialogo_nuevo_llega_a_todos_los_clientes(canal):
                 "traduccion": None,
                 "error": None,
                 "corregida": False,
+                "hablante": "",
                 "reemplaza": None,
             }
         ]
@@ -268,3 +269,24 @@ def test_corregir_mientras_se_traduce_otra_vez_gana_la_correccion(canal):
     canal.devolver_anterior(entrada.id, "No se pudo")
     assert canal.publicar_traduccion(entrada.id, "Aguarda.") is False
     assert canal.entradas[0].traduccion == "Espera."
+
+
+def test_opciones_conservan_su_traduccion_y_se_mandan_al_conectar():
+    canal = CanalDialogos(limite=5)
+    canal.publicar_opciones(("Yes.", "Goodbye."))
+    canal.traducir_opcion("Yes.", "Sí.")
+    canal.traducir_opcion("No está", "x")
+    canal.publicar_opciones(("Yes.", "Wait."))
+    assert canal.opcion_pendiente() == "Wait."
+    cliente = canal.suscribir()
+    assert vaciar(cliente)[-1] == {
+        "tipo": "opciones",
+        "opciones": [
+            {"original": "Yes.", "traduccion": "Sí.", "error": None},
+            {"original": "Wait.", "traduccion": None, "error": None},
+        ],
+    }
+    canal.publicar_opciones(("Yes.", "Wait."))
+    assert vaciar(cliente) == []  # sin cambios no se difunde
+    canal.publicar_opciones(())
+    assert vaciar(cliente) == [{"tipo": "opciones", "opciones": []}]

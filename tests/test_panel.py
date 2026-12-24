@@ -1039,3 +1039,43 @@ def test_la_pestana_juego_muestra_la_asociacion_del_perfil(panel, juegos):
     assert grupo.titulo.text() == "Juego A"
     panel.cambiar_perfil(None)
     assert grupo.titulo.isHidden() and not grupo.boton_asociar.isEnabled()
+
+
+# ---- Zonas del nombre y de las opciones ----
+
+
+def test_marcar_y_quitar_una_zona(panel, ruta, monkeypatch):
+    marcar(panel, monkeypatch, QRect(10, 20, 300, 50))
+    panel.pestana_pantalla.marcar_zona["zona_nombre"].click()
+    zona = cargar_configuracion(ruta).zona_nombre
+    assert (zona.activa, zona.izquierda, zona.arriba, zona.ancho, zona.alto) == (True, 10, 20, 300, 50)
+    assert panel.config.zona_nombre == zona
+    assert "300 × 50" in panel.pestana_pantalla.estado_zona["zona_nombre"].text()
+    panel.pestana_pantalla.quitar_zona["zona_nombre"].click()
+    panel.escritor.escribir_ya()
+    assert cargar_configuracion(ruta).zona_nombre.activa is False
+
+
+def test_un_perfil_anterior_no_hereda_las_zonas_del_otro_juego(panel, ruta):
+    panel.crear_perfil("Viejo")
+    guardar_perfil(panel.carpeta_perfiles, "Viejo", secciones_de_perfil(CONFIG_VALIDA))
+    panel.crear_perfil("Nuevo")
+    guardar_valores(ruta, {"zona_opciones": {"activa": True}})
+    panel.cambiar_perfil("Viejo")
+    assert cargar_configuracion(ruta).zona_opciones.activa is False
+    panel.cambiar_perfil("Nuevo")
+    assert cargar_configuracion(ruta).zona_opciones.activa is True
+
+
+def test_las_opciones_se_ven_junto_al_dialogo_y_se_van(panel):
+    panel.cambiar_conexion(True)
+    panel.recibir_mensaje(
+        {"tipo": "opciones", "opciones": [{"original": "Yes.", "traduccion": "Sí.", "error": None}]}
+    )
+    assert panel.overlay_opciones.vista.traduccion == "1. Sí."
+    assert panel.overlay_opciones.isVisible()
+    assert not panel.overlay_opciones.geometry().intersects(panel.overlay.geometry())
+    panel.aplicar_configuracion(con_overlay(panel.config, activo=False))
+    assert not panel.overlay_opciones.isVisible()
+    panel.recibir_mensaje({"tipo": "opciones", "opciones": []})
+    assert panel.overlay_opciones.vista is None

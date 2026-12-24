@@ -43,6 +43,9 @@ paths:
   puede tener otro tamaño de letra que la caja de diálogo, así que se prueban las mismas
   combinaciones que en Calibrar. La ventana toma el foco (Esc) y al cerrarse se lo devuelve al
   juego. Los atajos se aplican soltando antes el de zona, para poder intercambiar sus teclas.
+- **Overlay de las opciones**: otra ventana, junto a la del diálogo (`ubicar_opciones`) y sin tapar
+  las del juego. Se muestra y se oculta siempre con `_ver_overlay`, y solo si se pudo excluir de
+  la captura.
 - **Panel y menú**: un solo proceso Qt (ícono, menú, overlay y barrita); al
   arrancar se abren los ajustes y el clic izquierdo en el ▼ los vuelve a abrir. "Salir" cierra el panel e
   `iniciar_servidor.py` se detiene al ver que el panel terminó (sin consola,

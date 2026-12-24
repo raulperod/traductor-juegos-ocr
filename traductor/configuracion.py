@@ -69,6 +69,8 @@ CONTROL_POR_DEFECTO = {
     "barra_izquierda": 40,
     "barra_arriba": 40,
 }
+# [zona_nombre] y [zona_opciones] llegaron después; apagadas hasta que se marcan.
+ZONA_POR_DEFECTO = {"activa": False, "izquierda": 0, "arriba": 0, "ancho": 400, "alto": 60}
 # [perfil] llegó con los perfiles por juego: vacío = sin perfil.
 PERFIL_POR_DEFECTO = {"activo": ""}
 LARGO_MAXIMO_PERFIL = 40
@@ -120,6 +122,20 @@ class ConfigCaptura:
     arriba: int
     ancho: int
     alto: int
+
+
+@dataclass(frozen=True)
+class ConfigZona:
+    """Una zona opcional, en píxeles físicos relativos al monitor de [captura]."""
+
+    activa: bool = False
+    izquierda: int = 0
+    arriba: int = 0
+    ancho: int = 400
+    alto: int = 60
+
+    def region(self, monitor: int) -> ConfigCaptura:
+        return ConfigCaptura(monitor, self.izquierda, self.arriba, self.ancho, self.alto)
 
 
 @dataclass(frozen=True)
@@ -265,6 +281,10 @@ class Configuracion:
     overlay: ConfigOverlay
     control: ConfigControl
     perfil: ConfigPerfil
+    zona_nombre: ConfigZona = ConfigZona()
+    """Dónde sale el nombre de quien habla."""
+    zona_opciones: ConfigZona = ConfigZona()
+    """Dónde salen las opciones de respuesta."""
 
 
 # Las claves que conoce el traductor en cada sección (los campos de su dataclass).
@@ -328,6 +348,8 @@ def cargar_configuracion_desde_texto(
         overlay=_leer_overlay(_obtener_seccion(datos, "overlay")),
         control=_leer_control(_seccion_opcional(datos, "control")),
         perfil=_leer_perfil(_seccion_opcional(datos, "perfil"), carpeta_base),
+        zona_nombre=_leer_zona("zona_nombre", datos),
+        zona_opciones=_leer_zona("zona_opciones", datos),
     )
 
 
@@ -549,6 +571,18 @@ def _leer_ollama(valores: dict[str, Any]) -> ConfigOllama:
         tiempo_espera_s=seccion.decimal("tiempo_espera_s", *LIMITES_OLLAMA["tiempo_espera_s"]),
         reintento_s=seccion.decimal("reintento_s", *LIMITES_OLLAMA["reintento_s"]),
         temperatura=seccion.decimal("temperatura", *LIMITES_OLLAMA["temperatura"]),
+    )
+
+
+def _leer_zona(nombre: str, datos: dict[str, Any]) -> ConfigZona:
+    seccion = _LectorSeccion(nombre, _seccion_opcional(datos, nombre))
+    defecto = ZONA_POR_DEFECTO
+    return ConfigZona(
+        activa=seccion.booleano("activa", por_defecto=defecto["activa"]),
+        izquierda=seccion.entero("izquierda", 0, 20_000, por_defecto=defecto["izquierda"]),
+        arriba=seccion.entero("arriba", 0, 20_000, por_defecto=defecto["arriba"]),
+        ancho=seccion.entero("ancho", 1, 20_000, por_defecto=defecto["ancho"]),
+        alto=seccion.entero("alto", 1, 20_000, por_defecto=defecto["alto"]),
     )
 
 

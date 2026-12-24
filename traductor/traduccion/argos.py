@@ -61,7 +61,9 @@ class TraductorArgos:
                 f"No se pudo cargar el modelo de Argos en {ruta_modelo}: {error}"
             ) from None
 
-    async def traducir(self, texto: str, contexto: Sequence[LineaContexto] = ()) -> str:
+    async def traducir(
+        self, texto: str, contexto: Sequence[LineaContexto] = (), hablante: str = ""
+    ) -> str:
         # La traducción usa mucha CPU: se ejecuta en otro hilo para no bloquear el bucle.
         return await asyncio.to_thread(self.traducir_sincrono, texto)
 

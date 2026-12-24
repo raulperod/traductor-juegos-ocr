@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QFormLayout,
+    QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -32,11 +33,19 @@ POSICIONES = [
 ]
 
 
+ZONAS = {
+    "zona_nombre": ("Nombre de quien habla", "Sale arriba de la traducción y ayuda a elegir «cansado» o «cansada»."),
+    "zona_opciones": ("Opciones de respuesta", "Marca el espacio completo, con lugar para la lista más larga."),
+}
+
+
 class PestanaPantalla(QWidget):
     vista_previa = Signal(object)
     """La Configuracion con el cambio aplicado, en el acto (antes de escribir)."""
     acomodar_pedido = Signal()
     elegir_sobre_captura_pedido = Signal()
+    marcar_zona_pedido = Signal(str)
+    """La sección de config.toml de la zona ("zona_nombre" o "zona_opciones")."""
 
     def __init__(self, escritor: EscritorConfig, monitores: list[Monitor] | None = None) -> None:
         super().__init__()
@@ -47,6 +56,7 @@ class PestanaPantalla(QWidget):
 
         diseno = QVBoxLayout(self)
         diseno.addWidget(self._crear_grupo_region())
+        diseno.addWidget(self._crear_grupo_zonas())
         diseno.addWidget(self._crear_grupo_overlay())
         diseno.addStretch()
 
@@ -89,6 +99,38 @@ class PestanaPantalla(QWidget):
         botones.addWidget(self.boton_elegir)
         formulario.addRow(botones)
         return grupo
+
+    def _crear_grupo_zonas(self) -> QGroupBox:
+        grupo = QGroupBox("Zonas opcionales")
+        cuadricula = QGridLayout(grupo)
+        cuadricula.setColumnStretch(1, 1)
+        self.estado_zona: dict[str, QLabel] = {}
+        self.marcar_zona: dict[str, QPushButton] = {}
+        self.quitar_zona: dict[str, QPushButton] = {}
+        for fila, (zona, (titulo, ayuda)) in enumerate(ZONAS.items()):
+            self.estado_zona[zona] = QLabel()
+            self.marcar_zona[zona] = QPushButton("Marcar…")
+            self.marcar_zona[zona].setAccessibleName(f"Marcar: {titulo}")
+            self.marcar_zona[zona].setToolTip(ayuda)
+            self.marcar_zona[zona].clicked.connect(lambda _=False, z=zona: self.marcar_zona_pedido.emit(z))
+            self.quitar_zona[zona] = QPushButton("Quitar")
+            self.quitar_zona[zona].setAccessibleName(f"Quitar: {titulo}")
+            self.quitar_zona[zona].clicked.connect(lambda _=False, z=zona: self._quitar_zona(z))
+            cuadricula.addWidget(QLabel(titulo), fila, 0)
+            cuadricula.addWidget(self.estado_zona[zona], fila, 1)
+            cuadricula.addWidget(self.marcar_zona[zona], fila, 2)
+            cuadricula.addWidget(self.quitar_zona[zona], fila, 3)
+        return grupo
+
+    def _quitar_zona(self, zona: str) -> None:
+        self._cambiar(zona, "activa", False)
+        self._mostrar_zonas()
+
+    def _mostrar_zonas(self) -> None:
+        for zona in ZONAS:
+            config = getattr(self._config, zona)
+            self.estado_zona[zona].setText(f"{config.ancho} × {config.alto} px" if config.activa else "Sin marcar")
+            self.quitar_zona[zona].setEnabled(config.activa)
 
     def _crear_grupo_overlay(self) -> QGroupBox:
         grupo = QGroupBox("La traducción sobre el juego")
@@ -147,6 +189,7 @@ class PestanaPantalla(QWidget):
             self._config = config
             self._llenar_monitores(config.captura.monitor)
             self._mostrar_region(config.captura)
+            self._mostrar_zonas()
 
             overlay = config.overlay
             self.overlay_posicion.setCurrentIndex(max(self.overlay_posicion.findData(overlay.posicion), 0))
@@ -227,6 +270,12 @@ class PestanaPantalla(QWidget):
             self._mostrar_region(region)
         finally:
             self._cargando = False
+        # Una zona que no cabe en el monitor nuevo haría fallar toda la captura.
+        for zona in ZONAS:
+            config = getattr(self._config, zona)
+            if config.izquierda + config.ancho > monitor.ancho or config.arriba + config.alto > monitor.alto:
+                self._cambiar_varios(zona, {"activa": False})
+        self._mostrar_zonas()
         self._cambiar_varios("captura", asdict(region))
 
     def _al_cambiar_posicion(self, _indice: int) -> None:

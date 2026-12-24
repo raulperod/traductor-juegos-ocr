@@ -32,6 +32,7 @@ class Vista:
     original: str
     pendiente: bool
     """La traducción todavía no llegó."""
+    hablante: str = ""
 
 
 def calcular_rectangulo(
@@ -119,6 +120,7 @@ class EstadoOverlay:
         self.conectado = False
         self._dialogo_visible = False
         self._actual: dict[str, Any] | None = None
+        self._opciones: list[dict[str, Any]] = []
 
     def procesar(self, mensaje: dict[str, Any]) -> None:
         tipo = mensaje.get("tipo")
@@ -127,6 +129,9 @@ class EstadoOverlay:
         elif tipo == "historial":
             entradas = mensaje.get("entradas") or []
             self._actual = dict(entradas[-1]) if entradas else None
+            self._opciones = []  # si hay, llegan enseguida
+        elif tipo == "opciones":
+            self._opciones = list(mensaje.get("opciones") or [])
         elif tipo == "dialogo":
             self._actual = dict(mensaje)
             self._dialogo_visible = True
@@ -138,15 +143,29 @@ class EstadoOverlay:
         self.conectado = conectado
 
     @property
+    def opciones(self) -> Vista | None:
+        """Las opciones de respuesta como una lista numerada; None si no hay. La que no se
+        pudo traducir queda en inglés."""
+        if not (self.conectado and self._opciones):
+            return None
+        textos = [
+            opcion.get("traduccion") or (opcion.get("original", "") if opcion.get("error") else "…")
+            for opcion in self._opciones
+        ]
+        lista = "\n".join(f"{numero}. {texto}" for numero, texto in enumerate(textos, 1))
+        return Vista(traduccion=lista, original="", pendiente=False)
+
+    @property
     def vista(self) -> Vista | None:
         """None si no hay que mostrar nada (sin conexión o sin diálogo en pantalla)."""
         if not (self.conectado and self._dialogo_visible and self._actual):
             return None
         original = self._actual.get("original", "")
+        hablante = self._actual.get("hablante") or ""  # un servidor anterior no lo manda
         traduccion = self._actual.get("traduccion")
         if self._actual.get("error"):
             # Si no se pudo traducir, mejor el original que un mensaje de error encima del juego.
-            return Vista(traduccion=original, original=original, pendiente=False)
+            return Vista(traduccion=original, original=original, pendiente=False, hablante=hablante)
         if traduccion is None:
-            return Vista(traduccion="", original=original, pendiente=True)
-        return Vista(traduccion=traduccion, original=original, pendiente=False)
+            return Vista(traduccion="", original=original, pendiente=True, hablante=hablante)
+        return Vista(traduccion=traduccion, original=original, pendiente=False, hablante=hablante)

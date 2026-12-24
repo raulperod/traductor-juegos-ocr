@@ -26,10 +26,13 @@ INSTRUCCIONES_RAPIDO = "Arrastra sobre el texto que quieres traducir  ·  Esc ca
 class SelectorRegion(QWidget):
     cerrado = Signal()
 
-    def __init__(self, captura: np.ndarray, inicial: QRect | None = None, rapido: bool = False) -> None:
+    def __init__(
+        self, captura: np.ndarray, inicial: QRect | None = None, rapido: bool = False, instrucciones: str = ""
+    ) -> None:
         """rapido: termina al soltar el mouse, sin esperar Enter."""
         super().__init__()
         self._rapido = rapido
+        self._instrucciones = instrucciones or (INSTRUCCIONES_RAPIDO if rapido else INSTRUCCIONES)
         alto, ancho = captura.shape[:2]
         datos = np.ascontiguousarray(captura)
         self._imagen = QImage(datos.data, ancho, alto, datos.strides[0], QImage.Format.Format_BGR888).copy()
@@ -134,7 +137,7 @@ class SelectorRegion(QWidget):
         pintor.drawText(caja, Qt.AlignmentFlag.AlignCenter, texto)
 
     def _dibujar_instrucciones(self, pintor: QPainter) -> None:
-        texto = INSTRUCCIONES_RAPIDO if self._rapido else INSTRUCCIONES
+        texto = self._instrucciones
         pintor.setFont(_fuente(15))
         medidas = pintor.fontMetrics().boundingRect(texto).adjusted(-18, -10, 18, 10)
         caja = QRectF((self.width() - medidas.width()) / 2, 24, medidas.width(), medidas.height())
@@ -158,7 +161,11 @@ def _fuente(tamano: int) -> QFont:
 
 
 def seleccionar_region(
-    captura: np.ndarray, monitor: Monitor, inicial: QRect | None, rapido: bool = False
+    captura: np.ndarray,
+    monitor: Monitor,
+    inicial: QRect | None,
+    rapido: bool = False,
+    instrucciones: str = "",
 ) -> QRect | None:
     """Abre el selector a pantalla completa sobre el monitor y devuelve la región elegida.
 
@@ -166,7 +173,7 @@ def seleccionar_region(
     desde un script como desde el panel, que ya tiene su bucle en marcha.
     """
     pantalla = pantalla_del_monitor(monitor)
-    selector = SelectorRegion(captura, inicial, rapido)
+    selector = SelectorRegion(captura, inicial, rapido, instrucciones)
     selector.setScreen(pantalla)
     selector.setGeometry(pantalla.geometry())
     # En automático el servidor sigue leyendo la región: que vea el juego y no la imagen congelada.

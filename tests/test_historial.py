@@ -2,6 +2,7 @@
 
 import csv
 import io
+import sqlite3
 
 import pytest
 from fastapi.testclient import TestClient
@@ -78,14 +79,14 @@ def test_un_archivo_danado_da_un_error_claro(historial):
 
 
 def test_exportar(historial):
-    historial.guardar("Juego", "- Who?", "-¿Quién?")
+    historial.guardar("Juego", "- Who?", "-¿Quién?", "Triss")
     historial.guardar("", 'Say "hi", now', "=Hola")
     lineas = historial.buscar(limite=None)[::-1]
     filas = list(csv.reader(io.StringIO(a_csv(lineas))))
-    assert filas[0] == ["Fecha", "Juego", "Original", "Traducción"]
+    assert filas[0] == ["Fecha", "Juego", "Personaje", "Original", "Traducción"]
     # Excel tomaría como fórmula lo que empieza con -, =, + o @.
-    assert filas[1][1:] == ["Juego", "'- Who?", "'-¿Quién?"]
-    assert filas[2][2:] == ['Say "hi", now', "'=Hola"]
+    assert filas[1][1:] == ["Juego", "Triss", "'- Who?", "'-¿Quién?"]
+    assert filas[2][3:] == ['Say "hi", now', "'=Hola"]
     assert "- Who?\n-¿Quién?\n" in a_texto(lineas)
 
 
@@ -223,3 +224,17 @@ def test_sirve_la_pagina_del_historial(ruta):
     with TestClient(Servidor(ruta).app) as cliente:
         assert "historial.js" in cliente.get("/historial.html").text
         assert cliente.get("/historial.js").status_code == 200
+
+
+def test_un_historial_anterior_gana_la_columna_del_personaje(historial):
+    historial.ruta.parent.mkdir()
+    with sqlite3.connect(historial.ruta) as conexion:
+        conexion.execute(
+            "CREATE TABLE lineas (id INTEGER PRIMARY KEY AUTOINCREMENT, fecha TEXT NOT NULL, "
+            "perfil TEXT NOT NULL, original TEXT NOT NULL, traduccion TEXT NOT NULL)"
+        )
+        conexion.execute("INSERT INTO lineas VALUES (1, '2026-12-23 10:00:00', 'A', 'Hi', 'Hola')")
+    conexion.close()
+    historial.guardar("A", "Bye", "Adiós", "Triss")
+    assert [linea.hablante for linea in historial.buscar()] == ["Triss", ""]
+    assert originales(historial.buscar("triss")) == ["Bye"]

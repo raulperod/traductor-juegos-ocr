@@ -55,6 +55,12 @@ class Glosario:
         hallados = (nombres[int(hallado.lastgroup[1:])] for hallado in self._patron.finditer(texto))
         return {termino: self._terminos[termino] for termino in hallados}
 
+    def aplicar(self, texto: str) -> str:
+        """El texto con sus términos ya cambiados (para un nombre suelto, sin traductor)."""
+        for termino, valor in self.en(texto).items():
+            texto = re.sub(re.escape(termino), lambda _: valor, texto, flags=re.IGNORECASE)
+        return texto
+
     def _releer_si_cambio(self) -> None:
         try:
             datos = self._ruta.stat()

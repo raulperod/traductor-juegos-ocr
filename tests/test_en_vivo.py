@@ -17,7 +17,7 @@ from traductor.en_vivo import (
     modelo_ollama_a_liberar,
     secciones_cambiadas,
 )
-from traductor.estabilizador import Dialogo
+from traductor.estabilizador import Dialogo, Opciones
 from traductor.ocr import ErrorOCR, ResultadoOCR
 
 
@@ -297,3 +297,106 @@ def test_modelo_ollama_a_liberar(config):
     assert modelo_ollama_a_liberar(con_ollama, con_cambios(con_ollama, ollama={"temperatura": 0.7})) is None
     assert modelo_ollama_a_liberar(config, con_ollama) is None
     assert modelo_ollama_a_liberar(config, con_cambios(config, ollama={"modelo": "otro:1b"})) is None
+
+
+# ---- Zonas del nombre y de las opciones ----
+
+ZONA = {"activa": True, "ancho": 200, "alto": 40}
+
+
+class MotorPorRegion:
+    """Lee el texto que la prueba puso para la última región capturada."""
+
+    def __init__(self, textos, ultima):
+        self.textos = textos
+        self.ultima = ultima
+
+    async def reconocer(self, imagen):
+        return ResultadoOCR(tuple(self.textos[self.ultima[-1]]))
+
+
+def captura_con_zonas(config, textos, **zonas):
+    """La región de diálogo es la 1; la del nombre, la 2, y la de las opciones, la 3."""
+    creados, ultima = [], []
+
+    class Capturador(CapturadorFalso):
+        def capturar(self):
+            ultima.append(self.region.izquierda // 100)
+            return super().capturar()
+
+    def crear(region):
+        creados.append(Capturador(region))
+        return creados[-1]
+
+    base = con_cambios(config, captura={"izquierda": 100}, **zonas)
+    return CapturaEnVivo(base, crear, lambda _idioma: MotorPorRegion(textos, ultima)), creados
+
+
+async def juntar(captura, cantidad):
+    eventos, juntados = captura.eventos(), []
+    async for evento in eventos:
+        juntados.append(evento)
+        if len(juntados) == cantidad:
+            break
+    await eventos.aclose()
+    return juntados
+
+
+def test_el_dialogo_lleva_quien_habla_y_las_opciones_van_aparte(config):
+    textos = {1: ["Hello there"], 2: ["Triss:"], 3: ["Yes.", "No."]}
+    captura, creados = captura_con_zonas(
+        config, textos, zona_nombre={**ZONA, "izquierda": 200}, zona_opciones={**ZONA, "izquierda": 300}
+    )
+    dialogo, opciones = correr(juntar(captura, 2))
+    assert (dialogo.texto, dialogo.hablante) == ("Hello there", "Triss")
+    assert opciones == Opciones(("Yes.", "No."))
+    assert len(creados) == 3 and all(capturador.cerrado for capturador in creados)
+
+
+def test_en_manual_se_leen_con_el_pedido(config):
+    textos = {1: ["Hello there"], 2: ["Triss"], 3: ["Yes.", "No."]}
+    captura, creados = captura_con_zonas(
+        config, textos, zona_nombre={**ZONA, "izquierda": 200}, zona_opciones={**ZONA, "izquierda": 300}
+    )
+    assert correr(captura.leer_una_vez()).hablante == "Triss"
+    assert correr(captura.leer_opciones()) == ("Yes.", "No.")
+    assert all(capturador.cerrado for capturador in creados)
+    apagadas, _ = captura_con_zonas(config, textos)
+    assert correr(apagadas.leer_opciones()) == ()
+
+
+def test_encender_y_apagar_la_zona_de_opciones_en_vivo(config):
+    textos = {1: ["Hello there"], 3: ["Yes.", "No."]}
+    captura, creados = captura_con_zonas(config, textos)
+
+    async def probar():
+        eventos = captura.eventos()
+        await anext(eventos)
+        apagada = captura.config
+        captura.aplicar(con_cambios(apagada, zona_opciones={**ZONA, "izquierda": 300}))
+        assert await anext(eventos) == Opciones(("Yes.", "No."))
+        captura.aplicar(apagada)
+        assert await anext(eventos) == Opciones(())
+        await eventos.aclose()
+
+    correr(probar())
+    assert all(capturador.cerrado for capturador in creados)
+
+
+def test_una_zona_fuera_del_monitor_no_cambia_nada(config):
+    def crear(region):
+        if region.izquierda == 900:
+            raise ErrorCaptura("se sale")
+        return CapturadorFalso(region)
+
+    captura = CapturaEnVivo(config, crear, FabricaMotores())
+
+    async def probar():
+        eventos = captura.eventos()
+        await anext(eventos)
+        with pytest.raises(ErrorCaptura, match="zona del nombre"):
+            captura.aplicar(con_cambios(config, zona_nombre={**ZONA, "izquierda": 900}))
+        assert captura.config == config
+        await eventos.aclose()
+
+    correr(probar())

@@ -7,6 +7,10 @@ Cada versión, con lo más reciente arriba.
 - **Ya no se pierden diálogos:** se traducen los que se parecen mucho al anterior ("can" y
   "can't"), las frases que eran el principio de la anterior, las respuestas cortas ("No",
   "Ok") y el texto que el OCR no lee siempre igual por un fondo en movimiento.
+- **Nombre de quien habla:** marca en Ajustes > Pantalla dónde sale y aparece arriba de la
+  traducción. Con Ollama también ayuda a elegir entre "cansado" y "cansada".
+- **Opciones de respuesta:** marca dónde salen y se traducen en una lista numerada, en el
+  overlay y en la página.
 - **Perfil automático:** asocia un perfil a la ventana de su juego (Ajustes > Juego) y se carga
   solo al pasar a ella. Solo se lee el título y el tipo de la ventana, nunca el proceso del juego.
 - **Historial guardado:** si lo enciendes en Ajustes > Traducción, los diálogos y sus traducciones

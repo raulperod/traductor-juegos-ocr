@@ -12,7 +12,7 @@ class TraductorFalso:
         self.nombre = nombre
         self.llamadas: list[str] = []
 
-    async def traducir(self, texto, contexto=()):
+    async def traducir(self, texto, contexto=(), hablante=""):
         self.llamadas.append(texto)
         return f"{self.nombre}:{texto}"
 
@@ -64,7 +64,7 @@ def test_motores_distintos_no_se_mezclan(ruta):
 
 def test_no_guarda_traducciones_vacias(ruta):
     class TraductorVacio(TraductorFalso):
-        async def traducir(self, texto, contexto=()):
+        async def traducir(self, texto, contexto=(), hablante=""):
             self.llamadas.append(texto)
             return ""
 
@@ -92,7 +92,7 @@ def test_archivo_danado(ruta):
 
 def test_traducir_de_nuevo_ignora_lo_guardado_y_lo_reemplaza(ruta):
     class TraductorVariable(TraductorFalso):
-        async def traducir_de_nuevo(self, texto, contexto=()):
+        async def traducir_de_nuevo(self, texto, contexto=(), hablante=""):
             return "otra versión"
 
     cache = TraductorConCache(TraductorVariable(), ruta)
@@ -112,7 +112,7 @@ def test_un_motor_sin_variaciones_traduce_de_nuevo_como_siempre(ruta):
 def test_la_clave_de_cache_del_motor_separa_lo_guardado(ruta):
     traducir(TraductorConCache(TraductorFalso(), ruta), "Hello")
     otro = TraductorFalso()
-    otro.clave_cache = lambda texto: "falso|español de México"
+    otro.clave_cache = lambda texto, hablante: "falso|español de México"
     cache = TraductorConCache(otro, ruta)
     assert cache.buscar("Hello") is None
     traducir(cache, "Hello")

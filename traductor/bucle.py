@@ -48,6 +48,7 @@ class BucleCaptura:
         config_preprocesado: ConfigPreprocesado,
         config_bucle: ConfigBucle,
         reloj: Callable[[], float] = time.monotonic,
+        clase_estabilizador: type[EstabilizadorTexto] = EstabilizadorTexto,
     ) -> None:
         self._capturador = capturador
         self._motor = motor
@@ -55,7 +56,7 @@ class BucleCaptura:
         self._config = config_bucle
         self._reloj = reloj
         self._detector = DetectorCambios()
-        self._estabilizador = EstabilizadorTexto(
+        self._estabilizador = clase_estabilizador(
             tiempo_estable_s=config_bucle.tiempo_estable_ms / 1000,
             min_caracteres=config_bucle.min_caracteres,
             similitud_repetida=config_bucle.similitud_repetida,

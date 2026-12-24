@@ -207,3 +207,20 @@ def test_ubicar_barra_la_deja_dentro_del_monitor(izquierda, arriba, esperado):
 
 def test_ubicar_barra_mas_grande_que_el_monitor():
     assert ubicar_barra(10, 10, 3000, 50, 2560, 1080) == (0, 10)
+
+
+def test_hablante_y_opciones():
+    estado = EstadoOverlay()
+    estado.cambiar_conexion(True)
+    estado.procesar({"tipo": "dialogo", "id": 1, "original": "Hi", "traduccion": "Hola", "hablante": "Triss"})
+    assert estado.vista.hablante == "Triss"
+    assert estado.opciones is None
+    opciones = [
+        {"original": "Yes.", "traduccion": "Sí.", "error": None},
+        {"original": "No.", "traduccion": None, "error": "falla"},
+        {"original": "Bye.", "traduccion": None, "error": None},
+    ]
+    estado.procesar({"tipo": "opciones", "opciones": opciones})
+    assert estado.opciones.traduccion == "1. Sí.\n2. No.\n3. …"
+    estado.cambiar_conexion(False)
+    assert estado.opciones is None

@@ -71,7 +71,9 @@ def test_guardar_y_leer(carpeta):
 def test_secciones_de_perfil_sin_servidor_ni_perfil_y_rutas_relativas():
     texto = CONFIG_VALIDA + '\n[control]\nmodo = "manual"\n\n[perfil]\nactivo = "X"\n'
     valores = secciones_de_perfil(texto)
-    assert set(valores) == set(CLAVES_POR_SECCION) - {"servidor", "perfil"}
+    assert set(valores) == set(CLAVES_POR_SECCION) - {
+        "servidor", "perfil", "zona_nombre", "zona_opciones"  # las zonas no están en ese texto
+    }
     assert valores["traduccion"]["ruta_cache"] == "cache/traducciones.sqlite"
     assert valores["overlay"]["tamano_letra"] == 34
 

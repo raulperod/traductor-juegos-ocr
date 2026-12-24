@@ -295,3 +295,16 @@ def test_ida_y_vuelta_entre_dos_lecturas_quietas_se_frena():
     for _ in range(6):
         simulacion.mantener(BASE).mantener(VARIANTE)
     assert simulacion.textos == [BASE, VARIANTE, BASE]  # vuelve a la buena y ahí se queda
+
+
+def test_opciones_sin_la_ultima_se_vuelven_a_emitir():
+    from traductor.estabilizador import EstabilizadorOpciones
+
+    opciones = EstabilizadorOpciones(tiempo_estable_s=0.5, min_caracteres=3, similitud_repetida=0.9)
+
+    def leer(lineas, inicio):
+        eventos = [opciones.procesar(lineas, inicio + paso * 0.25) for paso in range(4)]
+        return [evento.lineas for evento in eventos if evento is not None]
+
+    assert leer(("Ask about the war", "Leave"), 0.0) == [("Ask about the war", "Leave")]
+    assert leer(("Ask about the war",), 1.0) == [("Ask about the war",)]
