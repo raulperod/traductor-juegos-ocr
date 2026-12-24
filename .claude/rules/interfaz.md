@@ -23,7 +23,7 @@ paths:
   texto publica el fin del diálogo (el overlay se vacía). Un pedido durante una
   ráfaga o en automático se descarta (`ControlCaptura.pedir`), nunca se encola.
   Cambiar el modo cancela la tarea de captura en marcha (`asyncio.wait`, como
-  `_cerrar_tareas`). El atajo (`RegisterHotKey`) se registra **solo en manual**:
+  `_cerrar_tareas`). El atajo de traducir (`RegisterHotKey`) se registra **solo en manual**:
   mientras está registrado, ninguna otra ventana recibe esa tecla. Las pruebas
   usan atajos como `Ctrl+Alt+Shift+F24`, nunca F9, y simulan la tecla con
   `PostThreadMessageW(WM_HOTKEY)`. La barrita no toma el foco
@@ -37,6 +37,12 @@ paths:
   del atajo (`CampoAtajo`) graba la tecla física (código virtual de Windows): Qt
   llama "Ctrl+Shift+%" a Ctrl+Shift+5 en un teclado español. El estado lleva el
   `atajo` de `[control]` para que la página diga qué presionar ("Presiona F9…").
+- **Traducir otra zona** (`zona.py`, `ui/zona.py`, `[control].atajo_zona`): atajo aparte, en los dos
+  modos (vacío = apagado). Todo ocurre en el panel, sin pasar por el servidor: no toca el
+  historial ni el contexto de los diálogos, pero sí usa glosario, caché y correcciones. La zona
+  puede tener otro tamaño de letra que la caja de diálogo, así que se prueban las mismas
+  combinaciones que en Calibrar. La ventana toma el foco (Esc) y al cerrarse se lo devuelve al
+  juego. Los atajos se aplican soltando antes el de zona, para poder intercambiar sus teclas.
 - **Panel y menú**: un solo proceso Qt (ícono, menú, overlay y barrita); al
   arrancar se abren los ajustes y el clic izquierdo en el ▼ los vuelve a abrir. "Salir" cierra el panel e
   `iniciar_servidor.py` se detiene al ver que el panel terminó (sin consola,

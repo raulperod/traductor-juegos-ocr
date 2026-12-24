@@ -1,8 +1,9 @@
-"""Atajo global: una tecla que pide la traducción en modo manual, con el juego en primer plano.
+"""Atajo global: una tecla que funciona con el juego en primer plano. Hay dos: pedir la
+traducción en modo manual y marcar otra zona.
 
 Usa RegisterHotKey de Windows (no toca el proceso del juego). Mientras está
 registrado, Windows no le pasa esa tecla a ninguna otra ventana: por eso el panel
-lo registra solo en modo manual. WM_HOTKEY llega como mensaje del hilo de Qt (el
+registra el de traducir solo en modo manual, y el de otra zona se puede dejar vacío. WM_HOTKEY llega como mensaje del hilo de Qt (el
 que lo registró) y lo ve un filtro de eventos nativos.
 """
 

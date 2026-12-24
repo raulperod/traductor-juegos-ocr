@@ -8,6 +8,8 @@
 - Muestra la barrita ([control]): el modo Auto/Manual y el botón Traducir, que
   manda el pedido de traducción al servidor por el mismo WebSocket.
 - En modo manual registra el atajo global de [control], que hace lo mismo que Traducir.
+- Registra otro atajo, en los dos modos, para marcar y traducir otra zona de la pantalla
+  (traductor/ui/zona.py).
 - Perfiles por juego (perfiles/<nombre>.toml): crea, cambia, renombra y borra, y
   copia cada versión nueva de config.toml al perfil activo (guardado automático).
 """
@@ -15,6 +17,8 @@
 from __future__ import annotations
 
 import signal
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import asdict, replace
 from pathlib import Path
 
@@ -55,6 +59,7 @@ from traductor.ui.menu.pantalla import PestanaPantalla
 from traductor.ui.menu.ventana import VentanaAjustes
 from traductor.ui.modelo_overlay import (
     EstadoOverlay,
+    Rectangulo,
     Vista,
     calcular_rectangulo,
     ubicar_barra,
@@ -69,6 +74,7 @@ from traductor.ui.overlay import (
 )
 from traductor.ui.pantallas import pantalla_del_monitor
 from traductor.ui.selector_region import seleccionar_region
+from traductor.ui.zona import TrabajadorZona, VentanaZona, llevar_al_frente, ventana_al_frente
 from traductor.vigilancia import VigilanteConfiguracion
 
 INTERVALO_VIGILANCIA_MS = 500
@@ -150,8 +156,18 @@ class AppPanel(QObject):
         self.atajo = AtajoGlobal()
         self.atajo.pulsado.connect(self.pedir_traduccion)
         self._atajo_aplicado: tuple[str, str] | None = None
+        self.atajo_zona = AtajoGlobal()
+        self.atajo_zona.pulsado.connect(self.traducir_zona)
+        self._atajo_zona_aplicado: str | None = None
+        self._avisos_atajos: dict[str, str | None] = {}
+        self.ventana_zona = VentanaZona()
+        self.trabajador_zona = TrabajadorZona()
+        self.trabajador_zona.avance.connect(self.ventana_zona.poner_texto)
+        self.trabajador_zona.fallo.connect(lambda motivo: self.ventana_zona.poner_texto(motivo, "error"))
+        self.ventana_zona.cerrada.connect(self._al_cerrar_zona)
+        self._ventana_del_juego: int | None = None
         # Primero el atajo: alarga "Traducir · F9", y la barrita se ubica con su ancho final.
-        self._aplicar_atajo(config)
+        self._aplicar_atajos(config)
         self._aplicar_barra(config, monitor)
         self._temporizador = QTimer(self)
         self._temporizador.timeout.connect(self._revisar_configuracion)
@@ -179,7 +195,7 @@ class AppPanel(QObject):
             self._informar_error(str(error))
             return
         self.config = config
-        self._aplicar_atajo(config)
+        self._aplicar_atajos(config)
         geometria, escala = rectangulo_logico(
             calcular_rectangulo(config.captura, monitor, config.overlay), monitor
         )
@@ -207,6 +223,14 @@ class AppPanel(QObject):
         )
         self.barra.setVisible(control.barra and not self._overlay_suspendido)
 
+    def _aplicar_atajos(self, config: Configuracion) -> None:
+        if config.control.atajo_zona != self._atajo_zona_aplicado:
+            # Suelta su tecla antes: el otro atajo puede ser el que la quiere ahora.
+            self.atajo_zona.quitar()
+            self._atajo_zona_aplicado = None
+        self._aplicar_atajo(config)
+        self._aplicar_atajo_zona(config)
+
     def _aplicar_atajo(self, config: Configuracion) -> None:
         """En manual registra el atajo; en automático lo quita, para que la tecla llegue al
         juego. Si no se pudo registrar, lo vuelve a intentar con el próximo cambio."""
@@ -219,11 +243,30 @@ class AppPanel(QObject):
         else:
             self.atajo.quitar()
         self._atajo_aplicado = deseado if motivo is None else None
-        self.ventana_ajustes.mostrar_aviso_atajo(motivo)
+        self._avisar_atajo("traducir", motivo)
         self.barra.avisar(motivo)
         # El botón dice el atajo solo si de verdad funciona.
         registrado = config.control.modo == "manual" and motivo is None
         self.barra.mostrar_atajo(config.control.atajo if registrado else None)
+
+    def _aplicar_atajo_zona(self, config: Configuracion) -> None:
+        """En los dos modos; vacío lo quita. También lo reintenta con el próximo cambio."""
+        control = config.control
+        motivo = None
+        if control.atajo_zona and control.atajo_zona == control.atajo:
+            self.atajo_zona.quitar()
+            motivo = f"Traducir y Otra zona tienen el mismo atajo ({control.atajo_zona}): cambia uno"
+        elif control.atajo_zona == self._atajo_zona_aplicado:
+            return
+        elif control.atajo_zona:
+            motivo = self.atajo_zona.registrar(leer_atajo(control.atajo_zona))
+        self._atajo_zona_aplicado = control.atajo_zona if motivo is None else None
+        self._avisar_atajo("zona", motivo)
+
+    def _avisar_atajo(self, cual: str, motivo: str | None) -> None:
+        self._avisos_atajos[cual] = motivo
+        motivos = [texto for texto in self._avisos_atajos.values() if texto]
+        self.ventana_ajustes.mostrar_aviso_atajo(" · ".join(motivos) or None)
 
     def _dentro_del_monitor(self, izquierda: int, arriba: int, monitor: Monitor) -> tuple[int, int]:
         """Posición física de la barrita recortada para que entre entera en el monitor."""
@@ -544,14 +587,28 @@ class AppPanel(QObject):
         if self._ajustes_visibles_al_acomodar:
             self.ventana_ajustes.show()
 
-    def elegir_sobre_captura(self) -> None:
-        """Congela el monitor y deja marcar la región con el selector."""
+    @contextmanager
+    def _pantalla_libre(self) -> Iterator[None]:
+        """Oculta las ventanas del panel mientras se marca sobre la captura congelada."""
         ajustes_visibles = self.ventana_ajustes.isVisible()
         self._overlay_suspendido = True
         self.overlay.hide()
         self.barra.hide()
         self.ventana_ajustes.hide()
         try:
+            yield
+        except ErrorCaptura as error:
+            self._informar_error(str(error))
+        finally:
+            self._overlay_suspendido = False
+            self.overlay.setVisible(self._overlay_visible(self.config))
+            self.barra.setVisible(self.config.control.barra)
+            if ajustes_visibles:
+                self.ventana_ajustes.show()
+
+    def elegir_sobre_captura(self) -> None:
+        """Congela el monitor y deja marcar la región con el selector."""
+        with self._pantalla_libre():
             monitor, captura = capturar_monitor(self.config.captura.monitor)
             actual = self.config.captura
             seleccion = seleccionar_region(
@@ -571,14 +628,44 @@ class AppPanel(QObject):
                 nueva = replace(self.config, captura=region)
                 self.pestana_pantalla.cargar(nueva)  # solo esta pestaña (ver _al_terminar_acomodar)
                 self.aplicar_configuracion(nueva)
-        except ErrorCaptura as error:
-            self._informar_error(str(error))
-        finally:
-            self._overlay_suspendido = False
-            self.overlay.setVisible(self._overlay_visible(self.config))
-            self.barra.setVisible(self.config.control.barra)
-            if ajustes_visibles:
-                self.ventana_ajustes.show()
+
+    # ---- Traducir otra zona ----
+
+    def traducir_zona(self) -> None:
+        """Atajo de zona: congela el monitor, deja marcar una zona y muestra su traducción.
+        Con la ventana abierta, la cierra."""
+        if self.ventana_zona.isVisible():
+            self.ventana_zona.close()
+            return
+        if self._overlay_suspendido:
+            return  # ya se está marcando algo (también en Acomodar)
+        self._ventana_del_juego = ventana_al_frente()
+        seleccion = None
+        with self._pantalla_libre():
+            monitor, captura = capturar_monitor(self.config.captura.monitor)
+            seleccion = seleccionar_region(captura, monitor, None, rapido=True)
+        if seleccion is None:
+            llevar_al_frente(self._ventana_del_juego)
+            return
+        if not self.ventana_zona.excluida:
+            self._informar_error(
+                "Windows no permitió excluir la ventana de la captura (hace falta Windows 10 2004 o "
+                "posterior), así que no se puede traducir otra zona."
+            )
+            return
+        rectangulo = Rectangulo(seleccion.x(), seleccion.y(), seleccion.width(), seleccion.height())
+        zona, _ = rectangulo_logico(rectangulo, monitor)
+        self.ventana_zona.abrir(zona, pantalla_del_monitor(monitor).geometry())
+        recorte = captura[
+            seleccion.y() : seleccion.y() + seleccion.height(),
+            seleccion.x() : seleccion.x() + seleccion.width(),
+        ]
+        self.trabajador_zona.empezar(recorte.copy(), self.config)
+
+    def _al_cerrar_zona(self) -> None:
+        self.trabajador_zona.cancelar()
+        llevar_al_frente(self._ventana_del_juego)
+        self._ventana_del_juego = None
 
     # ---- Servidor ----
 
@@ -680,6 +767,8 @@ class AppPanel(QObject):
         """Detiene la conexión y la vigilancia y cierra las ventanas."""
         self._temporizador.stop()
         self.atajo.quitar()
+        self.atajo_zona.quitar()
+        self.ventana_zona.close()
         self.pestana_lectura.detener()
         if self.modo_acomodar is not None:
             self.modo_acomodar.cancelar()

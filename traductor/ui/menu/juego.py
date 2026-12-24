@@ -16,8 +16,10 @@ from PySide6.QtWidgets import (
     QComboBox,
     QFormLayout,
     QGroupBox,
+    QHBoxLayout,
     QKeySequenceEdit,
     QLabel,
+    QPushButton,
     QVBoxLayout,
     QWidget,
 )
@@ -35,6 +37,11 @@ AYUDA_MODO = {
     ),
 }
 AYUDA_ATAJO = "Haz clic en el campo y presiona la tecla. En modo manual, esa tecla ya no le llega al juego."
+
+AYUDA_ATAJO_ZONA = (
+    "Congela la pantalla para marcar una carta, una misión o un objeto y traducirlo. Funciona en "
+    "los dos modos; mientras tenga tecla, ningún otro programa la recibe."
+)
 
 _MODIFICADORES_QT = (
     ("Ctrl", Qt.KeyboardModifier.ControlModifier),
@@ -108,6 +115,7 @@ class PestanaJuego(QWidget):
 
         diseno = QVBoxLayout(self)
         diseno.addWidget(self._crear_grupo_modo())
+        diseno.addWidget(self._crear_grupo_zona())
         diseno.addWidget(self._crear_grupo_pantalla())
         diseno.addStretch()
 
@@ -121,7 +129,7 @@ class PestanaJuego(QWidget):
             modo.addItem(texto, valor)
         self.ayuda_modo = _ayuda()
         self.atajo = CampoAtajo()
-        self.atajo.editingFinished.connect(self._al_terminar_atajo)
+        self.atajo.editingFinished.connect(lambda: self._al_terminar_atajo("atajo"))
         self._registrar("control", "modo", modo)
         modo.currentIndexChanged.connect(self._pintar_ayuda_modo)
         formulario.addRow("Modo", modo)
@@ -129,6 +137,21 @@ class PestanaJuego(QWidget):
         formulario.addRow("Atajo", self.atajo)
         formulario.addRow(_ayuda(AYUDA_ATAJO))
         self._pintar_ayuda_modo()
+        return grupo
+
+    def _crear_grupo_zona(self) -> QGroupBox:
+        grupo = QGroupBox("Traducir otra zona")
+        formulario = QFormLayout(grupo)
+        self.atajo_zona = CampoAtajo()
+        self.atajo_zona.editingFinished.connect(lambda: self._al_terminar_atajo("atajo_zona"))
+        self.boton_quitar_zona = QPushButton("Quitar")
+        self.boton_quitar_zona.setToolTip("Deja la tecla libre para el juego")
+        self.boton_quitar_zona.clicked.connect(self._quitar_atajo_zona)
+        fila = QHBoxLayout()
+        fila.addWidget(self.atajo_zona, 1)
+        fila.addWidget(self.boton_quitar_zona)
+        formulario.addRow("Atajo", fila)
+        formulario.addRow(_ayuda(AYUDA_ATAJO_ZONA))
         return grupo
 
     def _crear_grupo_pantalla(self) -> QGroupBox:
@@ -158,6 +181,7 @@ class PestanaJuego(QWidget):
             for (seccion, clave), control in self._controles.items():
                 mostrar_valor(control, getattr(getattr(config, seccion), clave))
             self.atajo.setKeySequence(secuencia_de_texto(config.control.atajo))
+            self.atajo_zona.setKeySequence(secuencia_de_texto(config.control.atajo_zona))
             self._pintar_ayuda_modo()
         finally:
             self._cargando = False
@@ -185,19 +209,28 @@ class PestanaJuego(QWidget):
     def _pintar_ayuda_modo(self) -> None:
         self.ayuda_modo.setText(AYUDA_MODO.get(self.modo.currentData(), ""))
 
-    def _al_terminar_atajo(self) -> None:
+    def _quitar_atajo_zona(self) -> None:
+        self.atajo_zona.setKeySequence(QKeySequence())
+        self._cambiar("control", "atajo_zona", "")
+        self.aviso_atajo.emit(None)
+
+    def _al_terminar_atajo(self, clave: str) -> None:
         if self._cargando or self._config is None:
             return
+        campo, vigente = getattr(self, clave), getattr(self._config.control, clave)
+        texto = campo.texto()
+        if not texto and not vigente:
+            return  # se entró y se salió de un campo sin atajo
         try:
-            atajo = leer_atajo(self.atajo.texto())
+            atajo = leer_atajo(texto)
         except ErrorConfiguracion as error:
             self.aviso_atajo.emit(str(error))
             # Vuelve al vigente: lo que quedó en el campo no se escribió.
-            self.atajo.setKeySequence(secuencia_de_texto(self._config.control.atajo))
+            campo.setKeySequence(secuencia_de_texto(vigente))
             return
         # Lo que grabó Qt ("Ctrl+Shift+%") pasa a mostrarse como se guarda.
-        self.atajo.setKeySequence(secuencia_de_texto(str(atajo)))
-        if str(atajo) == self._config.control.atajo:
+        campo.setKeySequence(secuencia_de_texto(str(atajo)))
+        if str(atajo) == vigente:
             return  # sin cambios (p. ej., un clic en el campo y afuera): el aviso vigente queda
-        self._cambiar("control", "atajo", str(atajo))
+        self._cambiar("control", clave, str(atajo))
         self.aviso_atajo.emit(None)

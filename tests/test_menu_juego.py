@@ -128,3 +128,24 @@ def test_el_atajo_con_win_y_una_f(pestana, ruta):
     pulsar(pestana.atajo, Qt.Key.Key_F12, Qt.KeyboardModifier.MetaModifier, 0x7B)
     procesar_eventos(500)
     assert cargar_configuracion(ruta).control.atajo == "Win+F12"
+
+
+def test_el_atajo_de_zona_se_cambia_y_se_quita(pestana, ruta):
+    assert texto_de_secuencia(pestana.atajo_zona.keySequence()) == "F10"
+    pestana.atajo_zona.setKeySequence(QKeySequence("Ctrl+Shift+Z"))
+    pestana.atajo_zona.editingFinished.emit()
+    procesar_eventos(400)
+    control = cargar_configuracion(ruta).control
+    assert (control.atajo, control.atajo_zona) == ("F9", "Ctrl+Shift+Z")
+    pestana.boton_quitar_zona.click()
+    procesar_eventos(400)
+    assert cargar_configuracion(ruta).control.atajo_zona == ""
+    assert pestana.atajo_zona.keySequence().isEmpty()
+
+
+def test_salir_del_campo_de_zona_vacio_no_avisa(pestana):
+    pestana.boton_quitar_zona.click()
+    avisos = []
+    pestana.aviso_atajo.connect(avisos.append)
+    pestana.atajo_zona.editingFinished.emit()
+    assert avisos == []

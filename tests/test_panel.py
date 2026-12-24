@@ -26,6 +26,7 @@ from traductor.ui.atajo import AtajoGlobal  # noqa: E402
 from traductor.ui.modelo_overlay import Rectangulo  # noqa: E402
 from traductor.ui.overlay import rectangulo_logico  # noqa: E402
 from traductor.traduccion.glosario import guardar_glosario, leer_glosario  # noqa: E402
+from PySide6.QtCore import QRect  # noqa: E402
 from traductor.perfiles import (  # noqa: E402
     guardar_perfil,
     leer_perfil,
@@ -38,7 +39,7 @@ from traductor.ui.panel import AppPanel, bloquear_instancia_unica, ejecutar_pane
 
 
 # Desde que el panel registra el atajo en modo manual, las pruebas nunca deben tomar F9.
-CONTROL_DE_PRUEBA = '\n[control]\natajo = "Ctrl+Alt+Shift+F22"\n'
+CONTROL_DE_PRUEBA = '\n[control]\natajo = "Ctrl+Alt+Shift+F22"\natajo_zona = ""\n'
 
 
 @pytest.fixture
@@ -456,7 +457,7 @@ def test_atajo_ocupado_se_avisa_en_el_menu_y_en_la_barra(panel):
 
 def test_cerrar_el_panel_quita_el_atajo(app, tmp_path):
     ruta = escribir_config(
-        tmp_path, CONFIG_VALIDA + f'\n[control]\nmodo = "manual"\natajo = "{ATAJO_DE_PRUEBA}"\n'
+        tmp_path, CONFIG_VALIDA + f'\n[control]\nmodo = "manual"\natajo = "{ATAJO_DE_PRUEBA}"\natajo_zona = ""\n'
     )
     panel = AppPanel(app, ruta, cargar_configuracion(ruta), conectar=False)
     assert str(panel.atajo.registrado) == ATAJO_DE_PRUEBA
@@ -897,3 +898,68 @@ def test_un_perfil_nuevo_se_lleva_el_glosario_y_cambiar_muestra_el_suyo(panel, r
     panel.renombrar_perfil("A", "C")
     glosario.agregar("Milly", "Mili")
     assert leer_glosario(panel.carpeta_perfiles / "C.glosario.json") == {"Ash": "Ash", "Milly": "Mili"}
+
+
+# ---- Traducir otra zona ----
+
+ATAJO_DE_ZONA = "Ctrl+Alt+Shift+F21"
+
+
+def test_el_atajo_de_zona_funciona_en_los_dos_modos_y_vacio_se_apaga(panel):
+    for modo in ("automatico", "manual"):
+        panel.aplicar_configuracion(con_control(panel.config, modo=modo, atajo_zona=ATAJO_DE_ZONA))
+        assert str(panel.atajo_zona.registrado) == ATAJO_DE_ZONA
+    panel.aplicar_configuracion(con_control(panel.config, atajo_zona=""))
+    assert panel.atajo_zona.registrado is None
+
+
+def test_los_dos_atajos_iguales_se_avisan(panel):
+    panel.aplicar_configuracion(con_control(panel.config, atajo_zona=panel.config.control.atajo))
+    assert panel.atajo_zona.registrado is None
+    assert "mismo atajo" in panel.ventana_ajustes.texto_estado()
+    panel.aplicar_configuracion(con_control(panel.config, atajo_zona=""))
+    assert "mismo atajo" not in panel.ventana_ajustes.texto_estado()
+
+
+def marcar(panel, monkeypatch, seleccion):
+    """Simula la selección y anota lo que se manda a traducir, sin OCR ni modelo."""
+    from traductor.ui import panel as modulo_panel
+
+    pedidos = []
+    monkeypatch.setattr(modulo_panel, "seleccionar_region", lambda *_a, **_k: seleccion)
+    monkeypatch.setattr(panel.trabajador_zona, "empezar", lambda imagen, config: pedidos.append(imagen))
+    return pedidos
+
+
+def test_marcar_una_zona_muestra_su_traduccion_y_el_atajo_la_cierra(panel, monkeypatch):
+    pedidos = marcar(panel, monkeypatch, QRect(10, 20, 300, 80))
+    panel.atajo_zona.pulsado.emit()
+    assert pedidos[0].shape == (80, 300, 3)
+    assert panel.ventana_zona.isVisible()
+    assert panel.overlay.isVisible() == panel._overlay_visible(panel.config)
+    panel.trabajador_zona.avance.emit("Querida <b>hermana</b>:")
+    assert panel.ventana_zona.texto() == "Querida <b>hermana</b>:"
+    panel.atajo_zona.pulsado.emit()
+    assert not panel.ventana_zona.isVisible()
+    assert len(pedidos) == 1
+
+
+def test_cancelar_la_seleccion_no_muestra_nada(panel, monkeypatch):
+    pedidos = marcar(panel, monkeypatch, None)
+    panel.traducir_zona()
+    assert pedidos == [] and not panel.ventana_zona.isVisible()
+
+
+def test_durante_acomodar_el_atajo_de_zona_no_hace_nada(panel, monkeypatch):
+    pedidos = marcar(panel, monkeypatch, QRect(10, 20, 300, 80))
+    panel._overlay_suspendido = True
+    panel.traducir_zona()
+    assert pedidos == []
+
+
+def test_los_atajos_se_pueden_intercambiar(panel):
+    uno, otro = ATAJO_DE_PRUEBA, ATAJO_DE_ZONA
+    panel.aplicar_configuracion(con_control(panel.config, modo="manual", atajo=uno, atajo_zona=otro))
+    panel.aplicar_configuracion(con_control(panel.config, atajo=otro, atajo_zona=uno))
+    assert str(panel.atajo.registrado) == otro
+    assert str(panel.atajo_zona.registrado) == uno

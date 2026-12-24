@@ -14,18 +14,22 @@ from PySide6.QtWidgets import QWidget
 
 from traductor.captura import Monitor
 from traductor.ui.modelo_overlay import a_coordenadas_de_imagen, seleccion_valida
+from traductor.ui.overlay import excluir_de_captura
 from traductor.ui.pantallas import pantalla_del_monitor
 
 COLOR_AMBAR = QColor(240, 164, 58)
 COLOR_OSCURECER = QColor(0, 0, 0, 150)
 INSTRUCCIONES = "Arrastra para marcar la caja de diálogo  ·  Enter guarda  ·  Esc cancela"
+INSTRUCCIONES_RAPIDO = "Arrastra sobre el texto que quieres traducir  ·  Esc cancela"
 
 
 class SelectorRegion(QWidget):
     cerrado = Signal()
 
-    def __init__(self, captura: np.ndarray, inicial: QRect | None = None) -> None:
+    def __init__(self, captura: np.ndarray, inicial: QRect | None = None, rapido: bool = False) -> None:
+        """rapido: termina al soltar el mouse, sin esperar Enter."""
         super().__init__()
+        self._rapido = rapido
         alto, ancho = captura.shape[:2]
         datos = np.ascontiguousarray(captura)
         self._imagen = QImage(datos.data, ancho, alto, datos.strides[0], QImage.Format.Format_BGR888).copy()
@@ -52,14 +56,19 @@ class SelectorRegion(QWidget):
 
     def mouseReleaseEvent(self, _evento: QMouseEvent) -> None:  # noqa: N802
         self._origen = None
+        if self._rapido:
+            self._aceptar()
+
+    def _aceptar(self) -> None:
+        if self._seleccion is not None and seleccion_valida(
+            self._seleccion.width(), self._seleccion.height()
+        ):
+            self.resultado = QRect(self._seleccion)
+            self.close()
 
     def keyPressEvent(self, evento: QKeyEvent) -> None:  # noqa: N802
         if evento.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
-            if self._seleccion is not None and seleccion_valida(
-                self._seleccion.width(), self._seleccion.height()
-            ):
-                self.resultado = QRect(self._seleccion)
-                self.close()
+            self._aceptar()
         elif evento.key() == Qt.Key.Key_Escape:
             self.close()
 
@@ -125,14 +134,15 @@ class SelectorRegion(QWidget):
         pintor.drawText(caja, Qt.AlignmentFlag.AlignCenter, texto)
 
     def _dibujar_instrucciones(self, pintor: QPainter) -> None:
+        texto = INSTRUCCIONES_RAPIDO if self._rapido else INSTRUCCIONES
         pintor.setFont(_fuente(15))
-        medidas = pintor.fontMetrics().boundingRect(INSTRUCCIONES).adjusted(-18, -10, 18, 10)
+        medidas = pintor.fontMetrics().boundingRect(texto).adjusted(-18, -10, 18, 10)
         caja = QRectF((self.width() - medidas.width()) / 2, 24, medidas.width(), medidas.height())
         pintor.setPen(Qt.PenStyle.NoPen)
         pintor.setBrush(QColor(14, 13, 11, 230))
         pintor.drawRoundedRect(caja, 8, 8)
         pintor.setPen(QColor(241, 232, 212))
-        pintor.drawText(caja, Qt.AlignmentFlag.AlignCenter, INSTRUCCIONES)
+        pintor.drawText(caja, Qt.AlignmentFlag.AlignCenter, texto)
 
 
 def _rectangulo_entre(a: QPoint, b: QPoint) -> QRect:
@@ -148,7 +158,7 @@ def _fuente(tamano: int) -> QFont:
 
 
 def seleccionar_region(
-    captura: np.ndarray, monitor: Monitor, inicial: QRect | None
+    captura: np.ndarray, monitor: Monitor, inicial: QRect | None, rapido: bool = False
 ) -> QRect | None:
     """Abre el selector a pantalla completa sobre el monitor y devuelve la región elegida.
 
@@ -156,9 +166,11 @@ def seleccionar_region(
     desde un script como desde el panel, que ya tiene su bucle en marcha.
     """
     pantalla = pantalla_del_monitor(monitor)
-    selector = SelectorRegion(captura, inicial)
+    selector = SelectorRegion(captura, inicial, rapido)
     selector.setScreen(pantalla)
     selector.setGeometry(pantalla.geometry())
+    # En automático el servidor sigue leyendo la región: que vea el juego y no la imagen congelada.
+    excluir_de_captura(selector)
     bucle = QEventLoop()
     selector.cerrado.connect(bucle.quit)
     selector.showFullScreen()

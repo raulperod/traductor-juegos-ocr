@@ -540,17 +540,17 @@ CONTROL_MANUAL = (
 
 def test_control_por_defecto_si_falta_la_seccion(tmp_path):
     config = cargar_configuracion_desde_texto(CONFIG_VALIDA, tmp_path)
-    assert config.control == ConfigControl("automatico", "F9", True, 40, 40)
+    assert config.control == ConfigControl("automatico", "F9", "F10", True, 40, 40)
 
 
 def test_control_lee_y_normaliza_los_valores(tmp_path):
     config = cargar_configuracion_desde_texto(CONFIG_VALIDA + CONTROL_MANUAL, tmp_path)
-    assert config.control == ConfigControl("manual", "Ctrl+Shift+T", False, 100, 200)
+    assert config.control == ConfigControl("manual", "Ctrl+Shift+T", "F10", False, 100, 200)
 
 
 def test_control_con_claves_faltantes_usa_las_de_por_defecto(tmp_path):
     config = cargar_configuracion_desde_texto(CONFIG_VALIDA + '\n[control]\nmodo = "manual"\n', tmp_path)
-    assert config.control == ConfigControl("manual", "F9", True, 40, 40)
+    assert config.control == ConfigControl("manual", "F9", "F10", True, 40, 40)
 
 
 @pytest.mark.parametrize(
@@ -641,7 +641,7 @@ def test_perfil_activo_invalido(tmp_path, valor):
 
 
 def test_claves_por_seccion():
-    assert CLAVES_POR_SECCION["control"] == ("modo", "atajo", "barra", "barra_izquierda", "barra_arriba")
+    assert CLAVES_POR_SECCION["control"] == ("modo", "atajo", "atajo_zona", "barra", "barra_izquierda", "barra_arriba")
     assert CLAVES_POR_SECCION["perfil"] == ("activo",)
     assert "servidor" in CLAVES_POR_SECCION
 
@@ -661,3 +661,22 @@ def test_cada_perfil_tiene_su_glosario(tmp_path):
     assert glosario(CONFIG_VALIDA) == tmp_path / "glosario.json"
     con_perfil = CONFIG_VALIDA + '\n[perfil]\nactivo = "Witcher 3"\n'
     assert glosario(con_perfil) == tmp_path / "perfiles" / "Witcher 3.glosario.json"
+
+
+@pytest.mark.parametrize(
+    ("linea", "zona"),
+    [
+        ("", "F10"),
+        ('atajo_zona = "ctrl+f8"', "Ctrl+F8"),
+        ('atajo_zona = ""', ""),
+        ('atajo = "F10"', ""),  # un config.toml anterior que ya usaba F10 para traducir
+    ],
+)
+def test_atajo_de_zona(tmp_path, linea, zona):
+    config = cargar_configuracion_desde_texto(CONFIG_VALIDA + f"\n[control]\n{linea}\n", tmp_path)
+    assert config.control.atajo_zona == zona
+
+
+def test_atajo_de_zona_invalido(tmp_path):
+    with pytest.raises(ErrorConfiguracion, match=r"\[control\]\.atajo_zona.*Atajo no válido"):
+        cargar_configuracion_desde_texto(CONFIG_VALIDA + '\n[control]\natajo_zona = "T"\n', tmp_path)

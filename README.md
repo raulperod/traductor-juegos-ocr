@@ -37,6 +37,8 @@ captura de pantalla → preprocesado → OCR de Windows → espera a que el text
   arrastrándolo sobre el juego.
 - Elegir entre el modo **automático** (lee la pantalla todo el tiempo) y el **manual**
   (solo traduce cuando presionas un atajo, como F9, y así el juego corre más ligero).
+- Traducir **otra zona** con F10: marcas con el mouse una carta, una misión o la descripción
+  de un objeto y la traducción sale al lado.
 - Guardar **perfiles por juego**: cada uno recuerda su región, su preprocesado y su modelo.
 - Cambiar cualquier ajuste desde el ícono ▼ de la bandeja. Todo se aplica en vivo, sin
   reiniciar.

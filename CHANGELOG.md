@@ -7,6 +7,8 @@ Cada versión, con lo más reciente arriba.
 - **Ya no se pierden diálogos:** se traducen los que se parecen mucho al anterior ("can" y
   "can't"), las frases que eran el principio de la anterior, las respuestas cortas ("No",
   "Ok") y el texto que el OCR no lee siempre igual por un fondo en movimiento.
+- **Traducir otra zona:** con F10 marcas con el mouse una carta, una misión o la descripción de
+  un objeto y la traducción sale junto a ella. El atajo se cambia o se quita en Ajustes > Juego.
 - **Glosario por juego:** en Ajustes > Traducción fijas cómo se traducen los nombres y términos
   de cada juego, o cuáles se quedan en inglés. Funciona con Ollama; Argos no puede usarlo.
 - **Calibrar lectura:** un botón en Ajustes > Lectura prueba varias formas de preparar la

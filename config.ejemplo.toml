@@ -140,6 +140,9 @@ modo = "automatico"
 # no la recibe. Ctrl, Alt, Shift y Win con F1-F24, una letra o un número:
 # "F9", "Ctrl+Shift+T". Una letra o un número solos no valen.
 atajo = "F9"
+# Tecla para marcar con el mouse otra zona (una carta, una misión) y traducirla. Funciona
+# en los dos modos y, con el traductor abierto, ningún otro programa la recibe. Vacío = sin atajo.
+atajo_zona = "F10"
 # Barrita flotante, siempre encima del juego, con el modo y el botón Traducir.
 barra = true
 # Posición de la barrita: píxeles físicos, relativos al monitor de [captura]

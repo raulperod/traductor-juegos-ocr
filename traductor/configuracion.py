@@ -64,6 +64,7 @@ LIMITES_CONTROL = {"barra_izquierda": (0, 20_000), "barra_arriba": (0, 20_000)}
 CONTROL_POR_DEFECTO = {
     "modo": "automatico",
     "atajo": "F9",
+    "atajo_zona": "F10",
     "barra": True,
     "barra_izquierda": 40,
     "barra_arriba": 40,
@@ -218,6 +219,8 @@ class ConfigControl:
     """"automatico" (captura continua) o "manual" (solo cuando se pide)."""
     atajo: str
     """Tecla que pide la traducción en modo manual, normalizada ("Ctrl+Shift+T")."""
+    atajo_zona: str
+    """Tecla para marcar y traducir otra zona, en los dos modos; vacío = sin atajo."""
     barra: bool
     barra_izquierda: int
     """Posición de la barrita: píxeles físicos, relativos al monitor de [captura]."""
@@ -579,6 +582,7 @@ def _leer_control(valores: dict[str, Any]) -> ConfigControl:
     return ConfigControl(
         modo=seccion.opcion("modo", MODOS_CONTROL, por_defecto=defecto["modo"]),
         atajo=str(atajo),
+        atajo_zona=_leer_atajo_zona(valores, str(atajo)),
         barra=seccion.booleano("barra", por_defecto=defecto["barra"]),
         barra_izquierda=seccion.entero(
             "barra_izquierda", *LIMITES_CONTROL["barra_izquierda"], por_defecto=defecto["barra_izquierda"]
@@ -587,6 +591,22 @@ def _leer_control(valores: dict[str, Any]) -> ConfigControl:
             "barra_arriba", *LIMITES_CONTROL["barra_arriba"], por_defecto=defecto["barra_arriba"]
         ),
     )
+
+
+def _leer_atajo_zona(valores: dict[str, Any], atajo: str) -> str:
+    texto = valores.get("atajo_zona")
+    if texto is None:
+        # La clave llegó después: no le quita su tecla a quien ya la usaba para traducir.
+        de_fabrica = CONTROL_POR_DEFECTO["atajo_zona"]
+        return "" if atajo == de_fabrica else de_fabrica
+    if not isinstance(texto, str):
+        raise ErrorConfiguracion(f"[control].atajo_zona debe ser un texto (valor recibido: {texto!r})")
+    if not texto.strip():
+        return ""
+    try:
+        return str(leer_atajo(texto))
+    except ErrorConfiguracion as error:
+        raise ErrorConfiguracion(f"[control].atajo_zona: {error}") from None
 
 
 def _leer_perfil(valores: dict[str, Any], carpeta_base: Path) -> ConfigPerfil:
