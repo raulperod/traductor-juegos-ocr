@@ -23,3 +23,7 @@ Copiados tal cual del informe. Desde entonces "Pulsa F9" pasó a "Presiona F9" y
 ## Pruebas
 
 - Aislar la prueba del selector de región del mouse real: falla a veces si se mueve el mouse mientras corre (`tests/test_ui_qt.py`).
+
+## Corregir errores típicos del OCR (diciembre de 2026)
+
+- Cambiar "bIacksmith" por "blacksmith" con una lista de palabras en inglés. Se dejó para después de Calibrar lectura: medido con texto sintético, como máximo mejoraría 3 % de los diálogos con los ajustes de fábrica y 7 % con escala 0.25 a 0.5. Falta elegir la lista y leer su licencia (candidata: hunspell-en_US de en-wl/wordlist).
