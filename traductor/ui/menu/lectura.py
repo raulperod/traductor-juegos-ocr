@@ -260,17 +260,21 @@ class PestanaLectura(QWidget):
             "más de 100). Bájalo si no se detectan letras nuevas con poco contraste."
         )
         caracteres = crear_spinbox(*LIMITES_BUCLE["min_caracteres"])
-        caracteres.setToolTip("Las lecturas con menos letras o números se descartan como ruido")
+        caracteres.setToolTip(
+            "Las lecturas con menos letras o números se descartan como ruido,\n"
+            "salvo respuestas cortas reales como \"No\" u \"Ok\""
+        )
         similitud = crear_spinbox_decimal(*LIMITES_BUCLE["similitud_repetida"], paso=0.01)
         similitud.setToolTip(
-            "Desde esta similitud un texto se considera repetición del último diálogo"
+            "Desde esta similitud, un texto que cambió una palabra actualiza el último\n"
+            "diálogo en lugar de agregar otro"
         )
 
         self._agregar(cuadricula, 0, 0, "Capturar cada", "bucle", "intervalo_ms", intervalo)
         self._agregar(cuadricula, 0, 2, "Completo tras", "bucle", "tiempo_estable_ms", estable)
         self._agregar(cuadricula, 1, 0, "Cambio para releer", "bucle", "umbral_cambio", cambio)
         self._agregar(cuadricula, 1, 2, "Mínimo de letras", "bucle", "min_caracteres", caracteres)
-        self._agregar(cuadricula, 2, 0, "Repetido desde", "bucle", "similitud_repetida", similitud)
+        self._agregar(cuadricula, 2, 0, "Actualizar desde", "bucle", "similitud_repetida", similitud)
         self.boton_por_defecto = QPushButton("Valores por defecto")
         self.boton_por_defecto.setToolTip("Vuelve a los valores con los que viene el traductor")
         self.boton_por_defecto.clicked.connect(self._volver_a_valores_por_defecto)

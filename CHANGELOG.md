@@ -2,6 +2,12 @@
 
 Cada versión, con lo más reciente arriba.
 
+## Sin publicar
+
+- **Ya no se pierden diálogos:** se traducen los que se parecen mucho al anterior ("can" y
+  "can't"), las frases que eran el principio de la anterior, las respuestas cortas ("No",
+  "Ok") y el texto que el OCR no lee siempre igual por un fondo en movimiento.
+
 ## 1.0.0 (diciembre de 2026)
 
 Primera versión publicada. Traduce al español, en tiempo real, los diálogos en inglés de

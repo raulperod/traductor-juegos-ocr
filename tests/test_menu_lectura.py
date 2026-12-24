@@ -315,7 +315,7 @@ def etiquetas(widget):
 def test_los_textos_hablan_como_el_jugador(pestana):
     textos = etiquetas(pestana)
     assert {"Blanco y negro", "Capturar cada", "Completo tras", "Cambio para releer",
-            "Mínimo de letras", "Repetido desde"} <= textos
+            "Mínimo de letras", "Actualizar desde"} <= textos
     assert not {"Binarización", "Umbral de cambio", "Similitud repetida"} & textos
     combo = pestana._controles[("preprocesado", "binarizacion")]
     assert [combo.itemText(i) for i in range(combo.count())] == ["No", "Automático", "Con umbral fijo"]

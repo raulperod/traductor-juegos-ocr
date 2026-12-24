@@ -51,10 +51,12 @@ umbral_cambio = 12
 # Tiempo que el texto debe mantenerse igual para considerarlo completo.
 # Súbelo si el juego hace pausas largas a mitad de frase.
 tiempo_estable_ms = 500
-# Las lecturas con menos letras o números se descartan como ruido.
+# Las lecturas con menos letras o números se descartan como ruido, salvo
+# respuestas cortas reales como "No" u "Ok".
 min_caracteres = 3
-# Similitud (0.5 a 1.0) a partir de la cual un texto se considera repetición
-# del último diálogo (tolera pequeñas variaciones del OCR).
+# Similitud (0.5 a 1.0) a partir de la cual un texto que cambió una palabra
+# actualiza el último diálogo en lugar de agregar otro. Si solo cambió lo que
+# el OCR suele confundir (l por 1, signos), no se vuelve a traducir.
 similitud_repetida = 0.9
 
 [traduccion]

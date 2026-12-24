@@ -10,7 +10,7 @@ from dataclasses import dataclass, fields
 from traductor.bucle import BucleCaptura
 from traductor.captura import CapturadorRegion
 from traductor.configuracion import ConfigCaptura, ConfigOllama, Configuracion
-from traductor.estabilizador import Dialogo, FinDialogo, contar_alfanumericos
+from traductor.estabilizador import Dialogo, FinDialogo, es_ruido
 from traductor.ocr import MotorOCR, OCRWindows, validar_tamano
 from traductor.traduccion.base import Traductor
 
@@ -124,10 +124,10 @@ class CapturaEnVivo:
                     ahora = self._reloj()
                     if resultado.texto != texto:
                         texto, desde = resultado.texto, ahora
-                    elif ahora - desde >= estable_s and contar_alfanumericos(texto) < minimo:
+                    elif ahora - desde >= estable_s and es_ruido(texto, minimo):
                         return None  # quieto y sin texto (o solo ruido)
                     if ahora - inicio >= self._tope_rafaga_s:
-                        if contar_alfanumericos(texto) >= minimo:
+                        if not es_ruido(texto, minimo):
                             return Dialogo(texto, (texto,), amplia_anterior=False, instante=ahora)
                         return None
         finally:

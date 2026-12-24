@@ -89,6 +89,10 @@ python scripts\traducir_texto.py "Welcome, traveler!"
 - **Versión**: `traductor.__version__` es la única fuente (sale en la primera línea
   del registro); al subirla se agrega su entrada en `CHANGELOG.md` (lo verifica una
   prueba) y una etiqueta `vX.Y.Z` en master.
+- **Diálogo repetido**: solo se ignora si difiere en lo que el OCR suele confundir
+  (`misma_lectura`). Ignorar todo lo parecido perdía "can" → "can't". Con un fondo
+  en movimiento el texto nunca se queda quieto: a los 1.5 s se emite la lectura más
+  repetida y, desde ahí, una racha de malas lecturas no cuenta como cambio.
 - **Fin de diálogo**: cuando la región lleva `tiempo_estable_ms` sin texto, el
   estabilizador emite `FinDialogo` y el canal difunde `estado` con
   `dialogo_visible: false` (el overlay se vacía, la página atenúa). Tras un

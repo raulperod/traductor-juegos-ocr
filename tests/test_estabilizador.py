@@ -66,15 +66,16 @@ def test_no_repite_mientras_el_texto_sigue_en_pantalla():
     assert simulacion.textos == ["Welcome, traveler!"]
 
 
-def test_texto_que_nunca_se_estabiliza_no_se_emite():
+def test_lecturas_sin_relacion_entre_si_no_se_emiten():
+    # Un fondo que el OCR lee como letras al azar: no hay ningún texto que traducir.
     simulacion = Simulacion()
-    for indice in range(20):
-        simulacion.leer(f"Texto que cambia {indice}")
+    for basura in ["a8 Kj wq", "zz 41 Pm", "tR oo 9x", "vb NN 27"] * 5:
+        simulacion.leer(basura)
     assert simulacion.textos == []
 
 
 def test_descarta_ruido_con_pocos_caracteres():
-    simulacion = Simulacion().mantener("| -").mantener("Ok")
+    simulacion = Simulacion().mantener("| -").mantener("xq")
     assert simulacion.textos == []
 
 
@@ -178,3 +179,119 @@ def test_siempre_hacen_falta_dos_lecturas_iguales(tiempo_estable):
     assert simulacion.textos == []
     simulacion.leer("Hello there")
     assert simulacion.textos == ["Hello there"]
+
+
+# ---- Diálogos que antes se perdían ----
+
+
+@pytest.mark.parametrize(
+    ("anterior", "nuevo"),
+    [
+        ("I will meet you at the north gate tonight.", "I will meet you at the south gate tonight."),
+        ("You found 10 gold coins in the chest.", "You found 50 gold coins in the chest."),
+        ("I can help you with that, my old friend.", "I can't help you with that, my old friend."),
+        ("Do you want to open the door?", "Do you want to open the box?"),
+    ],
+)
+def test_dialogo_parecido_con_otra_palabra_actualiza_el_anterior(anterior, nuevo):
+    simulacion = Simulacion().mantener(anterior).mantener(nuevo)
+    assert simulacion.textos == [anterior, nuevo]
+    assert simulacion.emitidos[1].amplia_anterior is True
+
+
+@pytest.mark.parametrize(
+    "variacion",
+    [
+        "The b1acksmith owes me 50 coins, friend.",  # l leída como 1
+        "The bIacksmith owes me SO coins, friend.",  # l como I, 50 como SO
+        "The blacksrnith owes me 50 coins friend",  # m como rn y sin signos
+        "The black smith owes me 50 coins, friend .",  # espacios de más
+    ],
+)
+def test_confusiones_tipicas_del_ocr_no_repiten_el_dialogo(variacion):
+    original = "The blacksmith owes me 50 coins, friend."
+    assert Simulacion().mantener(original).mantener(variacion).textos == [original]
+
+
+@pytest.mark.parametrize("corto", ["Wait.", "Wait. I have something!"])
+def test_frase_terminada_que_es_el_principio_de_la_anterior_se_emite(corto):
+    anterior = corto + " And please listen to me."
+    simulacion = Simulacion().mantener(anterior).mantener(corto)
+    assert simulacion.textos == [anterior, corto]
+    assert simulacion.emitidos[1].amplia_anterior is False
+
+
+@pytest.mark.parametrize("corto", ["No", "Ok.", "Go!", "Hi", "- No."])
+def test_palabras_cortas_reales_se_emiten(corto):
+    simulacion = Simulacion().mantener("Where are you going?").mantener(corto)
+    assert simulacion.textos == ["Where are you going?", corto]
+    assert simulacion.cierres == 0
+
+
+BASE = "The road to the castle is closed until morning."
+VARIANTE = "The roab to the castle is closed until morning."
+OTRA_VARIANTE = "The road to the caslle is closed until morning."
+
+
+def alternar(simulacion, *textos, veces):
+    for indice in range(veces):
+        simulacion.leer(textos[indice % len(textos)])
+    return simulacion
+
+
+def test_lecturas_que_alternan_emiten_la_mas_repetida_una_sola_vez():
+    simulacion = alternar(Simulacion(), BASE, VARIANTE, BASE, OTRA_VARIANTE, veces=60)
+    assert simulacion.textos == [BASE]
+
+
+def test_lecturas_que_alternan_con_la_caja_vacia_tambien_se_emiten():
+    assert alternar(Simulacion(), BASE, "", veces=60).textos == [BASE]
+
+
+def test_texto_inestable_se_emite_cerca_del_tope():
+    simulacion = alternar(Simulacion(), BASE, VARIANTE, BASE, OTRA_VARIANTE, veces=60)
+    assert 1.5 <= simulacion.emitidos[0].instante <= 2.0
+
+
+def test_texto_que_se_sigue_escribiendo_no_se_emite_por_partes():
+    simulacion = Simulacion()
+    for largo in range(1, len(BASE) + 1):  # más de 9 s escribiéndose
+        simulacion.leer(BASE[:largo])
+    assert simulacion.textos == []
+    assert simulacion.mantener(BASE).textos == [BASE]
+
+
+def test_cambio_de_palabra_con_fondo_inestable_se_emite():
+    norte = "I will meet you at the north gate tonight."
+    sur = norte.replace("north", "south")
+    simulacion = alternar(Simulacion(), norte, norte.replace("gate", "gale"), veces=30)
+    alternar(simulacion, sur, sur.replace("gate", "gale"), veces=30)
+    assert simulacion.textos == [norte, sur]
+
+
+def test_racha_de_una_mala_lectura_con_fondo_inestable_no_cambia_el_dialogo():
+    simulacion = alternar(Simulacion(), BASE, VARIANTE, BASE, OTRA_VARIANTE, veces=30)
+    simulacion.leer(VARIANTE, veces=5)  # quieta más de tiempo_estable
+    alternar(simulacion, BASE, VARIANTE, veces=20)
+    assert simulacion.textos == [BASE]
+
+
+def test_cerrar_la_caja_olvida_las_lecturas_inestables():
+    simulacion = alternar(Simulacion(), BASE, VARIANTE, BASE, OTRA_VARIANTE, veces=30).mantener("")
+    assert simulacion.cierres == 1
+    assert simulacion.leer("", veces=20).textos == [BASE]
+
+
+def test_si_el_dialogo_reaparece_tras_una_lectura_distinta_las_rachas_malas_no_cuentan():
+    # Se emitió quieto, y después el OCR empieza a dudar: volver al texto emitido delata que
+    # la otra lectura era un error, no un cambio del juego.
+    simulacion = Simulacion().mantener(BASE).leer(VARIANTE).leer(BASE)
+    simulacion.leer(VARIANTE, veces=5).leer(BASE, veces=5).leer(OTRA_VARIANTE, veces=5)
+    assert simulacion.textos == [BASE]
+
+
+def test_ida_y_vuelta_entre_dos_lecturas_quietas_se_frena():
+    simulacion = Simulacion()
+    for _ in range(6):
+        simulacion.mantener(BASE).mantener(VARIANTE)
+    assert simulacion.textos == [BASE, VARIANTE, BASE]  # vuelve a la buena y ahí se queda
