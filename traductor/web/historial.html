@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Historial · Traductor de diálogos</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 4h12L8 13z' fill='%23f0a43a'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="estilos.css">
+  <script src="historial.js" defer></script>
+</head>
+<body>
+  <header class="barra">
+    <h1 class="marca">
+      <svg class="marca-signo" viewBox="0 0 12 10" aria-hidden="true"><path d="M1 1.5h10L6 9z" fill="currentColor"/></svg>
+      <span>Historial</span>
+    </h1>
+    <a class="enlace enlace-barra" href="./">Volver a los diálogos</a>
+  </header>
+
+  <main>
+    <form class="filtros" id="filtros" role="search">
+      <div class="campo campo-ancho">
+        <label for="texto">Buscar en inglés o en español</label>
+        <input type="search" id="texto" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="campo">
+        <label for="perfil">Juego</label>
+        <select id="perfil"></select>
+      </div>
+    </form>
+
+    <div class="acciones-historial" id="acciones" hidden>
+      <span>Exportar lo que ves:</span>
+      <a class="enlace" id="exportar-txt" download>Texto</a>
+      <a class="enlace" id="exportar-csv" download>CSV (Excel)</a>
+      <button type="button" class="enlace enlace-borrar" id="borrar"></button>
+    </div>
+
+    <p class="aviso-historial" id="apagado" hidden>El historial está apagado y no se guardan diálogos nuevos.
+      Enciéndelo en Ajustes (el ▼ de la bandeja) &gt; Traducción.</p>
+    <p class="aviso-historial" id="error" role="alert" hidden></p>
+    <p class="historial-vacio" id="vacio" role="status"></p>
+    <ol class="lista lista-guardada" id="lista"></ol>
+    <button type="button" class="reintentar" id="mas" hidden>Ver más</button>
+  </main>
+
+  <dialog class="editor" id="confirmar" aria-labelledby="confirmar-titulo">
+    <h2 id="confirmar-titulo">Borrar del historial</h2>
+    <p class="confirmar-texto" id="confirmar-texto"></p>
+    <p class="editor-error" id="confirmar-error" role="alert"></p>
+    <div class="editor-botones">
+      <button type="button" class="accion" id="confirmar-no" autofocus>Cancelar</button>
+      <button type="button" class="editor-guardar boton-borrar" id="confirmar-si">Borrar</button>
+    </div>
+  </dialog>
+
+  <noscript><p class="sin-js">Esta página necesita JavaScript para mostrar el historial.</p></noscript>
+</body>
+</html>

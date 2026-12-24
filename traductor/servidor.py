@@ -8,6 +8,8 @@ Al arrancar lanza, en el mismo bucle de eventos:
     captura no se detiene mientras un motor lento traduce;
   - vigilancia (si se da una Recarga): cada INTERVALO_VIGILANCIA_S revisa
     config.toml y aplica en vivo las secciones que cambiaron.
+  - historial (también con una Recarga): si está encendido, guarda en disco cada
+    línea traducida. La página lo consulta en /api/historial.
 Si algo falla, el servidor sigue en pie y la página muestra el motivo.
 """
 
@@ -18,11 +20,13 @@ import json
 import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import aclosing, asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
+from datetime import date
 from pathlib import Path
-from typing import Protocol
+from typing import Literal, Protocol
 
-from fastapi import FastAPI, WebSocket, status
+from fastapi import FastAPI, HTTPException, Request, Response, WebSocket, status
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from traductor.canal import (
@@ -41,6 +45,7 @@ from traductor.en_vivo import (
     secciones_cambiadas,
 )
 from traductor.estabilizador import Dialogo, FinDialogo
+from traductor.historial import LINEAS_POR_PAGINA, ErrorHistorial, Historial, a_csv, a_texto
 from traductor.traduccion import crear_traductor, crear_traductor_ollama, liberar_modelo_ollama
 from traductor.traduccion.base import ErrorTraduccion, LineaContexto, Traductor, traducir_de_nuevo
 from traductor.traduccion.correcciones import Correcciones
@@ -141,6 +146,7 @@ def crear_app(
                     _vigilar(recarga, captura, referencia, canal, recarga.config, reinicio, control)
                 )
             )
+            tareas.append(asyncio.create_task(_guardar_historial(recarga, canal)))
         try:
             yield
         finally:
@@ -169,9 +175,97 @@ def crear_app(
             canal.desuscribir(cola)
             await _cerrar_tareas(envio, recepcion)
 
-    # Se monta al final para que /ws tenga prioridad.
+    if recarga is not None:
+        _agregar_api_historial(app, recarga, nombres_host)
+
+    # Se monta al final para que lo anterior tenga prioridad.
     app.mount("/", StaticFiles(directory=CARPETA_WEB, html=True), name="web")
     return app
+
+
+def _agregar_api_historial(
+    app: FastAPI, recarga: Recarga, nombres_host: frozenset[str] | None
+) -> None:
+    """Consultar, exportar y borrar el historial guardado. perfil ausente = todos los juegos;
+    vacío = sin perfil. Son funciones comunes: FastAPI las corre en otro hilo."""
+
+    def abrir(pedido: Request) -> Historial:
+        origen, host = pedido.headers.get("origin"), pedido.headers.get("host")
+        # Un GET de la propia página no trae Origin: ahí solo protege el Host.
+        if not host_valido(host, nombres_host) or not origen_valido(origen, host, nombres_host):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Pedido de otro sitio")
+        return Historial(recarga.config.traduccion.ruta_historial)
+
+    @app.exception_handler(ErrorHistorial)
+    def informar(_pedido: Request, error: ErrorHistorial) -> Response:
+        return JSONResponse({"detail": str(error)}, status_code=500)
+
+    @app.get("/api/historial")
+    def consultar(
+        pedido: Request, texto: str = "", perfil: str | None = None, antes: int | None = None
+    ) -> dict:
+        historial = abrir(pedido)
+        lineas = historial.buscar(texto, perfil, antes, LINEAS_POR_PAGINA + 1)
+        return {
+            "activo": recarga.config.traduccion.guardar_historial,
+            "perfiles": [
+                {"nombre": nombre, "lineas": cantidad}
+                for nombre, cantidad in historial.perfiles().items()
+            ],
+            "lineas": [asdict(linea) for linea in lineas[:LINEAS_POR_PAGINA]],
+            "hay_mas": len(lineas) > LINEAS_POR_PAGINA,
+        }
+
+    @app.get("/api/historial/exportar")
+    def exportar(
+        pedido: Request, formato: Literal["txt", "csv"], texto: str = "", perfil: str | None = None
+    ) -> Response:
+        lineas = abrir(pedido).buscar(texto, perfil, limite=None)[::-1]  # como se jugó
+        contenido = a_csv(lineas) if formato == "csv" else a_texto(lineas)
+        return Response(
+            contenido.encode("utf-8-sig"),  # con BOM, Excel reconoce los acentos
+            media_type=f"text/{'csv' if formato == 'csv' else 'plain'}; charset=utf-8",
+            headers={
+                "Content-Disposition": f'attachment; filename="historial-{date.today()}.{formato}"'
+            },
+        )
+
+    @app.delete("/api/historial")
+    def borrar(pedido: Request, perfil: str | None = None) -> dict:
+        return {"borradas": abrir(pedido).borrar(perfil)}
+
+
+async def _guardar_historial(recarga: Recarga, canal: CanalDialogos) -> None:
+    """Escucha el canal como un cliente más y guarda cada línea al terminar su traducción.
+    La que la amplía, una corrección u otra versión cambian la misma línea guardada."""
+    cola = canal.suscribir()
+    guardadas: dict[int, int] = {}  # id en el canal → id en el historial
+    try:
+        while True:
+            mensaje = await cola.get()
+            if mensaje["tipo"] == "dialogo" and mensaje["reemplaza"] in guardadas:
+                guardadas[mensaje["id"]] = guardadas.pop(mensaje["reemplaza"])
+            config = recarga.config
+            if mensaje["tipo"] != "traduccion" or not config.traduccion.guardar_historial:
+                continue
+            id_entrada, traduccion = mensaje["id"], mensaje["traduccion"]
+            original = canal.original_de(id_entrada)
+            if not traduccion or original is None:  # pendiente, con error o ya reemplazada
+                continue
+            historial = Historial(config.traduccion.ruta_historial)
+            try:
+                if id_entrada in guardadas:
+                    await asyncio.to_thread(
+                        historial.cambiar, guardadas[id_entrada], original, traduccion
+                    )
+                else:
+                    guardadas[id_entrada] = await asyncio.to_thread(
+                        historial.guardar, config.perfil.activo, original, traduccion
+                    )
+            except ErrorHistorial as error:
+                registro.warning("%s", error)
+    finally:
+        canal.desuscribir(cola)
 
 
 def nombres_host_permitidos(host: str) -> frozenset[str] | None:
@@ -195,8 +289,15 @@ def origen_valido(
         return True
     if host is None or origen != f"http://{host}":
         return False
+    return host_valido(host, nombres_host)
+
+
+def host_valido(host: str | None, nombres_host: frozenset[str] | None) -> bool:
+    """El nombre con el que se llegó al servidor es de los permitidos (None = cualquiera)."""
     if nombres_host is None:
         return True
+    if host is None:
+        return False
     nombre = host.rsplit(":", 1)[0] if not host.endswith("]") else host
     return nombre in nombres_host
 

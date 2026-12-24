@@ -39,6 +39,8 @@ captura de pantalla → preprocesado → OCR de Windows → espera a que el text
   (solo traduce cuando presionas un atajo, como F9, y así el juego corre más ligero).
 - Traducir **otra zona** con F10: marcas con el mouse una carta, una misión o la descripción
   de un objeto y la traducción sale al lado.
+- Guardar el **historial de diálogos** de cada juego (apagado de fábrica): se busca, se exporta
+  y se borra en la página web, y nunca sale de tu PC.
 - Guardar **perfiles por juego**: cada uno recuerda su región, su preprocesado y su modelo.
 - Cambiar cualquier ajuste desde el ícono ▼ de la bandeja. Todo se aplica en vivo, sin
   reiniciar.

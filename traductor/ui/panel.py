@@ -47,6 +47,7 @@ from traductor.configuracion import (
     leer_texto_configuracion,
     ruta_glosario_de_perfil,
 )
+from traductor.historial import ErrorHistorial, Historial
 from traductor.ui.acomodar import ModoAcomodar
 from traductor.ui.atajo import AtajoGlobal
 from traductor.ui.barra import VentanaBarra
@@ -408,7 +409,12 @@ class AppPanel(QObject):
         except ErrorConfiguracion as error:
             self._avisar_perfil(f"No se pudo renombrar el perfil: {error}")
         else:
-            self._avisar_perfil(None)
+            try:
+                Historial(self.config.traduccion.ruta_historial).renombrar(viejo, nuevo)
+            except ErrorHistorial as error:
+                self._avisar_perfil(f"Se renombró el perfil, pero su historial no: {error}")
+            else:
+                self._avisar_perfil(None)
             self._aplicar_desde_archivo()
         finally:
             self._emitir_perfiles()

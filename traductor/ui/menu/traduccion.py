@@ -49,6 +49,10 @@ MOTORES = [
     ("argos", "Argos · rápido, sin GPU"),
     ("ollama", "Ollama · mejor calidad, con respaldo a Argos"),
 ]
+AYUDA_HISTORIAL = (
+    "Guarda en tu PC el texto de los diálogos y su traducción, separados por perfil. "
+    "Lo ves, lo exportas y lo borras en la página web."
+)
 TEXTO_CONSULTANDO = "Consultando…"
 TEXTO_TRADUCIENDO = "Traduciendo…"
 
@@ -174,6 +178,12 @@ class PestanaTraduccion(QWidget):
         cache.setToolTip("Así la misma línea no se traduce dos veces, aunque cierres el traductor")
         self._agregar(cuadricula, 0, "Motor", "traduccion", "motor", motor)
         self._agregar(cuadricula, 1, None, "traduccion", "cache", cache)
+        historial = QCheckBox("Guardar el historial de diálogos")
+        self._agregar(cuadricula, 2, None, "traduccion", "guardar_historial", historial)
+        ayuda = QLabel(AYUDA_HISTORIAL)
+        ayuda.setObjectName("ayuda")
+        ayuda.setWordWrap(True)
+        cuadricula.addWidget(ayuda, 3, 0, 1, 4)
         motor.currentIndexChanged.connect(self._al_cambiar_motor)
         return grupo
 

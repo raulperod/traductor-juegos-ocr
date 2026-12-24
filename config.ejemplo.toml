@@ -68,6 +68,9 @@ motor = "ollama"
 # Guarda cada traducción para no repetirla; persiste entre sesiones.
 cache = true
 ruta_cache = "cache/traducciones.sqlite"
+# Guarda en tu PC el texto de los diálogos y su traducción, separados por juego
+# (historial.sqlite, junto a la caché). Se ve, se exporta y se borra en la página web.
+guardar_historial = false
 
 [argos]
 # Modelo en->es. Para instalarlo: python scripts\instalar_modelo_argos.py

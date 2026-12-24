@@ -680,3 +680,9 @@ def test_atajo_de_zona(tmp_path, linea, zona):
 def test_atajo_de_zona_invalido(tmp_path):
     with pytest.raises(ErrorConfiguracion, match=r"\[control\]\.atajo_zona.*Atajo no válido"):
         cargar_configuracion_desde_texto(CONFIG_VALIDA + '\n[control]\natajo_zona = "T"\n', tmp_path)
+
+
+def test_guardar_historial_apagado_de_fabrica(tmp_path):
+    config = cargar_configuracion_desde_texto(CONFIG_VALIDA, tmp_path)
+    assert config.traduccion.guardar_historial is False
+    assert config.traduccion.ruta_historial == config.traduccion.ruta_cache.parent / "historial.sqlite"

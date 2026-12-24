@@ -963,3 +963,13 @@ def test_los_atajos_se_pueden_intercambiar(panel):
     panel.aplicar_configuracion(con_control(panel.config, atajo=otro, atajo_zona=uno))
     assert str(panel.atajo.registrado) == otro
     assert str(panel.atajo_zona.registrado) == uno
+
+
+def test_renombrar_un_perfil_conserva_su_historial(panel, ruta):
+    from traductor.historial import Historial
+
+    historial = Historial(panel.config.traduccion.ruta_historial)
+    historial.guardar("A", "Hi", "Hola")
+    panel.crear_perfil("A")
+    panel.renombrar_perfil("A", "C")
+    assert historial.perfiles() == {"C": 1}

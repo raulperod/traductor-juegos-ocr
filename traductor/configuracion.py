@@ -156,6 +156,12 @@ class ConfigTraduccion:
     cache: bool
     ruta_cache: Path
     """Ruta absoluta; en el archivo puede ser relativa a la carpeta de config.toml."""
+    guardar_historial: bool = False
+    """Guardar el texto de los diálogos y su traducción (ver historial.py)."""
+
+    @property
+    def ruta_historial(self) -> Path:
+        return self.ruta_cache.parent / "historial.sqlite"
 
 
 @dataclass(frozen=True)
@@ -521,6 +527,7 @@ def _leer_traduccion(valores: dict[str, Any], carpeta_base: Path) -> ConfigTradu
         motor=seccion.opcion("motor", MOTORES_TRADUCCION),
         cache=seccion.booleano("cache"),
         ruta_cache=seccion.ruta("ruta_cache", carpeta_base),
+        guardar_historial=seccion.booleano("guardar_historial", por_defecto=False),
     )
 
 

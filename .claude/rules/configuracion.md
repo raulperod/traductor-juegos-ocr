@@ -96,6 +96,12 @@ paths:
   un perfil nuevo copia el que está en uso; renombrar y borrar lo llevan consigo. Se guarda
   aparte del escritor, así que "Deshacer cambios" no lo toca. Uno ilegible no se puede editar
   en el menú, para no pisarlo.
+- **Historial guardado** (`historial.py`, `[traduccion].guardar_historial`): `cache/historial.sqlite`.
+  Una tarea del servidor escucha el canal como un cliente más y guarda cada línea al terminar su
+  traducción; una ampliación, una corrección u otra versión cambian la misma fila. Los errores van
+  al registro sin el texto del diálogo. La API (`/api/historial`) revisa el Host en todos los
+  pedidos: un GET de la propia página no trae Origin, así que `origen_valido` solo no frena un DNS
+  rebinding. Renombrar un perfil renombra sus líneas; borrarlo las deja.
 - **Servidor**: la captura y la traducción son tareas separadas unidas por una
   cola de ids; la captura nunca espera a la traducción. Un fallo en cualquiera
   de las dos se informa en el canal (estado o entrada con `error`) y el

@@ -741,6 +741,149 @@ main {
   display: none;
 }
 
+/* ---------- Historial guardado (historial.html) ---------- */
+
+.enlace {
+  padding: 0;
+  font-family: var(--ui);
+  font-size: 0.88rem;
+  letter-spacing: 0.04em;
+  color: var(--papel-tenue);
+  text-decoration: underline;
+  text-decoration-color: var(--apagado);
+  text-underline-offset: 0.25em;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+a.enlace:not([href]) {
+  color: #5f594c;
+  cursor: default;
+}
+
+@media (hover: hover) {
+  .enlace:hover:not(a:not([href])) {
+    color: var(--ambar);
+  }
+}
+
+.enlace-barra {
+  margin-left: auto;
+}
+
+.ver-guardado {
+  margin: 1.4rem 0 0;
+}
+
+.filtros {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.campo {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.campo-ancho {
+  flex-grow: 3;
+}
+
+.campo label {
+  display: block;
+  margin-bottom: 0.4rem;
+  font-family: var(--ui);
+  font-size: 0.85rem;
+  color: var(--papel-tenue);
+}
+
+.campo input,
+.campo select {
+  width: 100%;
+  height: 2.75rem;
+  padding: 0 0.8rem;
+  font-family: var(--ui);
+  font-size: 1rem;
+  color: var(--papel);
+  background: var(--tinta-alta);
+  border: 1px solid var(--apagado);
+  border-radius: 0.35rem;
+}
+
+.acciones-historial {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.6rem 1.2rem;
+  margin-top: 1.1rem;
+  font-family: var(--ui);
+  font-size: 0.88rem;
+  color: var(--apagado);
+}
+
+.acciones-historial[hidden] {
+  display: none;
+}
+
+.enlace-borrar {
+  margin-left: auto;
+  color: var(--rojo);
+}
+
+.aviso-historial {
+  margin: 1.2rem 0 0;
+  padding: 0.8rem 1.1rem;
+  font-family: var(--ui);
+  font-size: 0.92rem;
+  line-height: 1.45;
+  background: var(--ambar-suave);
+  border: 1px solid rgba(240, 164, 58, 0.4);
+  border-radius: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.aviso-historial[role="alert"] {
+  background: rgba(228, 105, 76, 0.08);
+  border-color: rgba(228, 105, 76, 0.4);
+}
+
+.lista-guardada {
+  margin-top: 1rem;
+}
+
+.lista-guardada .dia {
+  display: block;
+  padding: 1.6rem 0 0.5rem;
+  font-family: var(--ui);
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--ambar);
+}
+
+.lista-guardada .dia::first-letter {
+  text-transform: uppercase;
+}
+
+.lista-guardada + .reintentar {
+  margin-top: 1.4rem;
+}
+
+.historial-vacio:empty {
+  display: none;
+}
+
+.confirmar-texto {
+  margin: 0.9rem 0 0;
+  font-family: var(--ui);
+  line-height: 1.5;
+}
+
+.boton-borrar {
+  background: var(--rojo);
+}
+
 /* ---------- Ayuda ---------- */
 
 .ayuda {

@@ -7,6 +7,9 @@ Cada versión, con lo más reciente arriba.
 - **Ya no se pierden diálogos:** se traducen los que se parecen mucho al anterior ("can" y
   "can't"), las frases que eran el principio de la anterior, las respuestas cortas ("No",
   "Ok") y el texto que el OCR no lee siempre igual por un fondo en movimiento.
+- **Historial guardado:** si lo enciendes en Ajustes > Traducción, los diálogos y sus traducciones
+  quedan en tu PC, separados por juego. En la página los buscas, los exportas (texto o CSV) y
+  los borras.
 - **Traducir otra zona:** con F10 marcas con el mouse una carta, una misión o la descripción de
   un objeto y la traducción sale junto a ella. El atajo se cambia o se quita en Ajustes > Juego.
 - **Glosario por juego:** en Ajustes > Traducción fijas cómo se traducen los nombres y términos

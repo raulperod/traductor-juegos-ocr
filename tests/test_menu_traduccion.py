@@ -176,12 +176,14 @@ def test_cambiar_motor_escribe_y_pliega_ollama(pestana, ruta):
 def test_cambiar_controles_de_ollama_escribe(pestana, ruta):
     pestana.temperatura.setValue(0.7)
     pestana.cache.setChecked(False)
+    pestana.guardar_historial.setChecked(True)
     pestana.variante.setText("  español rioplatense ")
     pestana.variante.editingFinished.emit()
     procesar_eventos(500)
     config = cargar_configuracion(ruta)
     assert config.ollama.temperatura == 0.7
     assert config.traduccion.cache is False
+    assert config.traduccion.guardar_historial is True
     assert config.ollama.variante == "español rioplatense"
 
 
