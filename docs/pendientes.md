@@ -10,7 +10,7 @@ Copiados tal cual del informe. Desde entonces "Pulsa F9" pasó a "Presiona F9" y
 
 - La página dice "Pulsa F9" aunque F9 esté ocupado por otro programa o se haya arrancado sin panel.
 - La pestaña Pantalla no se entera si conectas un monitor después de abrir el panel.
-- Reintentar: el foco se pierde en el historial, los botones no dicen de qué línea son y un reintento que vuelve a fallar con el mismo error no se anuncia.
+- Los botones del historial no dicen al lector de pantalla de qué línea son. Reintentar: el foco se pierde al presionarlo y un reintento que vuelve a fallar con el mismo error no se anuncia.
 - "Línea nueva" no se oculta si la caja mide más del doble de la pantalla (celular con letra al máximo).
 - El ▼ no vuelve a rebotar si dos traducciones llegan a menos de 1,8 s.
 - El título del aviso se repite en el detalle, y los mensajes de varias líneas salen en un solo párrafo.

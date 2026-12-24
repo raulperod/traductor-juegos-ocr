@@ -20,6 +20,7 @@ from traductor.traduccion.ollama import (
     PEDIDO_HY_MT,
     PLANTILLA_HY_MT,
     PLANTILLA_HY_MT_7B,
+    VARIANTE_DE_FABRICA,
     TraductorOllama,
     armar_mensajes,
     armar_mensajes_hy_mt,
@@ -496,3 +497,41 @@ def test_liberar_con_ollama_apagado_no_falla():
     url = servidor.url
     servidor.cerrar()
     crear(url).liberar()  # no hay memoria que liberar
+
+
+# ---- Traducir otra vez y clave de la caché ----
+
+
+def ultimo_chat(falso) -> dict:
+    return [cuerpo for ruta, cuerpo in falso.peticiones if ruta == "/api/chat"][-1]
+
+
+@pytest.mark.parametrize(("configurada", "usada"), [(0.0, 0.7), (1.2, 1.2)])
+def test_traducir_de_nuevo_pide_mas_variacion(falso, configurada, usada):
+    traductor = TraductorOllama(falso.url, "qwen2.5:7b", "español", configurada, 5.0)
+    asyncio.run(traductor.traducir_de_nuevo("Hello"))
+    assert ultimo_chat(falso)["options"]["temperature"] == usada
+    asyncio.run(traductor.traducir("Hello"))  # la siguiente vuelve a la configurada
+    assert ultimo_chat(falso)["options"]["temperature"] == configurada
+    assert "top_p" not in ultimo_chat(falso)["options"]
+
+
+def test_traducir_de_nuevo_abre_el_top_p(falso):
+    # El de Hy-MT (0.6) descarta las alternativas a cualquier temperatura.
+    asyncio.run(crear(falso.url).traducir_de_nuevo("Hello"))
+    assert ultimo_chat(falso)["options"]["top_p"] == 0.95
+
+
+def test_la_clave_de_cache_distingue_la_variante():
+    # Lo guardado antes de distinguirla queda como de la variante de fábrica.
+    def clave(variante):
+        return TraductorOllama("http://x", "gemma2:9b", variante, 0.0, 5.0).clave_cache
+
+    assert clave(VARIANTE_DE_FABRICA) == "ollama/gemma2:9b"
+    assert clave("español de México") == "ollama/gemma2:9b|español de México"
+
+
+def test_la_variante_de_fabrica_es_la_de_la_plantilla():
+    from traductor.configuracion import RUTA_EJEMPLO, cargar_configuracion
+
+    assert cargar_configuracion(RUTA_EJEMPLO).ollama.variante == VARIANTE_DE_FABRICA

@@ -13,6 +13,7 @@ from traductor.configuracion import ConfigCaptura, ConfigOllama, Configuracion
 from traductor.estabilizador import Dialogo, FinDialogo, es_ruido
 from traductor.ocr import MotorOCR, OCRWindows, validar_tamano
 from traductor.traduccion.base import Traductor
+from traductor.traduccion.correcciones import Correcciones
 
 TOPE_RAFAGA_S = 5.0
 """Duración máxima de una lectura a pedido (modo manual)."""
@@ -51,6 +52,8 @@ class ReferenciaTraductor:
 
     traductor: Traductor
     lineas_contexto: int
+    correcciones: Correcciones | None = None
+    """Lo que el usuario corrigió a mano; le gana al traductor."""
 
 
 class CapturaEnVivo:

@@ -49,7 +49,12 @@
       <article class="caja" id="actual" data-vacio>
         <p class="caja-hora"><span id="actual-hora"></span><span class="sello" id="sello" hidden></span></p>
         <p class="traduccion" id="actual-traduccion">Esperando el primer diálogo…</p>
-        <button type="button" class="reintentar" id="actual-reintentar" hidden>Reintentar</button>
+        <p class="nota" id="actual-nota"></p>
+        <div class="acciones" id="actual-acciones">
+          <button type="button" class="reintentar" hidden>Reintentar</button>
+          <button type="button" class="accion" data-accion="corregir" hidden>Corregir</button>
+          <button type="button" class="accion" data-accion="otra-vez" hidden>Traducir otra vez</button>
+        </div>
         <p class="original" id="actual-original" lang="en"></p>
         <svg class="siguiente" viewBox="0 0 12 10" aria-hidden="true"><path d="M1 1.5h10L6 9z" fill="currentColor"/></svg>
       </article>
@@ -80,6 +85,21 @@
       Ir a la línea nueva
     </button>
   </main>
+
+  <dialog class="editor" id="editor" aria-labelledby="editor-titulo">
+    <form id="editor-formulario">
+      <h2 id="editor-titulo">Corregir traducción</h2>
+      <p class="original" id="editor-original" lang="en"></p>
+      <label for="editor-texto">Tu traducción</label>
+      <textarea id="editor-texto" rows="4" maxlength="5000" required></textarea>
+      <p class="editor-ayuda">Se usará siempre que aparezca esta misma línea, en cualquier juego.</p>
+      <p class="editor-error" id="editor-error" role="alert"></p>
+      <div class="editor-botones">
+        <button type="button" class="accion" id="editor-cancelar">Cancelar</button>
+        <button type="submit" class="editor-guardar">Guardar</button>
+      </div>
+    </form>
+  </dialog>
 
   <!-- Para el lector de pantalla: solo cada traducción terminada, una vez. -->
   <p class="solo-lector" id="anuncio" aria-live="polite"></p>

@@ -113,3 +113,18 @@ def test_el_nombre_del_respaldo_se_reconoce(motores):
     principal.funciona = False
     traducir(combinado, "Hello")
     assert nombre_legible(combinado.nombre) == "Argos (respaldo)"
+
+
+def test_traducir_de_nuevo_pasa_por_el_principal_y_cae_al_respaldo(motores):
+    principal, _, reloj, combinado = motores
+
+    async def de_nuevo(texto, contexto=()):
+        if not principal.funciona:
+            raise ErrorTraduccion("no responde")
+        return "otra versión"
+
+    principal.traducir_de_nuevo = de_nuevo
+    assert asyncio.run(combinado.traducir_de_nuevo("Hello")) == "otra versión"
+    principal.funciona = False
+    assert asyncio.run(combinado.traducir_de_nuevo("Hello")) == "argos:Hello"
+    assert combinado.motivo == "no responde"

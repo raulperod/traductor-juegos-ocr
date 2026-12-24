@@ -31,6 +31,12 @@ registro = logging.getLogger(__name__)
 # Tiempo que Ollama mantiene el modelo en memoria sin uso (formato de Ollama).
 MANTENER_CARGADO = "30m"
 MAXIMO_TOKENS_RESPUESTA = 400
+TEMPERATURA_DE_NUEVO = 0.7
+"""Al pedir otra versión: con la temperatura en 0 el modelo repetiría la misma, y con 1
+o más qwen3.5 inventa palabras ("muiras")."""
+TOP_P_DE_NUEVO = 0.95
+"""El de Hy-MT (0.6) descarta las alternativas a cualquier temperatura."""
+VARIANTE_DE_FABRICA = "español latinoamericano neutro"
 ESPERA_VERIFICACION_S = 3
 ESPERA_PRECARGA_S = 180
 
@@ -138,6 +144,8 @@ class TraductorOllama:
         tiempo_espera_s: float,
     ) -> None:
         self.nombre = f"ollama/{modelo}"
+        # Lo guardado antes de distinguir la variante queda como de la de fábrica.
+        self.clave_cache = self.nombre if variante == VARIANTE_DE_FABRICA else f"{self.nombre}|{variante}"
         self.modelo = modelo
         self._url = url.rstrip("/")
         self._variante = variante
@@ -150,6 +158,19 @@ class TraductorOllama:
         self._carga: threading.Thread | None = None
 
     async def traducir(self, texto: str, contexto: Sequence[LineaContexto] = ()) -> str:
+        return await self._traducir(texto, contexto, {"temperature": self._temperatura})
+
+    async def traducir_de_nuevo(self, texto: str, contexto: Sequence[LineaContexto] = ()) -> str:
+        """Otra versión de una línea ya traducida, con más variación."""
+        return await self._traducir(
+            texto,
+            contexto,
+            {"temperature": max(self._temperatura, TEMPERATURA_DE_NUEVO), "top_p": TOP_P_DE_NUEVO},
+        )
+
+    async def _traducir(
+        self, texto: str, contexto: Sequence[LineaContexto], muestreo: dict[str, float]
+    ) -> str:
         if not texto.strip():
             return ""
         # Cargar el modelo en la GPU puede tardar más que el tiempo de espera, y
@@ -167,10 +188,7 @@ class TraductorOllama:
             # razonamiento y devolvían la traducción vacía. Los demás lo ignoran.
             "think": False,
             "keep_alive": MANTENER_CARGADO,
-            "options": {
-                "temperature": self._temperatura,
-                "num_predict": MAXIMO_TOKENS_RESPUESTA,
-            },
+            "options": {**muestreo, "num_predict": MAXIMO_TOKENS_RESPUESTA},
         }
         respuesta = await asyncio.to_thread(
             self._pedir, "/api/chat", cuerpo, self._tiempo_espera_s

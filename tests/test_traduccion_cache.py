@@ -88,3 +88,33 @@ def test_archivo_danado(ruta):
     ruta.write_bytes(b"esto no es una base de datos SQLite" * 100)
     with pytest.raises(ErrorTraduccion, match="bórralo"):
         TraductorConCache(TraductorFalso(), ruta)
+
+
+def test_traducir_de_nuevo_ignora_lo_guardado_y_lo_reemplaza(ruta):
+    class TraductorVariable(TraductorFalso):
+        async def traducir_de_nuevo(self, texto, contexto=()):
+            return "otra versión"
+
+    cache = TraductorConCache(TraductorVariable(), ruta)
+    traducir(cache, "Hello")
+    assert asyncio.run(cache.traducir_de_nuevo("Hello")) == "otra versión"
+    assert cache.buscar("Hello") == "otra versión"
+
+
+def test_un_motor_sin_variaciones_traduce_de_nuevo_como_siempre(ruta):
+    interno = TraductorFalso()
+    cache = TraductorConCache(interno, ruta)
+    traducir(cache, "Hello")
+    assert asyncio.run(cache.traducir_de_nuevo("Hello")) == "falso:Hello"
+    assert interno.llamadas == ["Hello", "Hello"]
+
+
+def test_la_clave_de_cache_del_motor_separa_lo_guardado(ruta):
+    traducir(TraductorConCache(TraductorFalso(), ruta), "Hello")
+    otro = TraductorFalso()
+    otro.clave_cache = "falso|español de México"
+    cache = TraductorConCache(otro, ruta)
+    assert cache.buscar("Hello") is None
+    traducir(cache, "Hello")
+    assert cache.buscar("Hello") == "falso:Hello"
+    assert cache.nombre == "falso"

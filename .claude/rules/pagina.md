@@ -14,7 +14,10 @@ paths:
   HH:MM"; la píldora solo resume. Una línea que no se tradujo tiene Reintentar
   (`{"tipo": "reintentar", "id"}`: el canal la deja pendiente y el servidor la
   vuelve a encolar), solo si el estado trae `atajo` (un servidor anterior no lo
-  entiende y el botón no haría nada). El respaldo se reconoce por el nombre que
+  entiende y el botón no haría nada). Corregir y Traducir otra vez salen solo si la entrada
+  trae `corregida`, por lo mismo. Mientras traduce se apagan con `aria-disabled`, sin
+  ocultarse, para no perder el foco. Se corrige en un `<dialog>`: las líneas se repintan
+  mientras uno escribe; si no se pudo guardar, el texto sigue ahí. El respaldo se reconoce por el nombre que
   arma `respaldo.py` (`RESPALDO`) y se ve en ámbar. Atajos con Alt (una tecla
   sola choca con el lector de pantalla, WCAG 2.1.4); el lector oye cada
   traducción terminada (`#anuncio`) y las fallas (`#alerta`), no la píldora, y

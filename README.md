@@ -23,6 +23,9 @@ captura de pantalla → preprocesado → OCR de Windows → espera a que el text
 - **Contexto.** A Ollama se le mandan los diálogos anteriores, así el trato y los nombres
   se mantienen de una línea a otra.
 - **Caché.** Una línea que ya se tradujo no se vuelve a traducir, aunque cierres el programa.
+- **Correcciones.** En la página, *Corregir* guarda tu propia traducción de una línea y
+  *Traducir otra vez* pide otra versión. Las correcciones están en el mismo archivo que la
+  caché (`cache/traducciones.sqlite`): si lo borras, también se pierden.
 
 ## Lo que puedes hacer
 

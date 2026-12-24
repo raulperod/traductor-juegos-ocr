@@ -31,3 +31,12 @@ class Traductor(Protocol):
         Los motores que no lo aprovechan lo ignoran.
         """
         ...
+
+
+async def traducir_de_nuevo(
+    traductor: Traductor, texto: str, contexto: Sequence[LineaContexto] = ()
+) -> str:
+    """Pide otra versión de una línea ya traducida: sin caché y, si el motor sabe variar
+    (tiene su propio traducir_de_nuevo), con más variación."""
+    metodo = getattr(traductor, "traducir_de_nuevo", traductor.traducir)
+    return await metodo(texto, contexto)

@@ -8,8 +8,11 @@ que el canal deja en la cola de ese cliente. Mensajes (diccionarios JSON):
      "dialogo_visible": bool, "config_aplicada": str|None, "config_error": str|None,
      "config_aviso": str|None, "modo": "automatico"|"manual", "leyendo": bool,
      "atajo": str|None}
-    {"tipo": "dialogo", "id", "original", "traduccion", "error", "hora", "reemplaza": id|None}
-    {"tipo": "traduccion", "id", "traduccion", "error"}
+    {"tipo": "dialogo", "id", "original", "traduccion", "error", "hora", "corregida": bool,
+     "reemplaza": id|None}
+    {"tipo": "traduccion", "id", "traduccion", "error", "corregida": bool}
+    {"tipo": "aviso_linea", "id", "texto"}    un pedido sobre esa línea no se pudo cumplir;
+                                              la línea sigue como estaba
 
 dialogo_visible indica si el último diálogo sigue en pantalla: un "dialogo" lo
 pone en true y, cuando la caja del juego se cierra, llega un "estado" con false.
@@ -18,6 +21,7 @@ config_error, por qué la última versión no se pudo aplicar; config_aviso, un
 cambio que requiere reiniciar. modo es el de [control]: en "manual" no se
 captura (capturando es false) salvo en una ráfaga a pedido, mientras la cual
 leyendo es true. atajo es el de [control] (la página lo menciona en modo manual).
+corregida: la traducción la escribió el usuario.
 
 Del cliente al servidor:
 
@@ -26,6 +30,10 @@ Del cliente al servidor:
     {"tipo": "reintentar", "id"}  (la página) vuelve a traducir una línea que
                                   falló; llega un "traduccion" con todo en null
                                   (pendiente) y después el resultado
+    {"tipo": "traducir_otra_vez", "id"}  (la página) pide otra versión de una línea
+                                  ya traducida; si sale, reemplaza la corrección
+    {"tipo": "corregir", "id", "traduccion"}  (la página) guarda la traducción que
+                                  escribió el usuario; llega un "traduccion"
 
 Todo otro mensaje del cliente se ignora.
 """
@@ -44,6 +52,8 @@ from traductor.traduccion.base import LineaContexto
 Mensaje = dict[str, Any]
 TIPO_TRADUCIR_AHORA = "traducir_ahora"
 TIPO_REINTENTAR = "reintentar"
+TIPO_OTRA_VEZ = "traducir_otra_vez"
+TIPO_CORREGIR = "corregir"
 
 
 def hora_actual() -> str:
@@ -58,6 +68,8 @@ class Entrada:
     traduccion: str | None = None
     error: str | None = None
     """Motivo por el que no se pudo traducir, si falló."""
+    corregida: bool = False
+    """La traducción la escribió el usuario."""
 
 
 class CanalDialogos:
@@ -66,6 +78,8 @@ class CanalDialogos:
         self._obtener_hora = obtener_hora
         self._entradas: deque[Entrada] = deque(maxlen=limite)
         self._siguiente_id = 1
+        # Traducción y corregida de las líneas a las que se les pidió otra versión.
+        self._anteriores: dict[int, tuple[str | None, bool]] = {}
         self._clientes: set[asyncio.Queue[Mensaje]] = set()
         self._estado: Mensaje = {
             "tipo": "estado",
@@ -147,27 +161,84 @@ class CanalDialogos:
         return traducidas[-cantidad:]
 
     def publicar_traduccion(
-        self, id_entrada: int, traduccion: str | None, error: str | None = None
-    ) -> None:
-        """Completa una entrada; se ignora si mientras tanto fue reemplazada o descartada."""
+        self,
+        id_entrada: int,
+        traduccion: str | None,
+        error: str | None = None,
+        corregida: bool = False,
+    ) -> bool:
+        """Completa una entrada. Se ignora (False) si mientras tanto fue reemplazada o
+        descartada, o si el usuario la corrigió."""
+        self._anteriores.pop(id_entrada, None)
         entrada = self._buscar(id_entrada)
-        if entrada is None:
+        if entrada is None or entrada.corregida:
+            return False
+        self._cambiar(entrada, traduccion, error, corregida)
+        return True
+
+    def original_de(self, id_entrada: int) -> str | None:
+        entrada = self._buscar(id_entrada)
+        return None if entrada is None else entrada.original
+
+    def corregir(self, id_entrada: int, traduccion: str) -> None:
+        """Pone la traducción que escribió el usuario, aunque la línea esté pendiente."""
+        self._anteriores.pop(id_entrada, None)
+        entrada = self._buscar(id_entrada)
+        if entrada is not None:
+            self._cambiar(entrada, traduccion, None, corregida=True)
+
+    def pedir_otra_vez(self, id_entrada: int) -> bool:
+        """Deja pendiente una línea ya traducida para pedir otra versión; True si se pudo."""
+        entrada = self._buscar(id_entrada)
+        if entrada is None or entrada.traduccion is None:
+            return False
+        self._anteriores[id_entrada] = (entrada.traduccion, entrada.corregida)
+        self._cambiar(entrada, None, None, corregida=False)
+        return True
+
+    def es_otra_vez(self, id_entrada: int) -> bool:
+        return id_entrada in self._anteriores
+
+    def traduccion_anterior(self, id_entrada: int) -> str | None:
+        """La que tenía una línea antes de pedir otra versión."""
+        return self._anteriores.get(id_entrada, (None, False))[0]
+
+    def devolver_anterior(self, id_entrada: int, aviso: str) -> None:
+        """No salió otra versión: vuelve la que había, con un aviso. Se ignora si el usuario
+        la corrigió mientras tanto."""
+        entrada = self._buscar(id_entrada)
+        anterior = self._anteriores.pop(id_entrada, None)
+        if entrada is None or anterior is None:
             return
-        entrada.traduccion = traduccion
-        entrada.error = error
-        self._difundir(
-            {"tipo": "traduccion", "id": id_entrada, "traduccion": traduccion, "error": error}
-        )
+        self._cambiar(entrada, anterior[0], None, corregida=anterior[1])
+        self.avisar_linea(id_entrada, aviso)
+
+    def avisar_linea(self, id_entrada: int, texto: str) -> None:
+        self._difundir({"tipo": "aviso_linea", "id": id_entrada, "texto": texto})
 
     def reintentar(self, id_entrada: int) -> bool:
         """Deja una línea que falló pendiente otra vez; True si había que reintentarla."""
         entrada = self._buscar(id_entrada)
         if entrada is None or entrada.error is None:
             return False
-        entrada.traduccion = None
-        entrada.error = None
-        self._difundir({"tipo": "traduccion", "id": id_entrada, "traduccion": None, "error": None})
+        self._cambiar(entrada, None, None, corregida=False)
         return True
+
+    def _cambiar(
+        self, entrada: Entrada, traduccion: str | None, error: str | None, corregida: bool
+    ) -> None:
+        entrada.traduccion = traduccion
+        entrada.error = error
+        entrada.corregida = corregida
+        self._difundir(
+            {
+                "tipo": "traduccion",
+                "id": entrada.id,
+                "traduccion": traduccion,
+                "error": error,
+                "corregida": corregida,
+            }
+        )
 
     def actualizar_estado(self, **cambios: Any) -> None:
         """Cambia capturando, motor o error y avisa a los clientes si algo cambió."""

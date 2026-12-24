@@ -67,6 +67,7 @@ from traductor.traduccion import (  # noqa: E402
     crear_traductor,
     crear_traductor_ollama,
 )
+from traductor.traduccion.correcciones import Correcciones  # noqa: E402
 
 registro = logging.getLogger("traductor.inicio")
 
@@ -192,7 +193,9 @@ def main() -> int:
     app = crear_app(
         canal,
         CapturaEnVivo(config),
-        ReferenciaTraductor(traductor, lineas_de_contexto(config)),
+        ReferenciaTraductor(
+            traductor, lineas_de_contexto(config), Correcciones(config.traduccion.ruta_cache)
+        ),
         nombres_host,
         Recarga(VigilanteConfiguracion(argumentos.config), config),
     )

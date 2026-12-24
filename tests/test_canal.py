@@ -1,5 +1,6 @@
 import pytest
 
+from traductor.traduccion.base import LineaContexto
 from traductor.canal import CanalDialogos
 
 
@@ -21,7 +22,7 @@ def test_al_suscribirse_recibe_estado_e_historial(canal):
     assert [mensaje["tipo"] for mensaje in mensajes] == ["estado", "historial"]
     assert mensajes[1]["limite"] == 3
     assert mensajes[1]["entradas"] == [
-        {"id": 1, "original": "Hello", "hora": "12:00:00", "traduccion": None, "error": None}
+        {"id": 1, "original": "Hello", "hora": "12:00:00", "traduccion": None, "error": None, "corregida": False}
     ]
 
 
@@ -39,6 +40,7 @@ def test_dialogo_nuevo_llega_a_todos_los_clientes(canal):
                 "hora": "12:00:00",
                 "traduccion": None,
                 "error": None,
+                "corregida": False,
                 "reemplaza": None,
             }
         ]
@@ -81,7 +83,7 @@ def test_traduccion_completa_la_entrada_y_se_difunde(canal):
     assert canal.pendiente(entrada.id) == "Hello"
     canal.publicar_traduccion(entrada.id, "Hola")
     assert vaciar(cliente) == [
-        {"tipo": "traduccion", "id": 1, "traduccion": "Hola", "error": None}
+        {"tipo": "traduccion", "id": 1, "traduccion": "Hola", "error": None, "corregida": False}
     ]
     assert canal.entradas[0].traduccion == "Hola"
     assert canal.pendiente(entrada.id) is None
@@ -191,7 +193,7 @@ def test_reintentar_una_linea_fallida(canal):
     vaciar(cliente)
     assert canal.reintentar(entrada.id) is True
     assert canal.pendiente(entrada.id) == "Hello"
-    assert vaciar(cliente) == [{"tipo": "traduccion", "id": entrada.id, "traduccion": None, "error": None}]
+    assert vaciar(cliente) == [{"tipo": "traduccion", "id": entrada.id, "traduccion": None, "error": None, "corregida": False}]
 
 
 def test_solo_se_reintenta_una_linea_fallida_que_existe(canal):
@@ -200,3 +202,69 @@ def test_solo_se_reintenta_una_linea_fallida_que_existe(canal):
     canal.publicar_traduccion(entrada.id, "Hola")
     assert canal.reintentar(entrada.id) is False  # traducida bien
     assert canal.reintentar(999) is False
+
+
+# ---- Corregir y traducir otra vez ----
+
+
+def test_corregir_una_linea(canal):
+    cliente = canal.suscribir()
+    entrada = canal.publicar_dialogo("Hold on.")
+    canal.publicar_traduccion(entrada.id, "Agárrate.")
+    vaciar(cliente)
+    assert canal.original_de(entrada.id) == "Hold on."
+    assert canal.original_de(999) is None
+    canal.corregir(entrada.id, "Espera.")
+    assert vaciar(cliente) == [
+        {"tipo": "traduccion", "id": entrada.id, "traduccion": "Espera.", "error": None, "corregida": True}
+    ]
+    assert canal.contexto_para(entrada.id + 1, 3) == [LineaContexto("Hold on.", "Espera.")]
+
+
+def test_una_traduccion_que_llega_tarde_no_pisa_la_correccion(canal):
+    entrada = canal.publicar_dialogo("Hold on.")
+    canal.corregir(entrada.id, "Espera.")
+    assert canal.publicar_traduccion(entrada.id, "Agárrate.") is False
+    assert canal.entradas[0].traduccion == "Espera." and canal.entradas[0].corregida
+
+
+def test_traducir_otra_vez_deja_la_linea_pendiente(canal):
+    entrada = canal.publicar_dialogo("Hold on.")
+    canal.corregir(entrada.id, "Espera.")
+    assert canal.pedir_otra_vez(entrada.id) is True
+    assert canal.pendiente(entrada.id) == "Hold on."
+    assert canal.es_otra_vez(entrada.id)
+    assert canal.publicar_traduccion(entrada.id, "Aguarda.") is True
+    assert not canal.es_otra_vez(entrada.id)
+    assert canal.entradas[0].corregida is False
+
+
+def test_solo_se_traduce_otra_vez_una_linea_ya_traducida(canal):
+    entrada = canal.publicar_dialogo("Hello")
+    assert canal.pedir_otra_vez(entrada.id) is False  # se está traduciendo
+    canal.publicar_traduccion(entrada.id, None, error="Ollama no respondió")
+    assert canal.pedir_otra_vez(entrada.id) is False  # para eso está reintentar
+    assert canal.pedir_otra_vez(999) is False
+
+
+def test_si_la_otra_version_falla_vuelve_la_anterior_con_un_aviso(canal):
+    cliente = canal.suscribir()
+    entrada = canal.publicar_dialogo("Hold on.")
+    canal.corregir(entrada.id, "Espera.")
+    canal.pedir_otra_vez(entrada.id)
+    vaciar(cliente)
+    canal.devolver_anterior(entrada.id, "No se pudo")
+    assert vaciar(cliente) == [
+        {"tipo": "traduccion", "id": entrada.id, "traduccion": "Espera.", "error": None, "corregida": True},
+        {"tipo": "aviso_linea", "id": entrada.id, "texto": "No se pudo"},
+    ]
+
+
+def test_corregir_mientras_se_traduce_otra_vez_gana_la_correccion(canal):
+    entrada = canal.publicar_dialogo("Hold on.")
+    canal.publicar_traduccion(entrada.id, "Agárrate.")
+    canal.pedir_otra_vez(entrada.id)
+    canal.corregir(entrada.id, "Espera.")
+    canal.devolver_anterior(entrada.id, "No se pudo")
+    assert canal.publicar_traduccion(entrada.id, "Aguarda.") is False
+    assert canal.entradas[0].traduccion == "Espera."

@@ -13,6 +13,14 @@ paths:
   va en `asyncio.to_thread` para no bloquear el bucle ni el servidor. La caché
   SQLite se usa desde un hilo a la vez (`check_same_thread=False`: al recargar
   se crea en otro hilo).
+- **Clave de la caché**: `clave_cache` del motor o, si no tiene, su `nombre`. La de Ollama
+  agrega la variante si no es `VARIANTE_DE_FABRICA`: lo guardado antes de distinguirla vale
+  como de esa. Si cambia la variante de la plantilla, no cambiar la constante sin migrar.
+- **Correcciones del usuario** (`correcciones.py`): tabla aparte en el archivo de la caché.
+  Las consulta el servidor antes del traductor, así ganan con cualquier motor y sin caché.
+- **Traducir otra vez**: `traducir_de_nuevo()` es opcional en un motor (`base.py`). Medido:
+  hy-mt2 repite siempre con su `top_p` de 0.6 y qwen3.5 inventa palabras con temperatura 1 o
+  más; por eso 0.7 con `top_p` 0.95 y hasta 3 intentos. Una línea muy corta puede no variar.
 - **Contexto de traducción**: lo arma el servidor desde el historial del canal
   (`contexto_para`), no el motor: así incluye las líneas que salieron de la
   caché o del respaldo y excluye las reemplazadas por ampliaciones.

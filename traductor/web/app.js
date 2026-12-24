@@ -105,6 +105,7 @@ function conectar() {
     estado.intentos += 1;
     pintarEstado();
     pintarTodo({ animar: false });
+    if (editor.guardando) fallarEditor("Se cortó la conexión. Tu texto sigue aquí: guarda cuando vuelva.");
     const espera = Math.min(ESPERA_MAXIMA_MS, 500 * 2 ** (estado.intentos - 1));
     setTimeout(conectar, espera);
   });
@@ -119,6 +120,21 @@ function puedeReintentar() {
 function reintentar(id) {
   if (!puedeReintentar() || estado.socket?.readyState !== WebSocket.OPEN) return;
   estado.socket.send(JSON.stringify({ tipo: "reintentar", id }));
+}
+
+// Un servidor anterior no manda "corregida" y no sabría qué hacer con el pedido.
+function admiteCambios(entrada) {
+  return Boolean(estado.conectado && entrada && "corregida" in entrada && !entrada.error);
+}
+
+function puedeCambiar(entrada) {
+  return admiteCambios(entrada) && entrada.traduccion !== null;
+}
+
+function traducirOtraVez(id) {
+  if (!puedeCambiar(estado.entradas.find((candidata) => candidata.id === id))) return;
+  if (estado.socket?.readyState !== WebSocket.OPEN) return;
+  estado.socket.send(JSON.stringify({ tipo: "traducir_otra_vez", id }));
 }
 
 function procesar(mensaje) {
@@ -146,8 +162,8 @@ function procesar(mensaje) {
       if (esAmpliacion) {
         estado.entradas = estado.entradas.filter((entrada) => entrada.id !== mensaje.reemplaza);
       }
-      const { id, original, hora, traduccion, error } = mensaje;
-      estado.entradas.push({ id, original, hora, traduccion, error });
+      const { tipo, reemplaza, ...entrada } = mensaje;
+      estado.entradas.push(entrada);
       estado.entradas = estado.entradas.slice(-estado.limite);
       estado.servidor.dialogo_visible = true;
       pintarTodo({ animar: !esAmpliacion });
@@ -162,8 +178,24 @@ function procesar(mensaje) {
       if (!entrada) return;
       entrada.traduccion = mensaje.traduccion;
       entrada.error = mensaje.error;
+      if ("corregida" in mensaje) entrada.corregida = mensaje.corregida;
+      delete entrada.aviso;
       pintarTodo({ animar: false });
       anunciarActual();
+      if (editor.id === mensaje.id && editor.guardando && mensaje.corregida) cerrarEditor();
+      break;
+    }
+
+    case "aviso_linea": {
+      if (editor.id === mensaje.id && editor.guardando) {
+        fallarEditor(mensaje.texto);
+        break;
+      }
+      const entrada = estado.entradas.find((candidata) => candidata.id === mensaje.id);
+      if (!entrada) return;
+      entrada.aviso = mensaje.texto;
+      pintarTodo({ animar: false });
+      $("anuncio").textContent = mensaje.texto;
       break;
     }
   }
@@ -345,15 +377,32 @@ function pintarTraduccion(elemento, entrada) {
   }
 }
 
-function pintarReintentar(boton, entrada) {
-  boton.hidden = !(entrada?.error && puedeReintentar());
-  if (!boton.hidden) boton.dataset.id = String(entrada.id);
+function pintarAcciones(contenedor, nota, entrada) {
+  if (entrada) contenedor.dataset.id = String(entrada.id);
+  contenedor.querySelector(".reintentar").hidden = !(entrada?.error && puedeReintentar());
+  for (const boton of contenedor.querySelectorAll(".accion")) {
+    boton.hidden = !admiteCambios(entrada);
+    // Mientras traduce se apagan sin ocultarse ni usar disabled: perderían el foco del teclado.
+    boton.setAttribute("aria-disabled", String(!puedeCambiar(entrada)));
+  }
+  nota.textContent = entrada?.aviso ?? (entrada?.corregida ? "Corregida por ti" : "");
+  nota.toggleAttribute("data-aviso", Boolean(entrada?.aviso));
+}
+
+function crearBoton(clase, texto, accion) {
+  const boton = document.createElement("button");
+  boton.type = "button";
+  boton.className = clase;
+  boton.textContent = texto;
+  boton.hidden = true;
+  if (accion) boton.dataset.accion = accion;
+  return boton;
 }
 
 function pintarActual(entrada, animar) {
   const caja = $("actual");
   const traduccion = $("actual-traduccion");
-  pintarReintentar($("actual-reintentar"), entrada);
+  pintarAcciones($("actual-acciones"), $("actual-nota"), entrada);
 
   if (!entrada) {
     caja.dataset.vacio = "";
@@ -405,12 +454,14 @@ function pintarHistorial(previas, animar) {
     }
     nodo.querySelector(".hora").textContent = entrada.hora;
     pintarTraduccion(nodo.querySelector(".traduccion"), entrada);
-    pintarReintentar(nodo.querySelector(".reintentar"), entrada);
+    pintarAcciones(nodo.querySelector(".acciones"), nodo.querySelector(".nota"), entrada);
     nodo.querySelector(".original").textContent = entrada.original;
     return nodo;
   });
 
-  lista.replaceChildren(...nodos);
+  // Volver a poner los mismos nodos le quitaría el foco al botón recién usado.
+  const iguales = nodos.length === lista.children.length && nodos.every((nodo, i) => nodo === lista.children[i]);
+  if (!iguales) lista.replaceChildren(...nodos);
   $("contador").textContent = previas.length ? String(previas.length) : "";
   $("historial-vacio").hidden = previas.length > 0;
 }
@@ -421,15 +472,19 @@ function crearNodoHistorial() {
   hora.className = "hora";
   const traduccion = document.createElement("p");
   traduccion.className = "traduccion";
-  const boton = document.createElement("button");
-  boton.type = "button";
-  boton.className = "reintentar";
-  boton.textContent = "Reintentar";
-  boton.hidden = true;
+  const nota = document.createElement("p");
+  nota.className = "nota";
+  const acciones = document.createElement("div");
+  acciones.className = "acciones";
+  acciones.append(
+    crearBoton("reintentar", "Reintentar"),
+    crearBoton("accion", "Corregir", "corregir"),
+    crearBoton("accion", "Traducir otra vez", "otra-vez"),
+  );
   const original = document.createElement("p");
   original.className = "original";
   original.lang = "en";
-  nodo.append(hora, traduccion, boton, original);
+  nodo.append(hora, traduccion, nota, original, acciones);
   return nodo;
 }
 
@@ -439,6 +494,67 @@ function reiniciarAnimacion(elemento) {
   elemento.classList.add("entra");
   elemento.addEventListener("animationend", () => elemento.classList.remove("entra"), { once: true });
 }
+
+// ---------- Corregir una traducción ----------
+
+// Una ventana aparte y no un campo en la línea: mientras se escribe llegan diálogos, y
+// la línea pasa al historial o se vuelve a pintar.
+const editor = { id: null, guardando: false };
+
+function abrirEditor(id) {
+  const entrada = estado.entradas.find((candidata) => candidata.id === id);
+  if (!puedeCambiar(entrada)) return;
+  editor.id = id;
+  marcarGuardando(false);
+  $("editor-original").textContent = entrada.original;
+  $("editor-texto").value = entrada.traduccion;
+  $("editor-error").textContent = "";
+  $("editor").showModal();
+  $("editor-texto").select();
+}
+
+function marcarGuardando(guardando) {
+  editor.guardando = guardando;
+  document.querySelector(".editor-guardar").disabled = guardando;
+}
+
+function guardarCorreccion() {
+  const traduccion = $("editor-texto").value.trim();
+  if (!traduccion) return fallarEditor("Escribe la traducción antes de guardar.");
+  if (!estado.entradas.some((entrada) => entrada.id === editor.id)) {
+    return fallarEditor("Esta línea ya salió del historial y no se puede corregir.");
+  }
+  if (estado.socket?.readyState !== WebSocket.OPEN) {
+    return fallarEditor("No hay conexión con el traductor. Tu texto sigue aquí: guarda cuando vuelva.");
+  }
+  $("editor-error").textContent = "";
+  marcarGuardando(true);
+  estado.socket.send(JSON.stringify({ tipo: "corregir", id: editor.id, traduccion }));
+}
+
+function fallarEditor(motivo) {
+  marcarGuardando(false);
+  $("editor-error").textContent = motivo;
+}
+
+function cerrarEditor() {
+  $("editor").close();
+}
+
+$("editor").addEventListener("close", () => {
+  editor.id = null;
+  marcarGuardando(false);
+});
+$("editor-cancelar").addEventListener("click", cerrarEditor);
+$("editor-formulario").addEventListener("submit", (evento) => {
+  evento.preventDefault();
+  guardarCorreccion();
+});
+$("editor-texto").addEventListener("keydown", (evento) => {
+  if (evento.key !== "Enter" || !evento.ctrlKey) return;
+  evento.preventDefault();
+  guardarCorreccion();
+});
 
 // ---------- Lector de pantalla ----------
 
@@ -481,8 +597,12 @@ $("boton-mas").addEventListener("click", () => cambiarEscala(1));
 $("boton-original").addEventListener("click", alternarOriginal);
 
 document.addEventListener("click", (evento) => {
-  const boton = evento.target.closest(".reintentar");
-  if (boton?.dataset.id) reintentar(Number(boton.dataset.id));
+  const boton = evento.target.closest(".acciones button");
+  if (!boton) return;
+  const id = Number(boton.parentElement.dataset.id);
+  if (boton.dataset.accion === "corregir") abrirEditor(id);
+  else if (boton.dataset.accion === "otra-vez") traducirOtraVez(id);
+  else reintentar(id);
 });
 
 // Con Alt: una tecla sola chocaría con los atajos del lector de pantalla (WCAG 2.1.4).

@@ -28,6 +28,7 @@ from traductor.servidor import (
     origen_valido,
 )
 from traductor.traduccion.base import ErrorTraduccion
+from traductor.traduccion.correcciones import Correcciones
 from traductor.vigilancia import VigilanteConfiguracion
 
 ESTADO_CONFIG_INICIAL = {"config_aplicada": None, "config_error": None, "config_aviso": None}
@@ -158,6 +159,7 @@ def test_flujo_completo_con_ampliacion():
         "id": 2,
         "traduccion": "ES:Hello there, friend.",
         "error": None,
+        "corregida": False,
     }
 
 
@@ -183,8 +185,8 @@ def test_error_del_traductor_se_informa_y_sigue_traduciendo():
 
     traducciones = [m for m in mensajes if m["tipo"] == "traduccion"]
     assert traducciones == [
-        {"tipo": "traduccion", "id": 1, "traduccion": None, "error": "motor caído"},
-        {"tipo": "traduccion", "id": 2, "traduccion": "ES:Goodbye", "error": None},
+        {"tipo": "traduccion", "id": 1, "traduccion": None, "error": "motor caído", "corregida": False},
+        {"tipo": "traduccion", "id": 2, "traduccion": "ES:Goodbye", "error": None, "corregida": False},
     ]
 
 
@@ -744,3 +746,129 @@ def test_el_estado_lleva_el_atajo(ruta):
         esperar(lambda: canal.estado["atajo"] == "F9")  # el de por defecto
         guardar_valores(ruta, {"control": {"atajo": "Ctrl+F8"}})
         esperar(lambda: canal.estado["atajo"] == "Ctrl+F8")
+
+
+# ---- Corregir y traducir otra vez ----
+
+
+class TraductorVariable(TraductorFalso):
+    def __init__(self):
+        super().__init__()
+        self.otra = "otra versión"
+
+    async def traducir_de_nuevo(self, texto, contexto=()):
+        if isinstance(self.otra, Exception):
+            raise self.otra
+        return self.otra
+
+
+@pytest.fixture
+def con_correcciones(tmp_path):
+    """(canal, traductor, correcciones, app) con un diálogo "Hold on." ya emitido."""
+    canal, traductor = CanalDialogos(limite=5), TraductorVariable()
+    correcciones = Correcciones(tmp_path / "cache.sqlite")
+    fuente = fuente_tras_conexion(canal, [dialogo("Hold on.")])
+    app = crear_app(canal, fuente, ReferenciaTraductor(traductor, 0, correcciones), None)
+    return canal, traductor, correcciones, app
+
+
+def test_corregir_por_el_websocket_guarda_y_publica(con_correcciones):
+    canal, _, correcciones, app = con_correcciones
+    with TestClient(app) as cliente, cliente.websocket_connect("/ws") as ws:
+        esperar(lambda: traduccion_de(canal, "Hold on.") == "ES:Hold on.")
+        ws.send_json({"tipo": "corregir", "id": 1, "traduccion": "  Espera,\n amigo. "})
+        esperar(lambda: traduccion_de(canal, "Hold on.") == "Espera, amigo.")
+        assert canal.entradas[0].corregida
+        assert correcciones.buscar("Hold on.") == "Espera, amigo."
+
+
+def test_una_linea_corregida_no_pasa_por_el_motor(con_correcciones):
+    canal, _, correcciones, app = con_correcciones
+    correcciones.guardar("Hold on.", "Espera.")
+    with TestClient(app) as cliente, cliente.websocket_connect("/ws"):
+        esperar(lambda: traduccion_de(canal, "Hold on.") == "Espera.")
+        assert canal.entradas[0].corregida
+
+
+@pytest.mark.parametrize(
+    "cambio",
+    [{"traduccion": "   "}, {"traduccion": 5}, {"traduccion": "x" * 5001}, {"id": 99}, {"id": True}, {"id": "1"}],
+)
+def test_una_correccion_invalida_se_ignora(con_correcciones, cambio):
+    canal, _, correcciones, app = con_correcciones
+    with TestClient(app) as cliente, cliente.websocket_connect("/ws") as ws:
+        esperar(lambda: traduccion_de(canal, "Hold on.") == "ES:Hold on.")
+        ws.send_json({"tipo": "corregir", "id": 1, "traduccion": "Espera."} | cambio)
+        ws.send_json({"tipo": "corregir", "id": 1, "traduccion": "Aguarda."})  # la conexión sigue
+        esperar(lambda: traduccion_de(canal, "Hold on.") == "Aguarda.")
+
+
+def test_si_no_se_puede_guardar_la_correccion_se_avisa_y_no_se_aplica(con_correcciones, monkeypatch):
+    canal, _, correcciones, app = con_correcciones
+
+    def fallar(*_):
+        raise ErrorTraduccion("No se pudo guardar la corrección")
+
+    monkeypatch.setattr(correcciones, "guardar", fallar)
+    with TestClient(app) as cliente, cliente.websocket_connect("/ws") as ws:
+        esperar(lambda: traduccion_de(canal, "Hold on.") == "ES:Hold on.")
+        ws.send_json({"tipo": "corregir", "id": 1, "traduccion": "Espera."})
+        while (mensaje := ws.receive_json())["tipo"] != "aviso_linea":
+            pass
+        assert mensaje == {"tipo": "aviso_linea", "id": 1, "texto": "No se pudo guardar la corrección"}
+        assert traduccion_de(canal, "Hold on.") == "ES:Hold on."
+
+
+def test_traducir_otra_vez_reemplaza_y_quita_la_correccion(con_correcciones):
+    canal, _, correcciones, app = con_correcciones
+    correcciones.guardar("Hold on.", "Espera.")
+    with TestClient(app) as cliente, cliente.websocket_connect("/ws") as ws:
+        esperar(lambda: traduccion_de(canal, "Hold on.") == "Espera.")
+        ws.send_json({"tipo": "traducir_otra_vez", "id": 1})
+        esperar(lambda: traduccion_de(canal, "Hold on.") == "otra versión")
+        esperar(lambda: correcciones.buscar("Hold on.") is None)
+
+
+@pytest.mark.parametrize(
+    ("otra", "aviso"),
+    [
+        (RuntimeError("motor caído"), "No se pudo traducir otra vez: motor caído"),
+        ("Espera.", "El modelo volvió a dar la misma traducción"),
+    ],
+)
+def test_otra_version_fallida_o_igual_conserva_la_correccion(con_correcciones, otra, aviso):
+    canal, traductor, correcciones, app = con_correcciones
+    correcciones.guardar("Hold on.", "Espera.")
+    traductor.otra = otra
+    with TestClient(app) as cliente, cliente.websocket_connect("/ws") as ws:
+        esperar(lambda: traduccion_de(canal, "Hold on.") == "Espera.")
+        ws.send_json({"tipo": "traducir_otra_vez", "id": 1})
+        while (mensaje := ws.receive_json())["tipo"] != "aviso_linea":
+            pass
+        assert mensaje["texto"] == aviso
+        assert traduccion_de(canal, "Hold on.") == "Espera."
+        assert correcciones.buscar("Hold on.") == "Espera."
+
+
+def test_si_sale_la_misma_se_vuelve_a_pedir(con_correcciones):
+    canal, traductor, _, app = con_correcciones
+    respuestas = ["ES:Hold on.", "ES:Hold on.", "Aguarda."]
+
+    async def de_nuevo(texto, contexto=()):
+        return respuestas.pop(0)
+
+    traductor.traducir_de_nuevo = de_nuevo
+    with TestClient(app) as cliente, cliente.websocket_connect("/ws") as ws:
+        esperar(lambda: traduccion_de(canal, "Hold on.") == "ES:Hold on.")
+        ws.send_json({"tipo": "traducir_otra_vez", "id": 1})
+        esperar(lambda: traduccion_de(canal, "Hold on.") == "Aguarda.")
+
+
+def test_cambiar_la_ruta_de_la_cache_cambia_las_correcciones(ruta):
+    canal = CanalDialogos(limite=5)
+    config = cargar_configuracion(ruta)
+    referencia = ReferenciaTraductor(TraductorFalso(), 0, Correcciones(config.traduccion.ruta_cache))
+    recarga = Recarga(VigilanteConfiguracion(ruta), config, lambda _config: TraductorFalso())
+    with TestClient(crear_app(canal, FuenteControlada(), referencia, None, recarga)):
+        guardar_valores(ruta, {"traduccion": {"ruta_cache": "otra/c.sqlite"}})
+        esperar(lambda: referencia.correcciones.ruta.name == "c.sqlite")

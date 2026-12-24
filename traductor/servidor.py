@@ -25,7 +25,14 @@ from typing import Protocol
 from fastapi import FastAPI, WebSocket, status
 from fastapi.staticfiles import StaticFiles
 
-from traductor.canal import TIPO_REINTENTAR, TIPO_TRADUCIR_AHORA, CanalDialogos, Mensaje
+from traductor.canal import (
+    TIPO_CORREGIR,
+    TIPO_OTRA_VEZ,
+    TIPO_REINTENTAR,
+    TIPO_TRADUCIR_AHORA,
+    CanalDialogos,
+    Mensaje,
+)
 from traductor.configuracion import ConfigOllama, Configuracion, ErrorConfiguracion
 from traductor.en_vivo import (
     ReferenciaTraductor,
@@ -35,12 +42,16 @@ from traductor.en_vivo import (
 )
 from traductor.estabilizador import Dialogo, FinDialogo
 from traductor.traduccion import crear_traductor, crear_traductor_ollama, liberar_modelo_ollama
-from traductor.traduccion.base import Traductor
+from traductor.traduccion.base import ErrorTraduccion, LineaContexto, Traductor, traducir_de_nuevo
+from traductor.traduccion.correcciones import Correcciones
 from traductor.vigilancia import VigilanteConfiguracion
 
 CARPETA_WEB = Path(__file__).resolve().parent / "web"
 NOMBRES_LOCALES = frozenset({"127.0.0.1", "localhost", "[::1]"})
 INTERVALO_VIGILANCIA_S = 0.5
+LARGO_MAXIMO_CORRECCION = 5000
+INTENTOS_OTRA_VEZ = 3
+"""Aun con más variación, un modelo puede repetir la traducción que ya había dado."""
 AVISO_SERVIDOR = "Los cambios de [servidor] se aplican al reiniciar"
 SECCIONES_CAPTURA = frozenset({"captura", "preprocesado", "bucle", "ocr"})
 SECCIONES_TRADUCCION = frozenset({"traduccion", "ollama", "argos"})
@@ -149,7 +160,9 @@ def crear_app(
         await websocket.accept()
         cola = canal.suscribir()
         envio = asyncio.create_task(_enviar_mensajes(websocket, cola))
-        recepcion = asyncio.create_task(_recibir_mensajes(websocket, control, canal, pendientes))
+        recepcion = asyncio.create_task(
+            _recibir_mensajes(websocket, control, canal, pendientes, referencia)
+        )
         try:
             await asyncio.wait({envio, recepcion}, return_when=asyncio.FIRST_COMPLETED)
         finally:
@@ -283,6 +296,15 @@ async def _traducir(
         # Se lee en cada vuelta: la vigilancia puede haber cambiado el traductor.
         traductor = referencia.traductor
         contexto = canal.contexto_para(id_entrada, referencia.lineas_contexto)
+        if canal.es_otra_vez(id_entrada):
+            await _traducir_otra_vez(traductor, referencia.correcciones, canal, id_entrada, original, contexto)
+            canal.actualizar_estado(motor=referencia.traductor.nombre)
+            continue
+        if referencia.correcciones is not None:
+            corregida = await asyncio.to_thread(referencia.correcciones.buscar, original)
+            if corregida is not None:
+                canal.publicar_traduccion(id_entrada, corregida, corregida=True)
+                continue
         try:
             traduccion = await traductor.traducir(original, contexto)
         except Exception as error:  # un fallo del motor no debe detener las traducciones siguientes
@@ -292,6 +314,55 @@ async def _traducir(
             canal.publicar_traduccion(id_entrada, traduccion)
         # Un motor con respaldo cambia de nombre cuando usa el respaldo.
         canal.actualizar_estado(motor=referencia.traductor.nombre)
+
+
+async def _traducir_otra_vez(
+    traductor: Traductor,
+    correcciones: Correcciones | None,
+    canal: CanalDialogos,
+    id_entrada: int,
+    original: str,
+    contexto: list[LineaContexto],
+) -> None:
+    """Otra versión de una línea ya traducida. Si sale, reemplaza también la corrección
+    del usuario; si no, la línea queda como estaba."""
+    anterior = canal.traduccion_anterior(id_entrada)
+    try:
+        for _ in range(INTENTOS_OTRA_VEZ):
+            traduccion = await traducir_de_nuevo(traductor, original, contexto)
+            if traduccion != anterior:
+                break
+    except Exception as error:
+        registro.exception("No se pudo traducir otra vez el diálogo %s", id_entrada)
+        canal.devolver_anterior(id_entrada, f"No se pudo traducir otra vez: {error}")
+        return
+    if traduccion == anterior:
+        canal.devolver_anterior(id_entrada, "El modelo volvió a dar la misma traducción")
+    elif canal.publicar_traduccion(id_entrada, traduccion) and correcciones is not None:
+        try:
+            await asyncio.to_thread(correcciones.borrar, original)
+        except ErrorTraduccion as error:
+            canal.avisar_linea(id_entrada, str(error))
+
+
+async def _corregir(
+    mensaje: Mensaje, canal: CanalDialogos, correcciones: Correcciones | None
+) -> None:
+    traduccion = mensaje.get("traduccion")
+    if not isinstance(traduccion, str) or len(traduccion) > LARGO_MAXIMO_CORRECCION:
+        return
+    traduccion = " ".join(traduccion.split())
+    id_entrada = mensaje["id"]
+    original = canal.original_de(id_entrada)
+    if not traduccion or original is None or correcciones is None:
+        return
+    try:
+        await asyncio.to_thread(correcciones.guardar, original, traduccion)
+    except ErrorTraduccion as error:
+        registro.warning("%s", error)
+        canal.avisar_linea(id_entrada, str(error))
+    else:
+        canal.corregir(id_entrada, traduccion)
 
 
 async def _vigilar(
@@ -348,6 +419,8 @@ async def _aplicar_configuracion(
         if sin_uso is not None:
             recarga.liberar_ollama(sin_uso)
     referencia.lineas_contexto = lineas_de_contexto(nueva)
+    if referencia.correcciones is not None:
+        referencia.correcciones = Correcciones(nueva.traduccion.ruta_cache)
     recarga.config = nueva
     if cambios & SECCIONES_CAPTURA:
         reinicio.set()
@@ -393,9 +466,11 @@ async def _recibir_mensajes(
     control: ControlCaptura,
     canal: CanalDialogos,
     pendientes: asyncio.Queue[int],
+    referencia: ReferenciaTraductor,
 ) -> None:
-    """Pedidos del panel (traducir ahora) y de la página (reintentar una línea que
-    falló); recibir también avisa del cierre. Lo que no se reconoce se ignora."""
+    """Pedidos del panel (traducir ahora) y de la página (sobre una línea: reintentar,
+    traducir otra vez o corregir); recibir también avisa del cierre. Lo que no se
+    reconoce se ignora."""
     while True:
         texto = await websocket.receive_text()
         try:
@@ -406,8 +481,16 @@ async def _recibir_mensajes(
             continue
         if mensaje.get("tipo") == TIPO_TRADUCIR_AHORA:
             control.pedir()
-        elif mensaje.get("tipo") == TIPO_REINTENTAR:
-            id_entrada = mensaje.get("id")
-            # bool es un int en Python: true no es un id.
-            if isinstance(id_entrada, int) and not isinstance(id_entrada, bool) and canal.reintentar(id_entrada):
+            continue
+        id_entrada = mensaje.get("id")
+        # bool es un int en Python: true no es un id.
+        if not isinstance(id_entrada, int) or isinstance(id_entrada, bool):
+            continue
+        if mensaje.get("tipo") == TIPO_REINTENTAR:
+            if canal.reintentar(id_entrada):
                 pendientes.put_nowait(id_entrada)
+        elif mensaje.get("tipo") == TIPO_OTRA_VEZ:
+            if canal.pedir_otra_vez(id_entrada):
+                pendientes.put_nowait(id_entrada)
+        elif mensaje.get("tipo") == TIPO_CORREGIR:
+            await _corregir(mensaje, canal, referencia.correcciones)

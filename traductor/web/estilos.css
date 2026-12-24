@@ -444,10 +444,168 @@ main {
   border-left-color: var(--rojo);
 }
 
+/* ---------- Acciones de cada línea ---------- */
+
+.nota {
+  margin: 0.5rem 0 0;
+  font-family: var(--ui);
+  font-size: 0.8rem;
+  letter-spacing: 0.04em;
+  color: var(--apagado);
+}
+
+.nota[data-aviso] {
+  color: var(--ambar);
+}
+
+.nota:empty {
+  display: none;
+}
+
+.acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.2rem;
+  margin-top: 0.8rem;
+}
+
+.acciones:not(:has(button:not([hidden]))) {
+  display: none;
+}
+
+.accion {
+  padding: 0.25rem 0;
+  font-family: var(--ui);
+  font-size: 0.85rem;
+  letter-spacing: 0.04em;
+  color: var(--apagado);
+  text-decoration: underline;
+  text-decoration-color: var(--linea);
+  text-underline-offset: 0.25em;
+  background: none;
+  border: none;
+  cursor: pointer;
+  transition: color 160ms ease;
+}
+
+.accion[aria-disabled="true"] {
+  color: #5f594c;
+  cursor: default;
+}
+
+@media (hover: hover) {
+  .accion:not([aria-disabled="true"]):hover {
+    color: var(--ambar);
+  }
+
+  /* En el historial aparecen al pasar por la línea: 50 pares de botones serían ruido.
+     Siguen en el orden del teclado. */
+  .lista .accion {
+    opacity: 0;
+    transition: opacity 160ms ease, color 160ms ease;
+  }
+
+  .lista li:hover .accion,
+  .lista li:focus-within .accion {
+    opacity: 1;
+  }
+}
+
+/* ---------- Corregir una traducción ---------- */
+
+.editor {
+  width: min(38rem, calc(100vw - 2rem));
+  padding: 1.6rem;
+  color: var(--papel);
+  background: var(--tinta-alta);
+  border: 1px solid var(--linea);
+  border-left: 3px solid var(--ambar);
+  border-radius: 0.25rem 0.75rem 0.75rem 0.25rem;
+}
+
+.editor::backdrop {
+  background: rgba(0, 0, 0, 0.6);
+}
+
+.editor h2 {
+  margin: 0;
+  font-family: var(--ui);
+  font-size: 1rem;
+  letter-spacing: 0.04em;
+}
+
+/* Se corrige mirando el original, aunque esté oculto en la página. */
+.editor .original {
+  display: flex;
+  margin: 0.9rem 0 1.1rem;
+  font-size: 0.92rem;
+}
+
+.editor label {
+  font-family: var(--ui);
+  font-size: 0.85rem;
+  color: var(--papel-tenue);
+}
+
+.editor textarea {
+  display: block;
+  width: 100%;
+  margin-top: 0.4rem;
+  padding: 0.7rem 0.8rem;
+  font-family: var(--serif-texto);
+  font-size: 1.1rem;
+  line-height: 1.45;
+  color: var(--papel);
+  background: var(--tinta);
+  border: 1px solid var(--apagado);
+  border-radius: 0.35rem;
+  resize: vertical;
+}
+
+.editor-ayuda,
+.editor-error {
+  margin: 0.6rem 0 0;
+  font-family: var(--ui);
+  font-size: 0.85rem;
+  line-height: 1.45;
+  color: var(--papel-tenue);
+}
+
+.editor-error {
+  color: var(--rojo);
+}
+
+.editor-error:empty {
+  display: none;
+}
+
+.editor-botones {
+  display: flex;
+  justify-content: flex-end;
+  gap: 1.4rem;
+  margin-top: 1.2rem;
+}
+
+.editor-guardar {
+  padding: 0.5rem 1.2rem;
+  font-family: var(--ui);
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--tinta);
+  background: var(--ambar);
+  border: none;
+  border-radius: 0.35rem;
+  cursor: pointer;
+}
+
+.editor-guardar:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
 /* ---------- Reintentar una traducción fallida ---------- */
 
 .reintentar {
-  margin-top: 0.8rem;
   padding: 0.4rem 0.95rem;
   font-family: var(--ui);
   font-size: 0.85rem;
@@ -510,7 +668,7 @@ main {
 
 .lista li {
   display: grid;
-  grid-template-columns: 4.6rem 1fr;
+  grid-template-columns: 4.6rem 1fr auto;
   gap: 0.25rem 1.25rem;
   padding: 0.95rem 0;
   border-bottom: 1px solid var(--linea);
@@ -547,10 +705,24 @@ main {
   font-size: calc(0.8rem * var(--escala));
 }
 
-.lista .reintentar {
+.lista .nota {
   grid-column: 2;
-  justify-self: start;
-  margin-top: 0.35rem;
+  margin-top: 0.2rem;
+}
+
+/* A la derecha: debajo, los botones ocultos dejarían un hueco en cada línea. */
+.lista .acciones {
+  grid-column: 3;
+  grid-row: 1;
+  align-self: start;
+  margin-top: 0;
+}
+
+.lista .accion {
+  font-size: 0.78rem;
+}
+
+.lista .reintentar {
   padding: 0.25rem 0.75rem;
   font-size: 0.78rem;
 }
@@ -741,7 +913,9 @@ main {
 /* Blancos de 44 px para el dedo. */
 @media (pointer: coarse) {
   .controles button,
-  .reintentar {
+  .reintentar,
+  .accion,
+  .editor-guardar {
     min-height: 2.75rem;
   }
 
@@ -788,7 +962,9 @@ main {
   }
 
   .lista .original,
-  .lista .reintentar {
+  .lista .nota,
+  .lista .acciones {
+    grid-row: auto;
     grid-column: 1;
   }
 }

@@ -7,7 +7,12 @@ import re
 import time
 from collections.abc import Callable, Sequence
 
-from traductor.traduccion.base import ErrorTraduccion, LineaContexto, Traductor
+from traductor.traduccion.base import (
+    ErrorTraduccion,
+    LineaContexto,
+    Traductor,
+    traducir_de_nuevo,
+)
 
 registro = logging.getLogger(__name__)
 
@@ -54,9 +59,22 @@ class TraductorConRespaldo:
         """Por qué se está usando el respaldo, o None si el principal funciona."""
 
     async def traducir(self, texto: str, contexto: Sequence[LineaContexto] = ()) -> str:
+        return await self._traducir(texto, contexto, de_nuevo=False)
+
+    async def traducir_de_nuevo(self, texto: str, contexto: Sequence[LineaContexto] = ()) -> str:
+        return await self._traducir(texto, contexto, de_nuevo=True)
+
+    async def _traducir(
+        self, texto: str, contexto: Sequence[LineaContexto], de_nuevo: bool
+    ) -> str:
+        async def pedir(motor: Traductor) -> str:
+            if de_nuevo:
+                return await traducir_de_nuevo(motor, texto, contexto)
+            return await motor.traducir(texto, contexto)
+
         if self._reloj() >= self._pausado_hasta:
             try:
-                traduccion = await self._principal.traducir(texto, contexto)
+                traduccion = await pedir(self._principal)
             except ErrorTraduccion as error:
                 self._pausado_hasta = self._reloj() + self._reintento_s
                 if self.motivo is None:
@@ -76,4 +94,4 @@ class TraductorConRespaldo:
                 return traduccion
 
         self.nombre = f"{self._respaldo.nombre} (respaldo: {self._principal.nombre} no disponible)"
-        return await self._respaldo.traducir(texto, contexto)
+        return await pedir(self._respaldo)

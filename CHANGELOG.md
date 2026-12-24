@@ -7,6 +7,11 @@ Cada versión, con lo más reciente arriba.
 - **Ya no se pierden diálogos:** se traducen los que se parecen mucho al anterior ("can" y
   "can't"), las frases que eran el principio de la anterior, las respuestas cortas ("No",
   "Ok") y el texto que el OCR no lee siempre igual por un fondo en movimiento.
+- **Corregir:** cada línea de la página tiene un botón para escribir tu propia traducción.
+  Se usa siempre que vuelva a salir esa misma línea, con cualquier motor y en cualquier juego.
+- **Traducir otra vez:** pide otra versión de una línea sin usar la caché.
+- La caché distingue la variante del español: al cambiarla ya no salen las traducciones de la
+  anterior.
 
 ## 1.0.0 (diciembre de 2026)
 
